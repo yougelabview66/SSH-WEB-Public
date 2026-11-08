@@ -150,7 +150,8 @@
   // 把输入框里的字拿出来交给 send 并清空输入框，返回拿到的字
   function takeText(send) {
     const text = mText();
-    if (text && inputLocked(active)) return ''; // 别的设备在用：字留在输入框里
+    // 别的设备在用 / 没连上 (正在重连)：字留在输入框里 —— 以前没连上时照样清空，发又发不出去，字就没了
+    if (text && (inputLocked(active) || !active?.sid)) return '';
     setMobileText('');
     if (!text) return '';
     if (cmdMode) cmdMode.n += [...text].length;
@@ -291,6 +292,9 @@
 
   function mobileEnter() {
     if (inputLocked(active)) return; // 别的设备在用：字留在输入框里，接管后再发
+    // 没连上 (锁屏回来、换网络时正在重连)：字留在输入框里，连上再点 ↵ (同电脑输入框)，马上显示「正在连接…」。
+    // 以前先清空输入框再发，没连上发不出去 (submitText 里不发)，打的字就没了
+    if (!active?.sid) { if (active) syncConnHint(active, true); return; }
     imeRestart(() => {
       if (cmdMode) { flushInput(); setCmdMode(false); }
       const text = mText();

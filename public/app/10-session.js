@@ -225,7 +225,8 @@
   const deviceName = isTouch ? (Math.min(screen.width, screen.height) < 600 ? '手机' : '平板') : '电脑';
 
   function send(s, obj) {
-    if (!s.race && (!s.ws || s.ws.readyState !== WebSocket.OPEN)) return; // 新旧连接在比 (见 raceTab)：先排着
+    // 新旧连接在比 (见 raceTab)：先排着。连接断了、正在重连：发不出去，马上显示「正在连接…」(按了键没反应，告诉一声为什么)
+    if (!s.race && (!s.ws || s.ws.readyState !== WebSocket.OPEN)) { if (obj.type === 'data' && !obj.auto) syncConnHint(s, true); return; }
     if (obj.type === 'data' && !obj.auto && inputLocked(s)) return; // 别的设备在用：先点「在本机继续」(见 42-owner.js)
     // 打字 / 按键 = 回到实时画面。程序询问的自动应答 (auto，如焦点进出 \x1b[O / \x1b[I) 不算：
     // 打开历史视图时焦点从终端挪到历史视图上，开了焦点上报 (?1004) 的程序会让 xterm 立刻发一个「焦点离开」，

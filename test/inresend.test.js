@@ -33,10 +33,12 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const errors = [];
   const routes = [];
+  let blockNew = false; // 新连接连不上 (服务端那头断了，正在重连)
   await ctx.routeWebSocket(/\/ws$/, (ws) => {
-    const server = ws.connectToServer();
-    const r = { dead: false, down: false };
+    const r = { dead: false, down: false, page: ws };
     routes.push(r);
+    if (blockNew) { ws.close(); return; }
+    const server = ws.connectToServer();
     ws.onMessage((msg) => { if (!r.dead) server.send(msg); });
     server.onMessage((msg) => { if (!r.dead && !r.down) ws.send(msg); });
   });
@@ -96,6 +98,24 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(got === '\x1b' && dt < 1700, `画面一直在刷新时连接假死、点 Esc：${dt} ms 就换上新连接补发到了 (以前要等 2 秒以上才开始换)`);
   await settle(n0);
   await p.tap('#mInput'); await p.keyboard.type('stop'); await p.tap('#mForm button[type=submit]'); await wait(500);
+
+  // ---- 连接断了、正在重连时在输入栏打了字，点 ↵、点按键栏的键：字留在输入框里，马上显示「正在连接…」；连上再点 ↵ 照常发
+  // (以前输入框先清空，没连上又发不出去，打的字就没了)
+  await p.tap('#mInput'); await p.keyboard.type('keep me'); await wait(200);
+  blockNew = true;
+  routes[routes.length - 1].page.close();
+  await waitFor(p, () => !document.querySelector('.tab.active .dot.ok'), null, 3000).catch(() => {});
+  await wait(100);
+  got = '';
+  await p.tap('#mForm button[type=submit]'); await wait(300);
+  await p.tap('#mobileBar .mkeys [data-k="tab"]'); await wait(300);
+  const kept = await p.evaluate(() => ({ text: document.getElementById('mInput').textContent.replace(/\u200b/g, ''), hint: !!document.querySelector('.term.active .conn-hint') }));
+  ok(got === '' && kept.text === 'keep me' && kept.hint, '正在重连时点 ↵、按键栏的 Tab：字留在输入框里，马上显示「正在连接…」 (以前字没了): ' + JSON.stringify([got, kept]));
+  blockNew = false;
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 12000).catch(() => {});
+  await wait(500);
+  await p.tap('#mForm button[type=submit]'); await wait(800);
+  ok(got === 'keep me\r', '连上以后再点 ↵：照常发出去: ' + JSON.stringify(got));
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();
