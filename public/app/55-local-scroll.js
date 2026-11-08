@@ -5,6 +5,10 @@
   // 没有 tmux、pane 里是 vim 等全屏程序、分屏或抓到的不是这个画面时，照旧把滚轮交给程序
   const LS_LINES = 3000;
   const LS_WHEEL_QUIET = 400; // 滚轮停这么久才算这一下滚动结束
+  // 打开历史视图的那一串滚轮：两下之间不超过这么久都算同一串。浏览器把一串滚动锁在开头那一下的位置 (终端) 上，
+  // 历史视图盖上来以后剩下的几下照样滚那边、历史视图不动，要停下来再滚才行 (Chrome 停 0.5 秒才算一串结束)。
+  // 这一串剩下的由我们自己滚 (见 openLocalScroll 的 wheel)，停下来以后的新一串交给浏览器 (带平滑滚动)
+  const LS_WHEEL_SEQ = 700;
   const LS_CHUNK = 100; // 历史视图按块放进页面，每块这么多行
   // 能不能边滑边往上补历史 (见 openLocalScroll 的 fill)：只给电脑 —— 浏览器要会在上面插了内容后自己保持滚动位置 (scroll anchoring，
   // iPhone 的 Safari 不会)，而且不是手机 (手机上惯性滑动中往上插内容、改滚动位置会闪出一大片空白，用户只在手机上遇到，电脑上没有)
@@ -25,6 +29,7 @@
 
   function localScrollWheel(s, e) {
     if (s.bypassWheel) return true;
+    s.lsWheelAt = performance.now(); // 这一串滚轮最后一下的时间 (见 LS_WHEEL_SEQ)
     if (s.scrollView) { scrollViewWheel(s, e.deltaY); return false; }
     // 刚往下滚回实时画面：这一下滚动剩下的 (滚轮 / 触摸板末尾常带一两格反方向的抖动) 都不算，免得又打开历史视图
     if (s.lsWheelUntil > Date.now()) { s.lsWheelUntil = Date.now() + LS_WHEEL_QUIET; return false; }
@@ -150,18 +155,22 @@
   }
 
   // 往回滚 dist 像素：约 150ms 先快后慢的动画。按增量滚 —— 前面的历史还在后台往上补，scrollTop 会被整体推大，按绝对值滚会跳；
-  // 中途自己滚了、摸了、按了键就停，交给你
-  function smoothBack(pre, dist) {
+  // 中途自己滚了、摸了、按了键就停，交给你。keep(e)：这一下滚轮不打断 (打开它的那一串滚轮还在接着滚，是我们自己接着滚的，
+  // 打断的话等的时候攒下的那几下就丢了)
+  function smoothBack(pre, dist, keep) {
     if (!(dist > 0)) return;
     const t0 = performance.now(), T = 150;
     let done = 0, stop = false;
-    for (const ev of ['wheel', 'touchstart', 'mousedown', 'keydown']) pre.addEventListener(ev, () => { stop = true; }, { once: true, passive: true });
+    const off = () => { stop = true; for (const ev of EVS) pre.removeEventListener(ev, onEv); };
+    const onEv = (e) => { if (!(e.type === 'wheel' && keep?.(e))) off(); };
+    const EVS = ['wheel', 'touchstart', 'mousedown', 'keydown'];
+    for (const ev of EVS) pre.addEventListener(ev, onEv, { passive: true });
     const step = (t) => {
       if (stop || !pre.isConnected) return;
       const p = Math.min(1, Math.max(0, (t - t0) / T)), want = Math.round(dist * (1 - (1 - p) ** 3));
       pre.scrollTop -= want - done;
       done = want;
-      if (p < 1) requestAnimationFrame(step);
+      if (p < 1) requestAnimationFrame(step); else off();
     };
     requestAnimationFrame(step);
   }
@@ -230,6 +239,9 @@
     }, { passive: true });
     const fill = () => {
       if (s.scrollView !== v || next < 0) return;
+      // 手机 / 平板：输入栏正在往下收 (0.2 秒的动画，见 syncLsBars)，等它收完再补。一次补完要排几千行，
+      // 慢的设备上要卡大半秒，正好卡在动画中间，输入栏停在收了一半的地方 (平板上项目负责人反馈)
+      if (barAnim) { setTimeout(fill, 40); return; }
       const near = FILL_WHILE_SCROLL && pre.scrollTop < pre.clientHeight;
       if (!near && (touching || performance.now() < busyUntil)) { setTimeout(fill, 100); return; }
       const f = document.createDocumentFragment(), budget = TOUCH ? Infinity : 8;
@@ -265,8 +277,10 @@
     // 历史不到一屏 (滚不到那么下面)：上面补一段空白，最后一行照样停在那个高度
     if (want < 0) pre.style.paddingTop = parseFloat(getComputedStyle(pre).paddingTop) - want + 'px';
     pre.scrollTop = Math.max(0, want);
+    // 打开它的那一串滚轮还没停 (见 LS_WHEEL_SEQ)：剩下的几下自己滚
+    const inWheelSeq = () => performance.now() - (s.lsWheelAt || -1e9) < LS_WHEEL_SEQ;
     // 和滚轮一样往回看 up 下 (手指滑够 3 行才发出第一下滚轮，正好是这一下的距离) + 等的时候手指又滑的距离：内容回到手指底下
-    smoothBack(pre, pulled + up * 3 * lh);
+    smoothBack(pre, pulled + up * 3 * lh, inWheelSeq);
     // 输入框藏起来了，焦点放这里：PageUp / PageDown / Home / 方向键直接滚历史。
     // 是搜索打开的 (光标在搜索框里) 就不抢：手机上输入法会弹出来又收起
     if (!document.activeElement?.closest?.('.tsearch')) pre.focus({ preventScroll: true });
@@ -286,7 +300,13 @@
     }, { passive: false });
     // 电脑：在最底下还往下滚 = 回到实时画面
     pre.addEventListener('wheel', (e) => {
-      if (e.deltaY > 0 && atBottom(pre)) { e.preventDefault(); closeByWheel(s); }
+      if (e.deltaY > 0 && atBottom(pre)) { e.preventDefault(); closeByWheel(s); return; }
+      // 打开它的那一串滚轮还在接着滚：浏览器还锁在终端上，交给它历史视图不动，自己滚。
+      // 横着滚 (超宽的表格) 、Ctrl + 滚轮 (缩放) 照旧交给浏览器
+      if (!inWheelSeq() || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      s.lsWheelAt = performance.now();
+      e.preventDefault();
+      pre.scrollTop += e.deltaY * (e.deltaMode === 1 ? lh : e.deltaMode === 2 ? pre.clientHeight : 1);
     }, { passive: false });
     // 电脑：选中文字松开鼠标就自动复制 (同终端里 tmux 开鼠标后的选中即复制)
     pre.addEventListener('mouseup', (e) => {

@@ -203,6 +203,19 @@ const WHEEL_UP = '\x1b[<64;';
   replyDelay = 0;
   ok(!!(await view()) && execs.length === exSlow + 1, '常驻通道 4.5 秒才回 → 照样打开历史视图 (超时放宽到 10 秒生效了)');
   await p.click('.term.active .ls-close'); await wait(500);
+  // 一串连着的滚轮 (真鼠标连着滚)：浏览器把这一串滚动锁在开头那一下的终端上，以前历史视图打开后剩下的几下滚不动它，
+  // 要停下来再滚才动 (项目负责人反馈)。synthesizeScrollGesture 是带开始 / 结束的一串，同真鼠标；mouse.wheel 每一下都是新的一串，测不出来
+  const cdpD = await p.context().newCDPSession(p);
+  for (const delay of [250, 0]) {
+    replyDelay = delay;
+    await overTerm(); const exSeq = execs.length;
+    const tb = await p.locator('.term.active .term-box').boundingBox();
+    await cdpD.send('Input.synthesizeScrollGesture', { x: Math.round(tb.x + tb.width / 2), y: Math.round(tb.y + tb.height / 2), yDistance: 1500, speed: 1000, gestureSourceType: 'mouse' });
+    await wait(300); v = await view();
+    ok(v && execs.length === exSeq + 1 && v.max - v.top > 1000, `一串连着往上滚 (主机 ${delay}ms 回)：打开历史视图后剩下的几下接着滚它 (离底部 ${v && v.max - v.top}px，以前停在最底下)`);
+    await p.click('.term.active .ls-close'); await wait(800);
+  }
+  replyDelay = 0;
   // 打字 → 返回
   await overTerm(); await p.mouse.wheel(0, -100); await wait(1000);
   got = ''; await p.keyboard.type('ls'); await p.keyboard.press('Enter'); await wait(400);
@@ -434,9 +447,9 @@ const WHEEL_UP = '\x1b[<64;';
   // 只有手指在历史视图上滑 (连同松手后的惯性) 才先不补：惯性中往上插内容、改滚动位置会画成一大片空白。
   // 两种都测：模拟成 iPhone (Safari 不会自己保持滚动位置，补进去只能自己改 scrollTop) 和安卓
   await ctx.close();
-  for (const fakeIphone of [true, false]) {
-    const who = fakeIphone ? '手机 (iPhone)' : '手机 (安卓)';
-    const ictx = await browser.newContext({ ...devices['Pixel 7'] });
+  // 平板：屏幕大，以前补历史正好卡在输入栏往下收的动画中间，输入栏停在收了一半的地方 (项目负责人反馈)
+  for (const [who, dev, fakeIphone] of [['手机 (iPhone)', 'Pixel 7', true], ['手机 (安卓)', 'Pixel 7', false], ['平板', 'iPad Pro 11 landscape', false]]) {
+    const ictx = await browser.newContext({ ...devices[dev] });
     if (fakeIphone) await ictx.addInitScript(() => { const sup = CSS.supports.bind(CSS); CSS.supports = (a, b) => (/overflow-anchor/.test(a) ? false : sup(a, b)); });
     const im = await ictx.newPage(); im.on('pageerror', (e) => errors.push(e.message));
     await im.goto(B + '/'); await im.waitForSelector('.tab'); await wait(1000);
@@ -454,7 +467,7 @@ const WHEEL_UP = '\x1b[<64;';
       window.__lsAdds = [];
       new MutationObserver(() => {
         const pre = document.querySelector('.term.active .ls-body');
-        if (pre && !pre.__obs) { pre.__obs = true; window.__lsT0 = performance.now(); new MutationObserver(() => window.__lsAdds.push([Math.round(performance.now() - window.__lsT0), pre.children.length])).observe(pre, { childList: true }); }
+        if (pre && !pre.__obs) { pre.__obs = true; window.__lsT0 = performance.now(); new MutationObserver(() => window.__lsAdds.push([Math.round(performance.now() - window.__lsT0), pre.children.length, document.querySelector('#mobileBar').offsetHeight])).observe(pre, { childList: true }); }
       }).observe(document.body, { childList: true, subtree: true });
     });
     await swipe();
@@ -463,6 +476,7 @@ const WHEEL_UP = '\x1b[<64;';
     const full = await im.evaluate(() => document.querySelector('.term.active .ls-body')?.textContent.startsWith('line 1 普通输出'));
     // 一次补完 (不是一块块地加)；这台测试机慢 (一个 CPU)，一次生成全部历史本身要一两秒，真手机快得多
     ok(full && adds.length === 1 && adds[0][0] < 3000, `${who}：小滑一下打开后马上把前面的历史一次补完 (补了 ${adds.length} 次: ${JSON.stringify(adds)})`);
+    ok(adds[0]?.[2] === 0, `${who}：输入栏收完了才补历史，收的动画不被打断 (补的时候输入栏高 ${adds[0]?.[2]}px)`);
     await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
     // 2. 手指按在历史视图上 (在滑)：先不补；松手、惯性停了才补，补完看着的那行不动
     await im.evaluate(() => {
