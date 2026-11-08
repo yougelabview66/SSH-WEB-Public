@@ -203,7 +203,7 @@ run(async () => {
   const tabTitle = await p.textContent('#tabs .tab.active .title');
   ok(caps.length === 0, '以前的对话 (没在命过名的标签里聊过)：不显示名字胶囊，不跟着现在的标签「' + tabTitle + '」: ' + J(caps));
   const btns = await p.$$eval('.agentsp .as-row .as-btns', (xs) => xs.map((x) => [...x.querySelectorAll('button')].map((b) => b.textContent).join(' ')));
-  ok(btns.length === 2 && btns.every((b) => b === '继续 复制 删除'), '「继续」在最左边、「删除」在最右边 (同常驻会话选择框的「接上 删除」): ' + J(btns));
+  ok(btns.length === 2 && btns.every((b) => b === '继续 删除'), '只有「继续」「删除」(没有「复制」)，「继续」在左、「删除」在右 (同常驻会话选择框的「接上 删除」): ' + J(btns));
   await p.screenshot({ path: shot('agent-sessions.png') });
   await p.fill('.agentsp .as-search input', '登录'); await wait(200);
   ok(J(await titles()) === J(['登录页样式修复']), '打字：筛选列出来的 (标题、第一句话、目录)');
@@ -213,8 +213,6 @@ run(async () => {
   ok(J(await titles()) === J(['登录页样式修复']) && /含「zebra」/.test(await p.textContent('.agentsp .as-info')), '回车：在全部会话内容里搜到');
   await p.fill('.agentsp .as-search input', '引号'); await p.click('.agentsp [data-a=search]'); await wait(1500);
   ok(J(await titles()) === J(['登录页样式修复']) && /含「引号」/.test(await p.textContent('.agentsp .as-info')), '点「搜索」按钮：同样在全部内容里搜');
-  await p.click('.agentsp .as-row [data-a=copy]'); await wait(300);
-  ok(await p.evaluate(() => navigator.clipboard.readText()) === c1.cmd, '「复制」：复制恢复命令');
   got = '';
   await p.click('.agentsp .as-row [data-a=resume]'); await wait(800);
   ok(dialogs.some((m) => m.includes(c1.cmd)) && got === c1.cmd + '\r' && !(await p.$('.agentsp')), '「继续」：确认后在当前终端执行恢复命令，面板关掉: ' + J(got));

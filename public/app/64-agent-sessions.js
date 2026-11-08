@@ -1,7 +1,7 @@
   // ------------------------------------------------------------ Agent 会话历史 (服务端见 lib/agent-sessions.js)
   // 「⋯ 更多 → 会话历史」弹窗，和「历史」面板里的「💬 会话历史」选项卡 (见 50-history.js) 用的是同一个部件 (agentSessionsView)：
   // 这台主机上 Claude Code / Grok / Codex / Antigravity / OpenCode / pi 以前的会话，按最近排；
-  // 打字筛选列出来的 (标题、第一句话、目录)，回车或点「搜索」在全部会话内容里搜；「继续」在当前终端执行恢复命令，「复制」复制这条命令；
+  // 打字筛选列出来的 (标题、第一句话、目录)，回车或点「搜索」在全部会话内容里搜；「继续」在当前终端执行恢复命令；
 // 「删除」点两下：服务端先查有没有 Agent 在用 (钩子报的、主机上的进程、文件刚写过)，在用就问要不要强制，会话文件移到主机的 ~/.ssh-web/trash/
   let asEl = null;
   const AS_AGENTS = [['claude', 'Claude'], ['grok', 'Grok'], ['codex', 'Codex'], ['antigravity', 'Antigravity'], ['opencode', 'OpenCode'], ['pi', 'Pi']];
@@ -71,7 +71,6 @@
             ${x.title && x.prompt ? `<div class="as-prompt">${esc(x.prompt)}</div>` : ''}
             <div class="as-meta dp-when"><span class="dp-when-t">${esc(x.cwd || '目录不明')} · ${fmtAgo(x.mtime)} · ${fmtSize(x.size)}</span>${tabCap(x)}</div></div>
           <div class="as-btns"><button type="button" data-a="resume" class="primary" title="${esc(x.cmd)}">继续</button>
-            <button type="button" data-a="copy" title="复制恢复命令">复制</button>
             <button type="button" data-a="del" title="删除这个会话 (移到主机的 ~/.ssh-web/trash/，点两下)">删除</button></div>
         </div>`).join('') || `<div class="as-empty">${q ? `没有找到含「${esc(q)}」的会话` : input.value.trim() ? '没有符合的会话（回车或点「搜索」在全部内容里搜）' : '这台主机上没找到这个 Agent 的会话'}</div>`;
     };
@@ -155,10 +154,7 @@
         }
         return;
       }
-      if (b.dataset.a === 'copy') {
-        b.textContent = (await copyText(x.cmd)) ? '已复制' : '复制失败';
-        setTimeout(() => { b.textContent = '复制'; }, 1500);
-      } else if (b.dataset.a === 'resume') {
+      if (b.dataset.a === 'resume') {
         // 先查这个对话有没有正在别处用 (别的标签里的 Agent、主机上的进程)：在用就同常驻会话的选择框一样问 —— 否 / 切到那个标签 / 是，仍然打开。
         // 查不了 (旧版服务、网络问题) 不拦，照常问一句
         if (b.disabled) return;
