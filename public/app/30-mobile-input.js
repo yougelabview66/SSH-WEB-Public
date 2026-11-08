@@ -311,38 +311,44 @@
 
   // 按钮按下时不抢走输入框焦点，避免键盘收起
   $('#mobileBar').addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
-  // 触屏上手指抬起就算按了，不等 click：另一根手指搭在屏幕上 (拿手机时拇指、手掌碰着) 时浏览器不发 click，
-  // 按钮亮了一下却没发出去 —— 项目负责人 iPhone 上按 Esc 打断 Claude Code「时好时坏、要按好多次」(同「回到实时画面」，见 55-local-scroll.js)。
-  // 同一根手指在同一个按钮上按下、抬起，中间没挪 10px 以上、按键栏没被左右滑 (在翻按钮) 才算；算了就拦下之后的 click，不按两次
+  // 触屏上手指抬起就算按了，不等 click：另一根手指搭在屏幕上 (拿手机时拇指、手掌碰着)、按得稍久、画面正好在变时浏览器不发 click，
+  // 按钮亮了一下却没反应 —— 项目负责人 iPhone 上按 Esc 打断 Claude Code「时好时坏、要按好多次」(同「回到实时画面」，见 55-local-scroll.js)。
+  // el 里符合 sel 的按钮：同一根手指在同一个按钮上按下、抬起，中间没挪 10px 以上、scroller 没被左右滑 (在翻按钮) 才算；
+  // 算了就拦下之后的 click (不按两次，也不抢输入框焦点，同上面的 mousedown)。鼠标、键盘 (Enter / 空格) 点的照旧走 click
+  function pressOnRelease(el, sel, onPress, scroller) {
+    const touches = new Map(); // 手指编号 → 按下时的位置、按钮、scroller 滚到哪
+    el.addEventListener('touchstart', (e) => {
+      for (const t of e.changedTouches) {
+        const b = t.target.closest?.(sel);
+        if (b && el.contains(b)) touches.set(t.identifier, { x: t.clientX, y: t.clientY, b, sl: scroller ? scroller.scrollLeft : 0 });
+      }
+    }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        const k = touches.get(t.identifier);
+        if (k && Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10) touches.delete(t.identifier); // 在滑：不算点
+      }
+    }, { passive: true });
+    el.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) touches.delete(t.identifier); }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      for (const t of e.changedTouches) {
+        const k = touches.get(t.identifier);
+        touches.delete(t.identifier);
+        if (!k || Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10 || (scroller && Math.abs(scroller.scrollLeft - k.sl) > 2)) continue;
+        if (document.elementFromPoint(t.clientX, t.clientY)?.closest(sel) !== k.b) continue;
+        if (e.cancelable) e.preventDefault(); // 浏览器不再补一个 click
+        onPress(k.b);
+      }
+    }, { passive: false });
+  }
   const mkeys = $('#mobileBar .mkeys');
-  const keyTouches = new Map(); // 手指编号 → 按下时的位置、按钮、按键栏滚到哪
-  mkeys.addEventListener('touchstart', (e) => {
-    for (const t of e.changedTouches) {
-      const b = t.target.closest?.('button');
-      if (b) keyTouches.set(t.identifier, { x: t.clientX, y: t.clientY, b, sl: mkeys.scrollLeft });
-    }
-  }, { passive: true });
-  mkeys.addEventListener('touchmove', (e) => {
-    for (const t of e.changedTouches) {
-      const k = keyTouches.get(t.identifier);
-      if (k && Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10) keyTouches.delete(t.identifier); // 在滑：不算点
-    }
-  }, { passive: true });
-  mkeys.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) keyTouches.delete(t.identifier); }, { passive: true });
-  mkeys.addEventListener('touchend', (e) => {
-    for (const t of e.changedTouches) {
-      const k = keyTouches.get(t.identifier);
-      keyTouches.delete(t.identifier);
-      if (!k || Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10 || Math.abs(mkeys.scrollLeft - k.sl) > 2) continue;
-      if (document.elementFromPoint(t.clientX, t.clientY)?.closest('button') !== k.b) continue;
-      if (e.cancelable) e.preventDefault(); // 浏览器不再补一个 click (也不抢输入框焦点，同上面的 mousedown)
-      keybarPress(k.b);
-    }
-  }, { passive: false });
+  pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
   mkeys.addEventListener('click', (e) => { // 鼠标、键盘 (Enter / 空格) 点的
     const b = e.target.closest('button');
     if (b) keybarPress(b);
   });
+  // ↵ 发送：同按键栏 (点了不发 click 就不会提交表单，这里直接发)。键盘上的「发送」不经过这里 (见上面的 keydown / beforeinput)
+  pressOnRelease($('#mForm'), 'button[type=submit]', () => mobileEnter());
   function keybarPress(b) {
     if (b.dataset.a === 'kset') return openKeysEditor();
     if (b.dataset.k === 'history') return openHistory();

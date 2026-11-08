@@ -12,7 +12,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('ready', () => c.on('session', (acc) => {
     const s = acc();
     s.on('pty', (a) => a()); s.on('window-change', (a) => a && a());
-    s.on('shell', (a) => { const st = a(); st.write('$ '); st.on('data', (d) => { got += d; }); });
+    // 像真的终端那样回显打的字 (服务端看到字显示出来了才写回车，见 lib/session/input.js)
+    s.on('shell', (a) => { const st = a(); st.write('$ '); st.on('data', (d) => { got += d; st.write(String(d).replace(/\x1b/g, '^[').replace(/\r/g, '\r\n')); }); });
   }));
 }).listen(2362, '127.0.0.1');
 
@@ -62,6 +63,33 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   const on = await p.evaluate(() => document.querySelector('#mobileBar [data-mod=ctrl]').classList.contains('on'));
   await p.tap('#mobileBar [data-k=right]'); await wait(300);
   ok(on && got === '\x1b[1;5C', 'Ctrl 点一下亮起 (不会一下切两次)，再点 → 发 Ctrl+→: ' + JSON.stringify(got));
+
+  // ---- 输入栏的 ↵ 发送：同样手指抬起就算 (正常点一下发一次，不会被 click 再发一遍)
+  const typeIn = async (t) => { await p.tap('#mInput'); await p.keyboard.type(t); await wait(150); };
+  const inputText = () => p.evaluate(() => document.getElementById('mInput').textContent.replace(/​/g, ''));
+  await typeIn('hello');
+  got = ''; await p.tap('#mForm button[type=submit]'); await wait(500);
+  ok(got === 'hello\r' && await inputText() === '', '点 ↵：发一次，输入框清空: ' + JSON.stringify(got));
+  // 另一根手指搭在屏幕上时点 ↵：以前没有 click，表单不提交，字留在输入框里
+  await typeIn('world');
+  const send = await center('#mForm button[type=submit]');
+  got = '';
+  await touch('touchStart', [{ ...rest, id: 4 }]);
+  await touch('touchStart', [{ ...rest, id: 4 }, { ...send, id: 5 }]);
+  await wait(80);
+  await touch('touchEnd', [{ ...rest, id: 4 }]);
+  await wait(300);
+  await touch('touchEnd', []);
+  await wait(400);
+  ok(got === 'world\r' && await inputText() === '', '另一根手指搭在屏幕上时点 ↵：照样发出去，只发一次 (以前字留在输入框里): ' + JSON.stringify([got, await inputText()]));
+  // 手指按在 ↵ 上挪开了 (改主意了)：不发
+  await typeIn('keep');
+  got = '';
+  await touch('touchStart', [{ ...send, id: 6 }]);
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', [{ x: send.x - i * 12, y: send.y - i * 12, id: 6 }]); await wait(16); }
+  await touch('touchEnd', []);
+  await wait(400);
+  ok(got === '' && await inputText() === 'keep', '手指按在 ↵ 上又挪开：不发，字还在输入框里: ' + JSON.stringify([got, await inputText()]));
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();
