@@ -123,13 +123,21 @@
   }
 
   // 文字满一行自动换行、输入框变高 (最高 30vh，再多在框里滚动)
+  // 输入栏藏着 (历史视图打开、没有标签) 时量不出来 (scrollHeight 是 0)：以前照样设，输入框被设成 2px 高，
+  // 回到实时画面输入栏出来时被压扁 (项目负责人平板上转屏后进历史画面、再回来遇到：转屏、地址栏伸缩报的窗口大小变化
+  // 正好赶上历史视图开着)。藏着时不量，记下来，等输入栏出来再量
+  let mSizeLater = false;
   function autosizeMobile() {
+    if (!mInput.getClientRects().length) { mSizeLater = true; return; }
+    mSizeLater = false;
     mInput.style.height = 'auto';
     const h = mInput.scrollHeight + 2;
     mInput.style.height = h + 'px';
     mInput.style.overflowY = h > mInput.clientHeight + 4 ? 'auto' : 'hidden';
   }
   window.addEventListener('resize', () => { if (isTouch) autosizeMobile(); });
+  // 输入栏从藏着变成显示 (大小从 0 变成有)：排好版、画出来之前补量一次，不会先闪一下扁的
+  if (window.ResizeObserver) new ResizeObserver(() => { if (mSizeLater && mInput.getClientRects().length) autosizeMobile(); }).observe($('#mobileBar'));
   const resetInput = () => setMobileText('');
 
   // 把输入框里的文字立即发给终端并清空 (命令模式、修饰键，或按特殊键前保持先后顺序)

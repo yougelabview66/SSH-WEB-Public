@@ -495,6 +495,20 @@ const WHEEL_UP = '\x1b[<64;';
     const rel = await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); const r = pre.getBoundingClientRect();
       return { full: pre.textContent.startsWith('line 1 普通输出'), top: document.elementFromPoint(r.left + 40, r.top + 30)?.closest('.ls-body > div *')?.textContent?.slice(0, 30) || '' }; });
     ok(rel.full && rel.top === held.top, `${who}：松手停下后才补上，看着的那行不动: ${JSON.stringify(held.top)} → ${JSON.stringify(rel.top)}`);
+    // 3. 转屏、转回来，进历史画面，开着时窗口大小又变了 (转屏、地址栏伸缩)，再回到实时画面：输入框不被压扁
+    // (项目负责人平板上遇到：输入栏藏着时量输入框高度量出 0，输入框被设成 2px 高)
+    await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
+    const inH = () => im.evaluate(() => Math.round(document.getElementById('mInput').getBoundingClientRect().height));
+    const h0 = await inH(), vp = devices[dev].viewport;
+    await im.setViewportSize({ width: vp.height, height: vp.width }); await wait(600);
+    await im.setViewportSize(vp); await wait(800);
+    await swipe(); await waitFor(im, () => document.getElementById('app').classList.contains('ls-open'), null, 3000).catch(() => {});
+    await im.setViewportSize({ width: vp.height, height: vp.width }); await wait(500);
+    await im.setViewportSize({ width: vp.width, height: vp.height - 56 }); await wait(500);
+    await im.setViewportSize(vp); await wait(800);
+    await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(500);
+    const h1 = await inH();
+    ok(h0 >= 38 && h1 === h0, `${who}：转屏后进历史画面、开着时窗口大小变了，回到实时画面输入框高度照旧 (${h0}px → ${h1}px)`);
     await ictx.close();
   }
 
