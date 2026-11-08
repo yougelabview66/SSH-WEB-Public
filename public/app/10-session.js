@@ -245,11 +245,32 @@
     if (obj.type === 'data' && typeof obj.data === 'string' && obj.data.length > 32768) {
       for (let i = 0; i < obj.data.length; i += 32768) {
         const last = i + 32768 >= obj.data.length;
-        post(s, JSON.stringify({ ...(last ? obj : { type: 'data' }), data: obj.data.slice(i, i + 32768) })); // echo / gap 标在最后一块上
+        postInput(s, { ...(last ? obj : { type: 'data' }), data: obj.data.slice(i, i + 32768) }); // echo / gap 标在最后一块上
       }
-    } else post(s, JSON.stringify(obj));
+    } else if (obj.type === 'data' && !obj.auto) postInput(s, obj);
+    else post(s, JSON.stringify(obj));
     // 打了字 / 要了历史：顺便看连接还活着没有 (几秒内什么都没收到就新旧连接一起试，见 expectReply)
     if ((obj.type === 'data' && !obj.auto) || obj.type === 'tmux-history') expectReply(s, REPLY_MS);
+  }
+  // 打的字 / 按键：编上号 (ni 是这个标签自己的，n 一个个往上加)，记一会儿。连接悄悄断了 (锁屏、换网络回来，网页还以为连着) 时
+  // 发出去的会丢 —— 以前按 Esc 想打断 Claude Code，前几下全丢，要等换上新连接再按才行 (项目负责人「按很多次都没反应」)。
+  // 换上新连接时把可能没送到的再发一遍 (见 resendInput)，服务端按编号去掉重复的 (lib/ws.js)，旧连接其实送到了的不会执行两次
+  const INPUT_KEEP_MS = 15000;
+  function postInput(s, o) {
+    s.inId ||= Math.random().toString(36).slice(2, 10);
+    const str = JSON.stringify({ ...o, ni: s.inId, n: (s.inN = (s.inN || 0) + 1) });
+    const now = Date.now(), list = (s.sentIn ||= []);
+    list.push({ str, at: now, ws: s.race ? 'race' : s.ws }); // race：比的时候排着的，比完发给赢的那条 (见 raceWin)
+    while (list.length && (now - list[0].at > INPUT_KEEP_MS || list.length > 300)) list.shift();
+    post(s, str);
+  }
+  // 换上了新连接 ws：旧连接上最后一次收到回话之后 (再往前留 1 秒) 发出去的按键可能没送到，在新连接上再发一遍
+  function resendInput(s, ws) {
+    for (const e of s.sentIn || []) {
+      if (!e.ws || e.ws === ws || e.ws === 'race') continue;
+      if (e.at > (e.ws.lastRecv || 0) - 1000) ws.send(e.str);
+      e.ws = ws; // 以后这条也断了：按新连接收到回话的时间算
+    }
   }
   // 发出去。新旧连接正在比谁先回话 (见 raceTab)：先排着，定下来用哪条再按顺序发过去
   function post(s, str) {
@@ -327,7 +348,7 @@
           offset = r.from = s.holdSnap != null ? undefined : s.hold != null ? s.holdFrom : s.offset;
         } else s.lite = lite;
         ws.send(JSON.stringify({ type: 'attach', id: s.remoteId, offset, pageId, deviceId, lite, cid: ws.cid, ...(!r && s.dropCid && { drop: s.dropCid }), ...size }));
-        if (!r) s.dropCid = null;
+        if (!r) { s.dropCid = null; resendInput(s, ws); } // 断了重连：断之前可能没送到的按键补上 (比快的新连接比赢了再补，见 raceWin)
       } else {
         // suffixNew：名字是刚改的、还没送到服务端 (服务重启期间改的名等)，接上常驻会话时要记到会话上 (见 session/index.js)
         ws.send(JSON.stringify({ type: 'connect', ...s.params, title: s.baseTitle, n: s.n, ...(s.suffix && { suffix: s.suffix }), ...(s.pendingSuffix != null && { suffixNew: true }), histHost: s.histHost, pageId, deviceId, cid: ws.cid, ...size }));
@@ -335,6 +356,7 @@
       if (!r) startPing(s, ws); // 比快的新连接赢了才开始心跳 (见 raceWin)
     };
     ws.onmessage = (ev) => {
+      ws.lastRecv = Date.now(); // 这条连接最后一次收到东西 (换连接时按它算哪些按键可能没送到，见 resendInput)
       if (s.race?.next === ws) raceWin(s, ws); // 比快的新连接先回话了：用它
       if (s.ws !== ws) return;
       // 页面的 JS 停过 (冻住了没收到 freeze 事件、电脑睡眠过) 刚醒：这条多半是排着队的旧输出，后面还有一大堆，
@@ -620,6 +642,8 @@
     }
     s.lastMsg = Date.now();
     syncConnHint(s);
+    if (ws === s.ws && s.ws !== r.old) resendInput(s, ws); // 新连接赢了：比之前发在旧连接上、可能没送到的按键先补上 (排着的在它们后面)
+    for (const e of s.sentIn || []) if (e.ws === 'race') e.ws = s.ws;
     for (const m of r.q) if (s.ws.readyState === WebSocket.OPEN) s.ws.send(m);
     // 比的时候切到了这个标签 (activate 没要画面，见 17-tabs.js)、新连接只要了状态：现在要画面
     if (s === active && s.lite && s.ws.readyState === WebSocket.OPEN) { s.lite = false; send(s, { type: 'sync', offset: s.offset }); }

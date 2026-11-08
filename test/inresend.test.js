@@ -1,0 +1,77 @@
+'use strict';
+// 连接悄悄断了 (锁屏、换网络回来，网页还以为连着) 时按的键不丢、也不重复：
+// 以前发到断掉的连接里就没了 —— 手机上按 Esc 想打断 Claude Code，前几下全丢，要等换上新连接再按才行 (项目负责人「按很多次都没反应」)。
+// 现在网页给按键编号、记一会儿，换上新连接时把可能没送到的再发一遍；服务端按编号去掉重复的 (旧连接其实送到了的不执行两次)
+// 用 Playwright 拦 WebSocket 模拟：dead = 两头都不转 (整条假死)，down = 网页发的照转、服务端回的不转 (按键送到了，回话回不来)
+const { BASE, ok, wait, launch, devices, hostKey, addHost, waitFor } = require('./helpers');
+const { Server } = require('ssh2');
+
+let got = '';
+new Server({ hostKeys: [hostKey()] }, (c) => {
+  c.on('authentication', (ctx) => ctx.accept());
+  c.on('ready', () => c.on('session', (acc) => {
+    const s = acc();
+    s.on('pty', (a) => a()); s.on('window-change', (a) => a && a());
+    s.on('shell', (a) => { const st = a(); st.write('$ '); st.on('data', (d) => { got += d; st.write(String(d).replace(/\x1b/g, '^[').replace(/\r/g, '\r\n')); }); });
+  }));
+}).listen(2361, '127.0.0.1');
+
+(async () => {
+  await addHost('R', 2361);
+  const browser = await launch();
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const errors = [];
+  const routes = [];
+  await ctx.routeWebSocket(/\/ws$/, (ws) => {
+    const server = ws.connectToServer();
+    const r = { dead: false, down: false };
+    routes.push(r);
+    ws.onMessage((msg) => { if (!r.dead) server.send(msg); });
+    server.onMessage((msg) => { if (!r.dead && !r.down) ws.send(msg); });
+  });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)');
+  await p.tap('#btnToggle'); await p.locator('.host', { hasText: 'R' }).tap();
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 8000);
+  const esc = () => p.tap('#mobileBar .mkeys [data-k="esc"]');
+  const count = (re) => (got.match(re) || []).length;
+  const settle = async (n0) => { // 等换上新连接、连着
+    for (const end = Date.now() + 8000; Date.now() < end && routes.length === n0;) await wait(100);
+    await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 5000).catch(() => {});
+    await wait(800);
+  };
+
+  got = ''; await esc(); await wait(500);
+  ok(got === '\x1b', '连着时点 Esc：主机收到一个 Esc: ' + JSON.stringify(got));
+
+  // ---- 整条连接假死：点的 Esc 发到断掉的连接里。换上新连接后补发，主机正好收到一个
+  let n0 = routes.length;
+  routes[n0 - 1].dead = true;
+  got = ''; await esc();
+  await settle(n0);
+  ok(routes.length > n0, `连接假死：点了没回话，换了新连接 (${routes.length - n0} 条)`);
+  ok(got === '\x1b', '连接假死时点的 Esc：换上新连接后补发，主机正好收到一个 (以前丢了): ' + JSON.stringify(got));
+
+  // ---- 按键其实送到了、只是回话回不来：补发的那个服务端认得是重复的，主机还是只收到一个
+  n0 = routes.length;
+  routes[n0 - 1].down = true;
+  got = ''; await esc();
+  await settle(n0);
+  ok(routes.length > n0 && got === '\x1b', '回话回不来 (Esc 其实送到了)：换连接补发的不重复执行，主机只收到一个: ' + JSON.stringify(got));
+
+  // ---- 假死时发一句话 (文字 + 回车)：补发后正好一次，顺序不乱
+  n0 = routes.length;
+  routes[n0 - 1].dead = true;
+  got = '';
+  await p.tap('#mInput'); await p.keyboard.type('hello'); await p.tap('#mForm button[type=submit]');
+  await settle(n0);
+  ok(got === 'hello\r', '连接假死时发的一句话：换上新连接后正好发一次: ' + JSON.stringify(got));
+
+  // ---- 新连接好好的：再按照常，没有多出补发的
+  got = ''; await esc(); await wait(500); await p.keyboard.type('x'); await p.keyboard.press('Enter'); await wait(800);
+  ok(got === '\x1bx\r' && count(/\x1b/g) === 1, '之后照常：Esc 和打的字各一次: ' + JSON.stringify(got));
+
+  ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
+  await browser.close(); process.exit();
+})().catch((e) => { console.error('✘ 测试出错: ' + (e.stack || e)); process.exit(1); });
