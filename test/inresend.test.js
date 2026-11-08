@@ -7,12 +7,23 @@ const { BASE, ok, wait, launch, devices, hostKey, addHost, waitFor } = require('
 const { Server } = require('ssh2');
 
 let got = '';
+const gotAt = []; // [时间, 收到的]
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
   c.on('ready', () => c.on('session', (acc) => {
     const s = acc();
     s.on('pty', (a) => a()); s.on('window-change', (a) => a && a());
-    s.on('shell', (a) => { const st = a(); st.write('$ '); st.on('data', (d) => { got += d; st.write(String(d).replace(/\x1b/g, '^[').replace(/\r/g, '\r\n')); }); });
+    s.on('shell', (a) => {
+      const st = a(); st.write('$ ');
+      let spin = null, line = ''; // 收到 spin 回车：像 Claude Code 干活时那样一直刷新画面 (输入栏的文字和回车是分两次来的，拼起来看)
+      st.on('data', (d) => {
+        got += d; gotAt.push([Date.now(), String(d)]);
+        line = (line + String(d)).slice(-20);
+        if (line.endsWith('spin\r') && !spin) { let i = 0; spin = setInterval(() => st.write(`\r✻ Working… ${i++}  `), 100); }
+        if (line.endsWith('stop\r') && spin) { clearInterval(spin); spin = null; }
+        st.write(String(d).replace(/\x1b/g, '^[').replace(/\r/g, '\r\n'));
+      });
+    });
   }));
 }).listen(2361, '127.0.0.1');
 
@@ -71,6 +82,20 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   // ---- 新连接好好的：再按照常，没有多出补发的
   got = ''; await esc(); await wait(500); await p.keyboard.type('x'); await p.keyboard.press('Enter'); await wait(800);
   ok(got === '\x1bx\r' && count(/\x1b/g) === 1, '之后照常：Esc 和打的字各一次: ' + JSON.stringify(got));
+
+  // ---- 画面一直在刷新 (Claude Code 干活) 时连接假死、点 Esc：0.8 秒没动静就换连接，不等 2 秒
+  await p.tap('#mInput'); await p.keyboard.type('spin'); await p.tap('#mForm button[type=submit]'); await wait(1500);
+  n0 = routes.length;
+  routes[n0 - 1].dead = true;
+  got = ''; gotAt.length = 0;
+  const t0 = Date.now();
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.tap('#mobileBar .mkeys [data-k="esc"]');
+  for (const end = Date.now() + 6000; Date.now() < end && !got.includes('\x1b');) await wait(50);
+  const dt = (gotAt.find(([, d]) => d.includes('\x1b'))?.[0] || Date.now()) - t0;
+  ok(got === '\x1b' && dt < 1700, `画面一直在刷新时连接假死、点 Esc：${dt} ms 就换上新连接补发到了 (以前要等 2 秒以上才开始换)`);
+  await settle(n0);
+  await p.tap('#mInput'); await p.keyboard.type('stop'); await p.tap('#mForm button[type=submit]'); await wait(500);
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();

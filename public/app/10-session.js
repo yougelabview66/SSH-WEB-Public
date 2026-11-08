@@ -249,8 +249,13 @@
       }
     } else if (obj.type === 'data' && !obj.auto) postInput(s, obj);
     else post(s, JSON.stringify(obj));
-    // 打了字 / 要了历史：顺便看连接还活着没有 (几秒内什么都没收到就新旧连接一起试，见 expectReply)
-    if ((obj.type === 'data' && !obj.auto) || obj.type === 'tmux-history') expectReply(s, REPLY_MS);
+    // 打了字 / 要了历史：顺便看连接还活着没有 (几秒内什么都没收到就新旧连接一起试，见 expectReply)。
+    // 按 Esc / Ctrl+C 想打断正在跑的程序、画面一直在刷新 (Claude Code 干活时；连接断了就看断之前，见 busyOut)：
+    // URGENT_REPLY_MS 没动静就查，不等 2 秒 —— 连接悄悄断了时按的 Esc 要等换上新连接才补发 (见 resendInput)，以前看着要两三秒才停
+    if ((obj.type === 'data' && !obj.auto) || obj.type === 'tmux-history') {
+      const urgent = obj.type === 'data' && (obj.data === '\x1b' || obj.data === '\x03') && (s.busyOut || 0) >= 5;
+      expectReply(s, urgent ? URGENT_REPLY_MS : REPLY_MS);
+    }
   }
   // 打的字 / 按键：编上号 (ni 是这个标签自己的，n 一个个往上加)，记一会儿。连接悄悄断了 (锁屏、换网络回来，网页还以为连着) 时
   // 发出去的会丢 —— 以前按 Esc 想打断 Claude Code，前几下全丢，要等换上新连接再按才行 (项目负责人「按很多次都没反应」)。
@@ -362,7 +367,11 @@
       // 页面的 JS 停过 (冻住了没收到 freeze 事件、电脑睡眠过) 刚醒：这条多半是排着队的旧输出，后面还有一大堆，
       // 写进 xterm 就要从旧到新全画一遍。不写，换新连接只补缺的 (旧连接后面的消息都不要了，见上面 s.ws !== ws)
       if (!document.hidden && Date.now() - tickAt >= PAUSED_MS) { pausedSeen = true; wakeTabs(); if (s.ws !== ws) return; }
-      s.lastMsg = Date.now(); // 收到过东西 (输出 / pong) = 连接还活着 (见心跳和 wakeTabs)
+      const now = Date.now();
+      // 连着收到消息、间隔都不到 0.4 秒的条数：画面在一直刷新 (Claude Code 干活时)。连接断了就停在断之前的值；
+      // 程序真的停了，下一条 (心跳的回话等) 隔得久，归零 (见 send 里的 URGENT_REPLY_MS)
+      s.busyOut = now - (s.lastMsg || 0) < 400 ? Math.min((s.busyOut || 0) + 1, 10) : 0;
+      s.lastMsg = now; // 收到过东西 (输出 / pong) = 连接还活着 (见心跳和 wakeTabs)
       if (ev.data instanceof ArrayBuffer) {
         if (s.awaitScreen) return; // 回到前台向服务端要了画面：在那之前到的输出都包含在回答里了 (见 releaseOut)
         if (s.offset !== undefined) s.offset += ev.data.byteLength;
@@ -551,6 +560,7 @@
   // 打了字 / 要了历史之后这么久什么都没收到 (REPLY_MS)、页面在前台时心跳这么久没回 (PING_REPLY_MS)：连接可能死了，新旧连接一起试。
   // 旧连接其实好好的也不会断开它 (它的回话先到就接着用)，所以可以等得短；刚确认过旧连接是好的就一阵子不再查 (程序不回显、主机慢)
   const REPLY_MS = 2000;
+  const URGENT_REPLY_MS = 800;
   const PING_REPLY_MS = 5000;
   const RACE_OK_QUIET = 15000;
   let hiddenAt = document.hidden ? Date.now() : 0;
