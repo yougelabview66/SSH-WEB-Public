@@ -9,6 +9,8 @@
   // 历史视图盖上来以后剩下的几下照样滚那边、历史视图不动，要停下来再滚才行 (Chrome 停 0.5 秒才算一串结束)。
   // 这一串剩下的由我们自己滚 (见 openLocalScroll 的 wheel)，停下来以后的新一串交给浏览器 (带平滑滚动)
   const LS_WHEEL_SEQ = 700;
+  // 还没连上时滑的那一下 (见 localScrollWheel)：这么久之内连上就自动打开历史视图；再晚就不算了 (隔了很久突然弹出历史画面反而吓一跳)
+  const LS_WANT_MS = 10000;
   const LS_CHUNK = 100; // 历史视图按块放进页面，每块这么多行
   // 能不能边滑边往上补历史 (见 openLocalScroll 的 fill)：只给电脑 —— 浏览器要会在上面插了内容后自己保持滚动位置 (scroll anchoring，
   // iPhone 的 Safari 不会)，而且不是手机 (手机上惯性滑动中往上插内容、改滚动位置会闪出一大片空白，用户只在手机上遇到，电脑上没有)
@@ -31,6 +33,7 @@
     if (s.bypassWheel) return true;
     s.lsWheelAt = performance.now(); // 这一串滚轮最后一下的时间 (见 LS_WHEEL_SEQ)
     if (s.scrollView) { scrollViewWheel(s, e.deltaY); return false; }
+    if (e.deltaY > 0) s.lsWantAt = 0; // 又往回滚了：没连上时滑的那一下不算了
     // 刚往下滚回实时画面：这一下滚动剩下的 (滚轮 / 触摸板末尾常带一两格反方向的抖动) 都不算，免得又打开历史视图
     if (s.lsWheelUntil > Date.now()) { s.lsWheelUntil = Date.now() + LS_WHEEL_QUIET; return false; }
     if (s.scrollLoading) { s.heldWheel += e.deltaY < 0 ? 1 : -1; return false; } // 等结果期间的滚动先记下 (往上为正)
@@ -42,12 +45,20 @@
     if (!own && s.winHost && !daemonHistory(s)) return true;
     // 只能看历史视图的 (见 historyViewOnly)：取不了历史时滚轮吞掉，不交给 xterm
     const viewOnly = historyViewOnly(s);
-    // 还没连上 (后台回来、点推送通知进来时正在重连)：以前这时滑动交给了 xterm，把旧画面滚上去就回不来了
+    // 还没连上 (后台回来、点推送通知进来时正在重连)：以前这时滑动交给了 xterm，把旧画面滚上去就回不来了。
+    // 现在只用「正在连接…」一个提示 (马上显示，不等 0.8 秒)，记下这一下，连上后自动打开历史视图 (见 historyConnected)。
+    // 以前另外提示「还没连上，连上后再滑就能看历史」，和「正在连接…」说的是一回事，还要连上后再滑一次 (项目负责人觉得重复)。
+    // 连接失败了 (显示着「重新连接」按钮)：不提示也不记，按钮已经说了
     if (!historyReady(s)) {
       if (!viewOnly) return true;
-      fontToast(s, '还没连上，连上后再滑就能看历史', 2500);
+      if (syncConnHint(s, true)) s.lsWantAt = Date.now();
       return false;
     }
+    return requestHistory(s, own, viewOnly);
+  }
+
+  // 去服务端取历史 (滚轮 / 手指滑开历史视图，或者没连上时滑过、连上后补上)。返回 false：这一下滚轮吞掉，true：照旧交给程序
+  function requestHistory(s, own, viewOnly) {
     // 上次失败后的冷却：换了 Agent (这个标签里退出一个、开了另一个) 不算，马上重试 —— 以前冷却 30 秒到 5 分钟，
     // 期间换了 Agent 也一直不试，在几个 Agent 之间切几次就像是进不了历史画面
     if (s.noTmuxUntil > Date.now() && s.noTmuxAgent === agentIdOf(s)) {
@@ -142,9 +153,14 @@
     s.heldWheel = 0;
     resetPull(s);
   }
-  // 重新连上了：上次是连接问题取不到的，冷却作废
+  // 重新连上了：上次是连接问题取不到的，冷却作废；没连上时滑过一下 (见 localScrollWheel)，替你打开历史视图，不用再滑
   function historyConnected(s) {
     if (s.noTmuxReason === 'timeout' || s.noTmuxReason === 'offline') { s.noTmuxUntil = 0; s.noTmuxReason = ''; }
+    const want = s.lsWantAt;
+    s.lsWantAt = 0;
+    // 切到别的标签了、已经开着 / 在取、连上后画面不是能看历史视图的样子 (比如程序开了鼠标、进了全屏)：不打开
+    if (!want || Date.now() - want > LS_WANT_MS || s !== active || s.scrollView || s.scrollLoading) return;
+    if (historyReady(s) && historyViewOnly(s)) requestHistory(s, agentDoes(s, 'ownHistory'), true);
   }
   // 手机：历史视图是手指在终端上滑开的，这一次滑动 (连同松手后的惯性) 剩下的部分跟着手指一像素一像素地滚
   // (以前换算成滚轮，一下 3 行地跳)；滑到最底再往上推就回到实时画面

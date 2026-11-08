@@ -702,21 +702,28 @@
   const CONN_HINT_MS = 800;
   const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && !s.reconnectBtn && (s.retries || 0) <= 3
     && (!!s.race || !s.sid || s.ws?.readyState !== WebSocket.OPEN);
-  function syncConnHint(s) {
+  // now：马上显示，不等 CONN_HINT_MS (没连上时滑动想看历史，见 55-local-scroll.js)。返回是不是正在连接 (要不要显示)
+  function syncConnHint(s, now) {
     if (!connBusy(s)) {
       clearTimeout(s.connHintTimer); s.connHintTimer = 0;
       s.connHint?.remove(); s.connHint = null;
-      return;
+      if (s.reconnectBtn) s.lsWantAt = 0; // 连接失败、要点按钮了：没连上时滑的那一下不再等着打开历史
+      return false;
     }
-    if (s.connHint || s.connHintTimer) return; // 显示着 / 在等
-    s.connHintTimer = setTimeout(() => {
-      s.connHintTimer = 0;
-      if (s.connHint || !connBusy(s)) return;
+    const show = () => {
       s.connHint = document.createElement('div');
       s.connHint.className = 'conn-hint';
       s.connHint.textContent = '正在连接…';
       s.box.appendChild(s.connHint);
+    };
+    if (now && !s.connHint) { clearTimeout(s.connHintTimer); s.connHintTimer = 0; show(); }
+    if (s.connHint || s.connHintTimer) return true; // 显示着 / 在等
+    s.connHintTimer = setTimeout(() => {
+      s.connHintTimer = 0;
+      if (s.connHint || !connBusy(s)) return;
+      show();
     }, CONN_HINT_MS);
+    return true;
   }
 
   // 回到最新的实时画面：关掉历史视图，终端滚动区滚到最底下 (点推送通知进来时：要看的是现在的)

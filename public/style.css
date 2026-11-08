@@ -190,7 +190,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .term { position: absolute; inset: 0; display: none; }
 .term.active { display: flex; }
 .reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 7; } /* 在锁住的提示 (.owner-notice) 上面 */
-/* 「正在连接…」(见 10-session.js 的 syncConnHint)：和其他提示 (.font-toast，如「还没连上，连上后再滑就能看历史」) 同一个位置、同样子
+/* 「正在连接…」(见 10-session.js 的 syncConnHint)：和其他提示 (.font-toast，如「历史暂时取不到，过一会儿再滑」) 同一个位置、同样子
    (样子见下面 .font-toast 那条)，只是告诉一声，点不了、不挡操作。不放右下角 (那里是「重新连接」「回到实时画面」)。
    那个位置正显示着别的提示时先让它 (它消失了还没连上再显示)。
    锁住的提示 (正中，带「在本机继续」) 显示着时，所有提示都挪到它下面 */
