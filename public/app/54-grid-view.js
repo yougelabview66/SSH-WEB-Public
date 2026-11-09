@@ -2,8 +2,8 @@
   // 每种字补成正好 1 / 2 格宽，长行在放得下的格数处切开，超宽的表格整张放进横滑条带；颜色序列 (SGR) 转成 HTML
   // 按终端的格子排一段带颜色的文字 (历史视图、复制面板共用)：每种字补成正好 1 / 2 格宽 (gridFit)，长行在放得下的格数处切开，
   // 超宽的表格整张放进横滑条带。pre 要先放进页面 (量字宽)；tc = 终端列数，cw = 一格本来多宽。
-  // 返回切行的格数 cols、分好的块 chunks 和把一块转成元素的 block (block(c, true)：屏幕外先不排版，要 gridView 传了 lazy)
-  function gridView(pre, text, tc, cw, theme, lazy) {
+  // 返回切行的格数 cols、分好的块 chunks 和把一块转成元素的 block
+  function gridView(pre, text, tc, cw, theme) {
     // 历史视图能放字的宽度。滚动条已经扣掉了 (.ls-body 的 scrollbar-gutter: stable)：以前在放内容之前量，
     // 那时还没有滚动条，内容放进去后它占掉 15px 左右，最右边一两格被盖住
     const pcs = getComputedStyle(pre);
@@ -44,42 +44,20 @@
     // 复制面板换算行号要用同一个值 (见下面的 lsCols)。
     // 一格的真实宽度直接在 pre 里量 (此时 letter-spacing 已经由 gridFit 设好)：浏览器排字精度有限，
     // 拿 cell 算出来的和实际排出来的能差好几像素
-    // lazy (手机 / 平板历史视图里后补到上面的块，见 55-local-scroll.js 的 fill)：块在屏幕外时浏览器先不排里面的字
-    // (content-visibility: auto)，按这里算出的高度留出位置，滑到附近才排。以前一次补完 2900 行要把每一行都排好版、
-    // 算好样式才出得了下一帧，正好卡在刚打开、惯性还在滑的时候 (测试机上 CPU 调慢 4 倍时一次 0.7~5 秒，样式、排版占六七成)。
-    // 高度必须算准：iPhone 的 Safari 不会在上面的内容变高时保持画面不动，留的位置和排出来的差一点，滑上去时画面就跳一下。
-    // 能算准：每行都是我们自己按格数切好的 (不让浏览器折行)，行高固定，高度 = 显示行数 × 一行多高 (+ 表格条带的横滚动条，
-    // 手机上不占高度)。一行多高、滚动条多高在 pre 里量 (浏览器排版精度是 1/64px，不能直接拿行高乘)，和下面量字宽一起量，只排一次版
-    let lineH = 0, barH = 0;
     const cols = (() => {
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
       probe.textContent = '0'.repeat(100);
-      const extra = [];
-      if (lazy) {
-        for (const [cls, css, txt] of [['', '', 'x\n'.repeat(19) + 'x'], ['ls-tbl', 'width:40px', 'x'.repeat(200)]]) {
-          const p = document.createElement('div');
-          p.className = cls;
-          p.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:0;top:0;' + css;
-          p.textContent = txt;
-          extra.push(p);
-        }
-      }
-      pre.append(probe, ...extra);
+      pre.appendChild(probe);
       const w = probe.getBoundingClientRect().width / 100;
-      if (lazy) {
-        lineH = extra[0].getBoundingClientRect().height / 20;
-        barH = Math.max(0, extra[1].getBoundingClientRect().height - lineH);
-      }
       probe.remove();
-      for (const p of extra) p.remove();
       if (!(w > 0) || !(availW > 0)) return tc;
       return tc * w <= availW + 0.5 ? tc : Math.max(1, Math.floor((availW + 0.5) / w));
     })();
-    const block = (c, lazy) => {
+    const block = (c) => {
       const d = document.createElement('div');
       const g = { ...c.g };
-      let html = '', lines = 0, tbls = 0;
+      let html = '';
       const rows = c.t.split('\n');
       for (let k = 0; k < rows.length; k++) {
         const raw = rows[k];
@@ -95,7 +73,6 @@
             html += '<div class="ls-tblw"><div class="ls-tbl more">';
             for (let m = k; m < j; m++) html += ansiToHtml(rows[m], theme, fit, pal, g) + (m < rows.length - 1 ? '\n' : '');
             html += '</div></div>';
-            lines += j - k; tbls++;
             k = j - 1;
             continue;
           }
@@ -104,16 +81,10 @@
         // ansiToHtml 自己会把 ANSI 状态写进传进去的 g，不用再 sgrScan 一遍。
         // 切开长行插进去的换行包在 .ls-wrap 里：选中复制时去掉 (见 plainSel)，复制出来还是原来的一整行
         segs.forEach((seg, i) => { html += ansiToHtml(seg.text, theme, fit, pal, g) + (i < segs.length - 1 ? SOFT_BR : '\n'); });
-        // 块末尾切块留下的那个空行 (t 以 \n 结尾) 不占行：它后面的换行下面去掉了，前一行的换行在块末尾也不另起一行
-        if (!(k === rows.length - 1 && k > 0 && !raw)) lines += segs.length;
       }
       // 末尾这个换行是「块和块之间的分隔」：chunks 里每块 t 以 \n 结尾 (最后一块除外)，
       // 这里去掉的是本块自己加的那个，不是切块留的 —— 两个都去会让相邻块粘在一起 (c + d → cd)
       d.innerHTML = html.replace(/\n$/, '');
-      if (lazy && lineH > 0) {
-        d.style.containIntrinsicBlockSize = `auto ${lines * lineH + tbls * barH}px`;
-        d.style.contentVisibility = 'auto';
-      }
       return d;
     };
     return { cols, chunks, block };
@@ -141,16 +112,7 @@
   // 粗体单独量一遍 (同 xterm 的字宽缓存分粗细)：Windows 上中文粗体常是系统模拟加粗，每个字宽出 1px 左右，
   // 以前按常规体补，一行里几个粗体中文右边框就偏出去几像素
   function gridFit(pre, text, cw) {
-    // 用到的非 ASCII 字 (去重，按第一次出现的顺序)：逐字扫一遍，只记字码。以前用正则 match 先把几千行里每个中文字都放进一个大数组
-    // 再去重，打开历史视图那一下多花十几毫秒、还要回收内存 (测试机上 CPU 调慢 4 倍时)
-    const plain = text.replace(ANSI_RE, ''), seen = new Set();
-    for (let i = 0; i < plain.length; i++) {
-      if (plain.charCodeAt(i) < 0x80) continue;
-      const cp = plain.codePointAt(i);
-      if (cp > 0xffff) i++;
-      seen.add(cp);
-    }
-    const chars = [...seen].map((cp) => String.fromCodePoint(cp)).filter(cellWidth);
+    const chars = [...new Set(text.replace(ANSI_RE, '').match(/[^\x00-\x7f]/gu) || [])].filter(cellWidth);
     const measure = (style) => {
       const probe = document.createElement('div');
       probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;letter-spacing:0';
@@ -175,19 +137,7 @@
     return { fix: reg.fix, base: reg.base.toFixed(3), cell: cw, bold: { fix: bold.fix, base: bold.base.toFixed(3) } };
   }
 
-  // 历史视图里画面上的、先不排版的块 (见 gridView 的 lazy) 马上排出来 (跳得远时用，见 55-local-scroll.js、58-term-search.js)
-  function lsShowInView(pre) {
-    const pr = pre.getBoundingClientRect();
-    for (const d of pre.children) {
-      if (d.style.contentVisibility !== 'auto') continue;
-      const b = d.getBoundingClientRect();
-      if (b.bottom > pr.top && b.top < pr.bottom) d.style.removeProperty('content-visibility');
-    }
-  }
-
   const BOX_RE = /[\u2500-\u257f]/;
-  // 浏览器支不支持「屏幕外的块先不排版」(见 gridView 的 lazy)：安卓 Chrome / WebView 85+、iOS 18+；不支持就照以前一次排完
-  const CV_AUTO = !!window.CSS?.supports?.('content-visibility', 'auto') && CSS.supports('contain-intrinsic-block-size', 'auto 1px');
   // 一行占几格 (颜色序列不算，FE0F 同 splitByCells)
   function lineCells(text) {
     let n = 0, prev = 0;
