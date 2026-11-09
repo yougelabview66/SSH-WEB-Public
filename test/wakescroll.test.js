@@ -1,12 +1,11 @@
 'use strict';
 // 手机后台回来 / 点推送通知进来：
 // 1. 常驻会话里程序没开鼠标 (Claude Code 普通模式)，还没连上时在终端上滑：以前滑动交给 xterm，把它自己那份旧画面滚上去，
-//    之后滑动又走历史视图、动不了它，回不到最新画面，也没有「回到实时画面」按钮。现在终端不动：新旧连接在比 (见 race 测试) 时
-//    历史请求先排着，连上就自动打开历史视图 (不用再滑)；取历史在冷却时滑动吞掉，提示一下。
-//    连接真断了、在重连时滑：只显示「正在连接…」(马上显示)，不再另外提示「还没连上，连上后再滑就能看历史」(两个重复)，连上后自动打开历史视图
+//    之后滑动又走历史视图、动不了它，回不到最新画面，也没有「回到实时画面」按钮。现在终端不动：在等的历史请求发在假死的连接上的，
+//    查出断了、重连上以后自动再要一次、打开历史视图 (不用再滑)；取历史在冷却时滑动吞掉，提示一下。
+//    连接真断了、在重连时滑：显示着「重新连接」按钮 (断开了就有，v1.85.16)，不另外提示「还没连上，连上后再滑就能看历史」，连上后自动打开历史视图
 // 2. 连接在后台已经断了、网页还以为连着 (假死)：以前等 8 秒心跳超时，再等旧连接关掉 (关闭握手) 才重连，很久看不到最新画面。
-//    现在后台待了 2 秒以上回来马上新旧连接一起试，待得短的发心跳 1.5 秒没回话再一起试；
-//    假死连接上在等的历史，换上新连接后在新连接上再要一次
+//    现在回到前台发心跳，2 秒没回话就算断了、重连 (v1.85.4~1.85.15 是新旧连接一起试，见 connlost 测试)
 // 3. 终端滚动区往上翻着 (普通 shell 里滑上去的) 显示「回到实时画面」，点了 / 从输入栏发字都回到最底下
 // 4. 点推送通知 (Service Worker 的 open-session，安卓 App 也发这个) 切到那个标签并回到实时画面 (历史视图关掉)
 // 常驻会话用 Playwright 拦 WebSocket 模拟：给 D 的会话信息加上 daemonId，取历史由这里回答；假死 = 两头的消息都不转
@@ -109,32 +108,38 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await closeView();
   ok(!(await view()) && await live(), '点「回到实时画面」回来');
 
-  // ---- 1+2. 在后台待了很久，D 的连接已经假死、新连接也还没连上 (扣着)：回来时新旧连接一起试，等的时候滑
+  // ---- 1+2. 在后台待了很久，D 的连接已经假死、新连接也还没连上 (扣着)：回来时发心跳查，查的时候滑
   routes[routes.length - 1].frozen = true;
   holdNew = true;
-  const n0 = routes.length;
+  const n0 = routes.length, f0 = frozenHist;
   await setHidden(true);
   await setHidden(false, 60000);
-  await wait(500);
-  ok(routes.length === n0 + 2, `后台待了 60 秒回来：不等心跳，两个标签马上都开新连接一起试 (${routes.length - n0} 个)`);
+  const tw = Date.now();
+  await wait(300);
+  ok(routes.length === n0, `后台待了 60 秒回来：先发心跳查，不马上开新连接 (${routes.length - n0} 个)`);
   const req0 = histReqs;
+  await swipe(); // 看着还连着：去取历史，请求发在假死的连接上
+  ok(frozenHist === f0 + 1 && await live(), `查的时候滑：请求发在假死的连接上 (${frozenHist - f0})，终端不动`);
+  while (routes.length < n0 + 1 && Date.now() - tw < 5000) await wait(50);
+  const sw = routes[n0] ? (routes[n0].at - tw) / 1000 : 99;
+  await wait(300);
+  ok(routes.length === n0 + 1 && sw > 1.5 && sw < 3, `D 的心跳 ${sw.toFixed(1)} 秒没回话：算断了、重连；P 好好的不重连 (${routes.length - n0} 个)`);
   await swipe();
-  ok(!/还没连上/.test(await toast()), '一起试的时候滑：不再提示「还没连上」(以前要连上后再滑一次): ' + await toast());
-  await swipe();
-  ok(await live(), '等的时候往下滑：终端不动，还在实时画面 (以前把终端自己的旧画面滚上去，回不来)');
-  ok(!(await view()) && histReqs === req0, '还没定下来用哪条连接：历史请求先排着');
+  ok(await live(), '重连的时候往下滑：终端不动，还在实时画面 (以前把终端自己的旧画面滚上去，回不来)');
+  ok(!/还没连上/.test(await toast()), '不再提示「还没连上」(以前要连上后再滑一次): ' + await toast());
+  ok(!(await view()) && histReqs === req0, '还没连上：历史请求先不发');
   ok(!(await btn()), '终端没被滚上去，也不用「回到实时画面」');
   holdNew = false;
   for (const r of routes.slice(n0)) r.release();
   await waitFor(p, () => !!document.querySelector('.term.active .lscroll'), null, 5000).catch(() => {});
-  ok(await view() && histReqs === req0 + 1, `新连接连上 (旧的死了)：刚才滑的那一下自动打开历史视图，不用再滑 (${histReqs - req0})`);
+  ok(await view() && histReqs === req0 + 1, `重连上了：刚才滑的那一下自动打开历史视图，不用再滑 (${histReqs - req0})`);
   await closeView();
   ok(await live() && await connected(), '回到实时画面，连着');
   await swipe();
   ok(await view(), '再往下滑马上能进历史视图');
   await closeView();
 
-  // ---- 2. 在后台待得短 (1 秒)，连接假死：先发心跳，1.5 秒没回话再一起试；假死连接上在等的历史在新连接上再要一次
+  // ---- 2. 在后台待得短 (1 秒)，连接假死：先发心跳，2 秒没回话算断了、重连；假死连接上在等的历史重连上后再要一次
   for (const r of routes) r.frozen = true; // 两个标签现在用的连接都假死
   const n1 = routes.length, f1 = frozenHist, req1 = histReqs;
   await setHidden(true);
@@ -146,14 +151,14 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(frozenHist === f1 + 1, `假死时滑动：去取历史，请求发在假死的连接上 (${frozenHist - f1})`);
   while (routes.length < n1 + 2 && Date.now() - t0 < 10000) await wait(100);
   const secs = routes[n1] ? (routes[n1].at - t0) / 1000 : 99;
-  ok(routes.length === n1 + 2 && secs > 1 && secs < 2.5, `心跳 ${secs.toFixed(1)} 秒没回话就一起试 (以前 3 秒后再直接换)`);
+  ok(routes.length === n1 + 2 && secs > 1.5 && secs < 3, `心跳 ${secs.toFixed(1)} 秒没回话：两个标签都算断了、重连`);
   await waitFor(p, () => !!document.querySelector('.term.active .lscroll'), null, 5000).catch(() => {});
-  ok(await view() && histReqs === req1 + 1, `换上新连接：在新连接上再要一次历史，自动打开历史视图 (不用再滑，${histReqs - req1})`);
+  ok(await view() && histReqs === req1 + 1, `重连上了：再要一次历史，自动打开历史视图 (不用再滑，${histReqs - req1})`);
   ok(await connected(), '连着');
   await closeView();
 
-  // ---- 1b. 连接真断了、正在重连 (不是新旧连接一起试) 时滑：只显示「正在连接…」，而且马上显示 (不等 0.8 秒)；
-  // 不再另外提示「还没连上，连上后再滑就能看历史」(说的是一回事，项目负责人觉得重复)。连上后自动打开历史视图，不用再滑
+  // ---- 1b. 连接真断了、正在重连时滑：显示着「重新连接」按钮 (断开了就有)，不另外显示「正在连接…」，
+  // 也不另外提示「还没连上，连上后再滑就能看历史」(说的是一回事，项目负责人觉得重复)。连上后自动打开历史视图，不用再滑
   await wait(500);
   const rD = routes.filter((r) => r.title === 'D' && !r.frozen).pop();
   holdNew = true;
@@ -163,10 +168,11 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   const ts = Date.now();
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
   for (let i = 1; i <= 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 20 }] }); await wait(20); }
-  const hintNow = await p.evaluate(() => document.querySelector('.term.active .conn-hint')?.textContent || ''), tHint = Date.now() - ts;
+  const hintNow = await p.evaluate(() => document.querySelector('.term.active .reconnect')?.textContent || ''), tHint = Date.now() - ts;
+  const hint2 = await p.evaluate(() => !!document.querySelector('.term.active .conn-hint'));
   for (let i = 7; i <= 15; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 20 }] }); await wait(30); }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
-  ok(/正在连接/.test(hintNow) && tHint < 700, `连接断了、在重连时滑：马上显示「正在连接…」(滑了 ${tHint} ms 就有，不等 0.8 秒): ${JSON.stringify(hintNow)}`);
+  ok(/重连/.test(hintNow) && !hint2 && tHint < 700, `连接断了、在重连时滑：显示着「重新连接」按钮，没有另外的「正在连接…」: ${JSON.stringify(hintNow)}`);
   ok(!/还没连上/.test(await toast()), '不再另外提示「还没连上，连上后再滑就能看历史」: ' + JSON.stringify(await toast()));
   ok(!(await view()) && await live(), '没连上：终端不动，还在实时画面');
   for (const tEnd = Date.now() + 5000; routes.length === n2 && Date.now() < tEnd;) await wait(100); // 重连开了新连接 (扣着)
@@ -175,7 +181,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   for (const r of routes.slice(n2)) r.release();
   await waitFor(p, () => !!document.querySelector('.term.active .lscroll'), null, 5000).catch(() => {});
   ok(routes.length > n2 && await view() && histReqs === req3 + 1, `连上后：刚才滑的那一下自动打开历史视图，不用再滑 (取了 ${histReqs - req3} 次)`);
-  ok(!(await p.evaluate(() => document.querySelector('.term.active .conn-hint'))) && await connected(), '连上了，「正在连接…」消失');
+  ok(!(await p.evaluate(() => document.querySelector('.term.active .conn-hint, .term.active .reconnect'))) && await connected(), '连上了，按钮消失');
   await closeView();
 
   // ---- 4. 点推送通知：切到那个标签，开着的历史视图关掉

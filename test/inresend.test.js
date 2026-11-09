@@ -85,7 +85,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   got = ''; await esc(); await wait(500); await p.keyboard.type('x'); await p.keyboard.press('Enter'); await wait(800);
   ok(got === '\x1bx\r' && count(/\x1b/g) === 1, '之后照常：Esc 和打的字各一次: ' + JSON.stringify(got));
 
-  // ---- 画面一直在刷新 (Claude Code 干活) 时连接假死、点 Esc：0.8 秒没动静就换连接，不等 2 秒
+  // ---- 画面一直在刷新 (Claude Code 干活) 时连接假死、点 Esc：1.5 秒没回话就算断了、重连补发，不等 3 秒 (打字是 3 秒)
   await p.tap('#mInput'); await p.keyboard.type('spin'); await p.tap('#mForm button[type=submit]'); await wait(1500);
   n0 = routes.length;
   routes[n0 - 1].dead = true;
@@ -95,11 +95,11 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await p.tap('#mobileBar .mkeys [data-k="esc"]');
   for (const end = Date.now() + 6000; Date.now() < end && !got.includes('\x1b');) await wait(50);
   const dt = (gotAt.find(([, d]) => d.includes('\x1b'))?.[0] || Date.now()) - t0;
-  ok(got === '\x1b' && dt < 1700, `画面一直在刷新时连接假死、点 Esc：${dt} ms 就换上新连接补发到了 (以前要等 2 秒以上才开始换)`);
+  ok(got === '\x1b' && dt < 2300, `画面一直在刷新时连接假死、点 Esc：${dt} ms 就换上新连接补发到了 (一条连接，先要查出断了)`);
   await settle(n0);
   await p.tap('#mInput'); await p.keyboard.type('stop'); await p.tap('#mForm button[type=submit]'); await wait(500);
 
-  // ---- 连接断了、正在重连时在输入栏打了字，点 ↵、点按键栏的键：字留在输入框里，马上显示「正在连接…」；连上再点 ↵ 照常发
+  // ---- 连接断了、正在重连时在输入栏打了字，点 ↵、点按键栏的键：字留在输入框里，显示着「重新连接」按钮 (断开了就有，v1.85.16)；连上再点 ↵ 照常发
   // (以前输入框先清空，没连上又发不出去，打的字就没了)
   await p.tap('#mInput'); await p.keyboard.type('keep me'); await wait(200);
   blockNew = true;
@@ -109,8 +109,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   got = '';
   await p.tap('#mForm button[type=submit]'); await wait(300);
   await p.tap('#mobileBar .mkeys [data-k="tab"]'); await wait(300);
-  const kept = await p.evaluate(() => ({ text: document.getElementById('mInput').textContent.replace(/\u200b/g, ''), hint: !!document.querySelector('.term.active .conn-hint') }));
-  ok(got === '' && kept.text === 'keep me' && kept.hint, '正在重连时点 ↵、按键栏的 Tab：字留在输入框里，马上显示「正在连接…」 (以前字没了): ' + JSON.stringify([got, kept]));
+  const kept = await p.evaluate(() => ({ text: document.getElementById('mInput').textContent.replace(/\u200b/g, ''), hint: !!document.querySelector('.term.active .conn-hint, .term.active .reconnect') }));
+  ok(got === '' && kept.text === 'keep me' && kept.hint, '正在重连时点 ↵、按键栏的 Tab：字留在输入框里，显示着「重新连接」按钮 (以前字没了): ' + JSON.stringify([got, kept]));
   blockNew = false;
   await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 12000).catch(() => {});
   await wait(500);

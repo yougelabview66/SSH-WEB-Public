@@ -225,8 +225,8 @@
   const deviceName = isTouch ? (Math.min(screen.width, screen.height) < 600 ? '手机' : '平板') : '电脑';
 
   function send(s, obj) {
-    // 新旧连接在比 (见 raceTab)：先排着。连接断了、正在重连：发不出去，马上显示「正在连接…」(按了键没反应，告诉一声为什么)
-    if (!s.race && (!s.ws || s.ws.readyState !== WebSocket.OPEN)) { if (obj.type === 'data' && !obj.auto) syncConnHint(s, true); return; }
+    // 连接断了、正在重连：发不出去，马上显示「正在连接…」(按了键没反应，告诉一声为什么；断开了的显示着「重新连接」按钮)
+    if (!s.ws || s.ws.readyState !== WebSocket.OPEN) { if (obj.type === 'data' && !obj.auto) syncConnHint(s, true); return; }
     if (obj.type === 'data' && !obj.auto && inputLocked(s)) return; // 别的设备在用：先点「在本机继续」(见 42-owner.js)
     // 打字 / 按键 = 回到实时画面。程序询问的自动应答 (auto，如焦点进出 \x1b[O / \x1b[I) 不算：
     // 打开历史视图时焦点从终端挪到历史视图上，开了焦点上报 (?1004) 的程序会让 xterm 立刻发一个「焦点离开」，
@@ -249,13 +249,13 @@
         postInput(s, { ...(last ? obj : { type: 'data' }), data: obj.data.slice(i, i + 32768) }); // echo / gap 标在最后一块上
       }
     } else if (obj.type === 'data' && !obj.auto) postInput(s, obj);
-    else post(s, JSON.stringify(obj));
-    // 打了字 / 要了历史：顺便看连接还活着没有 (几秒内什么都没收到就新旧连接一起试，见 expectReply)。
-    // 按 Esc / Ctrl+C 想打断正在跑的程序、画面一直在刷新 (Claude Code 干活时；连接断了就看断之前，见 busyOut)：
-    // URGENT_REPLY_MS 没动静就查，不等 2 秒 —— 连接悄悄断了时按的 Esc 要等换上新连接才补发 (见 resendInput)，以前看着要两三秒才停
+    else s.ws.send(JSON.stringify(obj));
+    // 打了字 / 要了历史：顺便查连接还活着没有 (发心跳，一会儿没回话就算断了，见 checkAlive)。
+    // 按 Esc / Ctrl+C 想打断正在跑的程序、画面一直在刷新 (Claude Code 干活时；连接断了就看断之前，见 busyOut)：等得短一点 ——
+    // 连接悄悄断了时按的 Esc 要等换上新连接才补发 (见 resendInput)
     if ((obj.type === 'data' && !obj.auto) || obj.type === 'tmux-history') {
       const urgent = obj.type === 'data' && (obj.data === '\x1b' || obj.data === '\x03') && (s.busyOut || 0) >= 5;
-      expectReply(s, urgent ? URGENT_REPLY_MS : REPLY_MS);
+      expectReply(s, urgent ? URGENT_WAIT_MS : TYPE_WAIT_MS);
     }
   }
   // 打的字 / 按键：编上号 (ni 是这个标签自己的，n 一个个往上加)，记一会儿。连接悄悄断了 (锁屏、换网络回来，网页还以为连着) 时
@@ -266,22 +266,17 @@
     s.inId ||= Math.random().toString(36).slice(2, 10);
     const str = JSON.stringify({ ...o, ni: s.inId, n: (s.inN = (s.inN || 0) + 1) });
     const now = Date.now(), list = (s.sentIn ||= []);
-    list.push({ str, at: now, ws: s.race ? 'race' : s.ws }); // race：比的时候排着的，比完发给赢的那条 (见 raceWin)
+    list.push({ str, at: now, ws: s.ws });
     while (list.length && (now - list[0].at > INPUT_KEEP_MS || list.length > 300)) list.shift();
-    post(s, str);
+    s.ws.send(str);
   }
   // 换上了新连接 ws：旧连接上最后一次收到回话之后 (再往前留 1 秒) 发出去的按键可能没送到，在新连接上再发一遍
   function resendInput(s, ws) {
     for (const e of s.sentIn || []) {
-      if (!e.ws || e.ws === ws || e.ws === 'race') continue;
+      if (!e.ws || e.ws === ws) continue;
       if (e.at > (e.ws.lastRecv || 0) - 1000) ws.send(e.str);
       e.ws = ws; // 以后这条也断了：按新连接收到回话的时间算
     }
-  }
-  // 发出去。新旧连接正在比谁先回话 (见 raceTab)：先排着，定下来用哪条再按顺序发过去
-  function post(s, str) {
-    if (s.race) s.race.q.push(str);
-    else s.ws.send(str);
   }
 
   // 告诉服务端这条连接收到了多少 (v1.85.15)：终端输出的字节数 + 快照的字数 (ws.rx，服务端同样算发了多少)。
@@ -303,27 +298,31 @@
   }
 
   // 打开 WebSocket 并挂载到后台会话：已有会话用 attach，新连接用 connect。
-  // race：新旧连接一起试 (见 raceTab) —— 旧连接留着照用，新连接在旁边连，谁先回话用谁；hold：旧连接上来的输出一开始就先攒着不画
-  function connect(s, race) {
+  // 一个标签只有一条连接 (v1.85.16 去掉了 v1.85.4 起的「新旧连接一起试」，项目负责人要求)：换连接 = 关掉旧的、开新的
+  function connect(s) {
     clearTimeout(s.retryTimer);
-    clearTimeout(s.wakeTimer);
-    clearTimeout(s.replyTimer); s.replyTimer = 0;
+    clearTimeout(s.aliveTimer); s.aliveTimer = 0;
     s.frozeOff = false; // 冻住时关掉的：这就重连了 (醒来时 resume 不用再连一遍)
-    if (!race) s.screenAt = 0;
-    endRace(s); // 正在比的不比了 (那条新连接关掉)
+    s.screenAt = 0;
     const old = s.ws;
-    if (!race) {
-      // 新连接接上会话 (服务端发来 status) 之前不算连着：sid 是旧连接的。以前回到前台重连时 sid 还留着，
-      // 这时滑动就去要历史，请求发在还没接上的新连接上 / 已经死掉的旧连接上，等 12 秒超时再冷却 30 秒
-      if (s.sid) { s.sid = null; updateSftpBtn(); }
-      cancelHistoryWait(s); // 在等的历史走的是旧连接，不会来了
-      dropHeldOut(s); // 后台时攒着没画的输出：新连接从终端里现有的画面接着补
-      hideReconnect(s);
-      setStatus(s, 'wait');
-      // 旧的连接还开着 (点「重试」、回前台重连时)：先关掉，不然服务端那边多挂一个。
-      // 它可能早就死了 (关不掉，服务端要等心跳才发现)：连上时让服务端按编号直接断开它 (drop，见 lib/session/index.js 的 dropClient)
-      s.dropCid = old?.cid;
-      if (old && old.readyState <= WebSocket.OPEN) { s.ws = null; try { old.close(); } catch {} }
+    // 新连接接上会话 (服务端发来 status) 之前不算连着：sid 是旧连接的。以前回到前台重连时 sid 还留着，
+    // 这时滑动就去要历史，请求发在还没接上的新连接上 / 已经死掉的旧连接上，等 12 秒超时再冷却 30 秒
+    if (s.sid) { s.sid = null; updateSftpBtn(); }
+    // 在等的历史走的是旧连接，不会来了：作废，连上后替你再要一次、打开历史视图 (同没连上时滑的那一下，见 55-local-scroll.js 的 historyConnected)
+    if (s.scrollLoading) s.lsWantAt = Date.now();
+    cancelHistoryWait(s);
+    dropHeldOut(s); // 后台时攒着没画的输出：新连接从终端里现有的画面接着补
+    if (!s.autoRetry) hideReconnect(s); // 断开了在自动重连的：按钮一直留着，连上了再收 (见 onmessage 的 status)
+    setStatus(s, 'wait');
+    // 旧的连接还开着 (点「重试」、回前台重连时)：先关掉，不然服务端那边多挂一个。
+    // 它可能早就死了 (关不掉，服务端要等心跳才发现)：连上时让服务端按编号直接断开它 (drop，见 lib/session/index.js 的 dropClient)
+    // 没连上过的 (还在连 / 连不上) 服务端那边没有它：不换，还是断开之前那条
+    if (old && (old.readyState === WebSocket.OPEN || old.lastRecv)) s.dropCid = old.cid;
+    if (old) {
+      old.onopen = old.onmessage = old.onclose = null; // 晚到的事件不管
+      clearTimeout(old.stuckTimer);
+      s.ws = null;
+      if (old.readyState <= WebSocket.OPEN) try { old.close(); } catch {}
     }
     if (s.box.clientWidth && !s.scrollView) s.fit.fit();
 
@@ -332,32 +331,21 @@
     ws.binaryType = 'arraybuffer';
     ws.cid = Math.random().toString(36).slice(2, 10); // 连接编号
     s.connAt = Date.now();
-    if (race) {
-      // 旧连接上发一个带记号的心跳：它的回话先到 = 旧连接还活着 (见 onmessage 的 pong)
-      const r = s.race = { old, next: ws, q: [], t: performance.now(), hold: !!race.hold, reply: race.reply, resend: !!s.scrollLoading };
-      try { old.send(JSON.stringify({ type: 'ping', t: r.t })); } catch {}
-      r.timer = setTimeout(() => { if (s.race === r) connect(s); }, RACE_MAX); // 两条都没动静：照常重连
-    } else {
-      s.ws = ws;
-      s.lastMsg = Date.now();
-    }
+    s.ws = ws;
+    s.lastMsg = Date.now();
     syncConnHint(s);
     // 卡在半路 (信号差时常见：连接请求发出去了一直没回音，或者连通了、服务端的回话一直到不了)：浏览器自己要一两分钟才放弃，
-    // 这期间一直「正在连接…」，网络好了也不会重来。CONNECT_MS 内这条连接上什么都没收到 (服务端接上会话马上回 attached，
-    // 见 lib/session/index.js 的 attach) 就当它断了 (同 onclose)：照常重连 (退避、「重试」按钮同断线)；
-    // 比快的新连接 = 它没连上，接着等旧连接回话。新开的标签 (还没有会话) 不管：服务端开会话要连主机，可能就是慢
+    // 这期间一直连不上，网络好了也不会重来。connectWait 内这条连接上什么都没收到 (服务端接上会话马上回 attached，
+    // 见 lib/session/index.js 的 attach) 就当它断了 (同 onclose)：照常重连 (显示「重新连接」按钮，同断线)。
+    // 新开的标签 (还没有会话) 不管：服务端开会话要连主机，可能就是慢
     ws.stuckTimer = setTimeout(() => {
-      if (ws.lastRecv || s.closed || !s.remoteId || (s.ws !== ws && s.race?.next !== ws)) return;
-      const lost = ws.onclose;
-      ws.onopen = ws.onmessage = ws.onclose = null; // 晚到的事件不管 (关闭事件要等浏览器放弃，不能指望它)
-      try { ws.close(); } catch {}
-      lost();
-    }, CONNECT_MS);
+      if (ws.lastRecv || s.closed || !s.remoteId || s.ws !== ws) return;
+      dropConn(ws);
+    }, connectWait(s));
 
     ws.onopen = () => {
-      const r = s.race?.next === ws ? s.race : null; // 比快的新连接
-      if (!r && s.ws !== ws) return;
-      if (!r) { s.retries = 0; s.lastMsg = Date.now(); }
+      if (s.ws !== ws) return;
+      s.lastMsg = Date.now();
       // 连上时的尺寸。要不要当使用者 (终端按这台设备排版)：最先用的客户端锁定标签，别人只能点「在本机继续」接管 ——
       // 这里只在没人用时才当 ('auto')；原来就是这台在用的 (同一个页面重连、同一个浏览器刷新)，服务端认得出 (pageId / deviceId)，还是它。
       // 是不是这台在用 (s.mine) 先照旧，服务端连上就会重新告诉：锁着的断线重连期间也锁着，打的字不会发出去
@@ -375,44 +363,40 @@
         const lite = s !== active && (!s.shown || s.lite || !!s.wakeLite);
         s.wakeLite = false;
         // offset: 已收到的输出字节数，断线重连时服务端只补发缺的部分
-        let offset = s.offset;
-        if (r) {
-          // 比快的新连接：从终端里现在画到的地方接着补 (攒着没画的不算)。从这时起旧连接上来的输出先攒着不画 ——
-          // 新连接赢了就不要了 (新连接会从这里补)，旧连接赢了再画，两边都不重复、不缺
-          r.lite = lite;
-          r.hold = true;
-          offset = r.from = s.holdSnap != null ? undefined : s.hold != null ? s.holdFrom : s.offset;
-        } else s.lite = lite;
-        ws.send(JSON.stringify({ type: 'attach', id: s.remoteId, offset, pageId, deviceId, lite, cid: ws.cid, acks: true, ...(!r && s.dropCid && { drop: s.dropCid }), ...size }));
-        if (!r && !lite) s.screenAt = Date.now(); // 接着要下画面 (见 screenLoading)
-        if (!r) { s.dropCid = null; resendInput(s, ws); } // 断了重连：断之前可能没送到的按键补上 (比快的新连接比赢了再补，见 raceWin)
+        s.lite = lite;
+        ws.send(JSON.stringify({ type: 'attach', id: s.remoteId, offset: s.offset, pageId, deviceId, lite, cid: ws.cid, acks: true, ...(s.dropCid && { drop: s.dropCid }), ...size }));
+        if (!lite) s.screenAt = Date.now(); // 接着要下画面 (见 screenLoading)
+        s.dropCid = null;
+        resendInput(s, ws); // 断了重连：断之前可能没送到的按键补上
       } else {
         // suffixNew：名字是刚改的、还没送到服务端 (服务重启期间改的名等)，接上常驻会话时要记到会话上 (见 session/index.js)
         ws.send(JSON.stringify({ type: 'connect', ...s.params, title: s.baseTitle, n: s.n, ...(s.suffix && { suffix: s.suffix }), ...(s.pendingSuffix != null && { suffixNew: true }), histHost: s.histHost, pageId, deviceId, cid: ws.cid, acks: true, ...size }));
       }
-      if (!r) startPing(s, ws); // 比快的新连接赢了才开始心跳 (见 raceWin)
+      ws.pingAt = Date.now(); // 心跳从现在算 (见 checkAlive 下面每秒看一眼的定时器)
     };
     ws.onmessage = (ev) => {
+      if (!ws.lastRecv) { s.lostAt = 0; s.retries = 0; } // 连上了 (这条连接上第一次收到东西)：重连的次数、断开的时间不算了 (见 onclose)
       ws.lastRecv = Date.now(); // 这条连接最后一次收到东西 (换连接时按它算哪些按键可能没送到，见 resendInput)
       if (ev.data instanceof ArrayBuffer) ackRx(ws, ev.data.byteLength);
-      if (s.race?.next === ws) raceWin(s, ws); // 比快的新连接先回话了：用它
       if (s.ws !== ws) return;
+      // 收到东西 = 还活着：在查的不用等了 (之后再打字可以马上再查，见 checkAlive)
+      if (s.aliveTimer) { clearTimeout(s.aliveTimer); s.aliveTimer = 0; }
       // 页面的 JS 停过 (冻住了没收到 freeze 事件、电脑睡眠过) 刚醒：这条多半是排着队的旧输出，后面还有一大堆，
       // 写进 xterm 就要从旧到新全画一遍。不写，换新连接只补缺的 (旧连接后面的消息都不要了，见上面 s.ws !== ws)
       if (!document.hidden && Date.now() - tickAt >= PAUSED_MS) { pausedSeen = true; wakeTabs(); if (s.ws !== ws) return; }
       const now = Date.now();
       // 连着收到消息、间隔都不到 0.4 秒的条数：画面在一直刷新 (Claude Code 干活时)。连接断了就停在断之前的值；
-      // 程序真的停了，下一条 (心跳的回话等) 隔得久，归零 (见 send 里的 URGENT_REPLY_MS)
+      // 程序真的停了，下一条 (心跳的回话等) 隔得久，归零 (见 send 里的 URGENT_WAIT_MS)
       s.busyOut = now - (s.lastMsg || 0) < 400 ? Math.min((s.busyOut || 0) + 1, 10) : 0;
       s.lastMsg = now; // 收到过东西 (输出 / pong) = 连接还活着 (见心跳和 wakeTabs)
       if (ev.data instanceof ArrayBuffer) {
+        if (s.screenAt && !s.awaitScreen) s.screenAt = 0; // 补发的那一大段 (见 resume) 下完了
         if (s.awaitScreen) return; // 回到前台向服务端要了画面：在那之前到的输出都包含在回答里了 (见 releaseOut)
         if (s.offset !== undefined) s.offset += ev.data.byteLength;
         s.lastOut = Date.now();
         if (pipWin && s.lastOut - (lastStatusPaint || 0) > 300) { lastStatusPaint = s.lastOut; renderDeskTabs(); }
         const replay = s.muteOsc52;
-        // 新旧连接在比、新连接已经从这里接着补了 (见 onopen 的 r.hold)：旧连接上的先攒着，看谁赢再说
-        if (document.hidden || s.race?.hold) { holdOut(s, new Uint8Array(ev.data), replay); return; }
+        if (document.hidden) { holdOut(s, new Uint8Array(ev.data), replay); return; }
         writeOut(s, new Uint8Array(ev.data), replay);
         return;
       }
@@ -437,6 +421,9 @@
         s.pendingSuffix = null;
       } else if (m.type === 'params') { // 接上了常驻会话 (见 lib/session/daemon.js)：记下是哪个，服务重启后照原样接回去
         s.params = m.params || s.params;
+      } else if (m.type === 'big') {
+        // 服务端接着要发一大条 (落后了补的整屏快照，见 lib/session/index.js 的 sendScreen)：同上，下完之前查连接没回话不算断了
+        s.screenAt = Date.now();
       } else if (m.type === 'snapshot') {
         if (typeof m.data === 'string') ackRx(ws, m.data.length);
         // 网速跟不上时服务端补的现在的画面 (catchup，见 lib/session/index.js 的 ack)：这边正好在等自己要的画面 (sync，见 releaseOut)，
@@ -446,12 +433,13 @@
         s.screenAt = 0;
         s.offset = m.offset;
         // 网页在后台：先不画 (同 holdOut)，回到前台再画；之后的输出接在它后面攒着
-        if (document.hidden || s.race?.hold) { s.holdSnap = m.data; s.hold = []; s.holdBytes = 0; s.holdFrom = m.offset; return; }
+        if (document.hidden) { s.holdSnap = m.data; s.hold = []; s.holdBytes = 0; s.holdFrom = m.offset; return; }
         applySnapshot(s, m.data);
       } else if (m.type === 'resume') {
         if (m.catchup && s.awaitScreen) return; // 同上 (snapshot)：后面跟着的那段输出也因为还在等而丢掉
         s.awaitScreen = false;
-        s.screenAt = 0;
+        // 后面跟着的那段输出很大 (慢网络上要下好一阵)：下完之前查连接没回话不算断了 (见 screenLoading)，收到下一条就算下完了
+        s.screenAt = m.bytes > BIG_MSG ? Date.now() : 0;
         // 接下来的一帧是断开期间的输出补发，其中的复制序列是以前的，不再写剪贴板
         if (m.bytes) s.muteOsc52 = true;
         // 画面还在，服务端接着补发断开期间的输出
@@ -526,7 +514,6 @@
         renderDeskTabs();
         gitOnState(s, m); // Agent 做完了：代码改动面板开着就刷新 (见 66-git-changes.js)
       } else if (m.type === 'pong') {
-        if (s.race && m.t === s.race.t) { raceWin(s, ws); return; } // 旧连接先回了比快的心跳：还活着，接着用它 (这次不算延迟，刚醒来时偏大)
         if (Number.isFinite(m.t)) { s.rtt = latSample(s, 'web', Math.round(performance.now() - m.t)); if (s === active) updateLat(); }
       } else if (m.type === 'lat') {
         s.sshRtt = latSample(s, 'ssh', m.ssh);
@@ -556,57 +543,121 @@
     };
     ws.onclose = () => {
       clearTimeout(ws.stuckTimer);
-      clearInterval(ws.pingTimer); // 只停这条连接自己的心跳 (以前停的是 s.ping：换连接后旧连接晚到的关闭事件把新连接的心跳停了)
-      const r = s.race;
-      if (r && ws === r.next) {
-        // 比快的新连接没连上：接着等旧连接回话，WAKE_PING_MS 内还没回 (或者它也断了) 就照常重连
-        r.next = null;
-        clearTimeout(r.timer);
-        r.timer = setTimeout(() => { if (s.race === r) connect(s); }, r.oldDead ? 0 : WAKE_PING_MS);
-        return;
-      }
       if (s.closed || s.ws !== ws) return;
-      if (r) { // 比的时候旧连接断了：等新连接 (它也没连上再照常重连，见上面)；确定断了，「正在连接…」不再按「旧连接可能只是慢」等
-        r.oldDead = true;
-        if (r.next) { syncConnHint(s); return; }
-        endRace(s);
-      }
+      clearTimeout(s.aliveTimer); s.aliveTimer = 0;
       s.sid = null;
+      if (s.scrollLoading) s.lsWantAt = Date.now(); // 在等的历史不会来了：连上后再要一次 (同 connect)
       cancelHistoryWait(s);
       updateSftpBtn();
       setStatus(s, 'wait');
-      syncConnHint(s);
       if (!s.remoteId) { showReconnect(s, '重试'); return; }
-      // 网络断开：后台会话仍在，自动重新挂载。断网又在后台时先不试 (费电)，回到前台 / 网络恢复时马上重连 (见下面的 wakeTabs)
-      const delay = Math.min(1000 * 2 ** (s.retries || 0), 10000);
-      s.retries = (s.retries || 0) + 1;
-      if (s.retries > 3) showReconnect(s, '正在重新连接… 点击立即重试');
+      // 断开了 (浏览器报的，或者查出来的，见 checkAlive)：马上显示按钮，点了立刻重连，同时自动重连
+      // (项目负责人「检测到断联就出现重连按钮，点击就重新连接」，自动重连照旧)。
+      // 页面在前台时很快就再试 (RETRY_MS，网络一通马上连上)；一直连不上 RETRY_FAST_FOR 以后、页面在后台时按 1、2、4…10 秒退避；
+      // 断网又在后台时先不试 (费电)，回到前台 / 网络恢复时马上重连 (见 wakeTabs)
+      s.lostAt ||= Date.now();
+      const n = s.retries || 0;
+      s.retries = n + 1;
+      const fast = !document.hidden && Date.now() - s.lostAt < RETRY_FAST_FOR;
+      const delay = fast ? RETRY_MS[Math.min(n, RETRY_MS.length - 1)] : Math.min(1000 * 2 ** n, 10000);
+      showReconnect(s, '连接断开了，正在重连… 点击立即重连', true);
+      // 别的标签走的是同一个网络，多半也断了：马上查一下 (不等它们 25 秒一次的心跳)
+      if (!document.hidden) for (const x of sessions) if (x !== s) checkAlive(x, WAKE_WAIT_MS);
       if (document.hidden && navigator.onLine === false) return;
       s.retryTimer = setTimeout(() => connect(s), delay);
     };
   }
+  // 当它断了：不等浏览器发现 (Safari 网络断了、换了网络以后经常一直不报，连接看着还开着)，关掉，照断开处理 (onclose)
+  function dropConn(ws) {
+    const lost = ws.onclose;
+    ws.onopen = ws.onmessage = ws.onclose = null; // 晚到的事件不管 (关闭事件要等浏览器放弃，不能指望它)
+    try { ws.close(); } catch {}
+    lost?.();
+  }
 
-  // 回到前台、网络恢复：在等重试的标签马上重连 (不用等最长 10 秒的退避)。
-  // 看着还连着的：手机 / 平板在后台待了一阵 (点推送通知回来多半是这样)，系统可能早把连接掐了、网页这边还以为连着；
-  // 也可能好好的。网页没法马上知道是哪种：等它自己发现断了要好几秒到几十秒，直接换新连接又要白等一次建连接 (几百毫秒到一两秒，
-  // 这期间画面是旧的、滑动取不了历史)。所以新旧连接一起试 (raceTab)：旧连接上发心跳，同时开新连接，谁先回话用谁 ——
-  // 旧连接好好的，一个来回就接着用 (新连接关掉)；死了，新连接一连上就换过去，不用等发现旧的断了。
-  // - 手机 / 平板在后台待了 WAKE_RACE_MS 以上、网络变了 (netStale)、页面的 JS 停过 (PAUSED_MS，见下面的 tickAt：电脑睡眠过、
-  //   页面被冻住过，旧连接多半死了或者积压着一大堆旧输出)：马上一起试
-  // - 别的：先发心跳，WAKE_PING_MS 内没回话再一起试 (电脑上切回这个页面很频繁，连接基本都好好的)
+  // ---- 查连接还活着没有 (v1.85.16，项目负责人「增强断联的检测」)
+  // 浏览器自己很久才发现连接断了 (Safari 换网络、走出 Wi-Fi 范围后经常一直不报，连接看着还开着；别的浏览器也要几十秒到几分钟)，
+  // 所以网页自己查：发心跳 (服务端马上回 pong)，等一会儿 (按测到的来回时间放长，见 replyWait) 这条连接上什么都没收到就算断了：
+  // 关掉、显示「重新连接」按钮、自动重连 (见 onclose)。什么时候查：
+  // - 页面在前台、正在看的标签：IDLE_CHECK_MS 什么都没收到 (程序在输出时一直收得到，不用查)
+  // - 回到前台、点推送通知切过来 (见 wakeTabs)：等 WAKE_WAIT_MS
+  // - 打了字 / 要了历史 (见 send)：等 TYPE_WAIT_MS；按 Esc / Ctrl+C 打断正在跑的程序时等 URGENT_WAIT_MS
+  // - 别的 (不在看的标签、页面在后台)：KEEPALIVE_MS 发一次心跳 (也防 Cloudflare / 反向代理空闲 100 秒断开)，页面在前台时顺便查
+  // 网络变了 (换了 Wi-Fi / 流量)、页面的 JS 停过 (电脑睡眠、页面被冻住)：旧连接多半死了，不查，直接换 (见 wakeTab)
+  const IDLE_CHECK_MS = 3000;
+  const ALIVE_WAIT_MS = 4000;
+  const WAKE_WAIT_MS = 2000;
+  const TYPE_WAIT_MS = 3000;
+  const URGENT_WAIT_MS = 1500;
+  const KEEPALIVE_MS = 25000;
+  // 断开后重连：页面在前台时第 1、2、3、4… 次隔这么久再试 (第一次马上)，一直连不上 RETRY_FAST_FOR 以后按退避。
+  // 等回话的时间不能太短：只有一条连接，算错了就是真的断开重连一次 (项目负责人「弱网状态下不要频繁断联」)
+  const RETRY_MS = [0, 500, 1000, 1000, 1000, 1000, 2000, 2000, 3000];
+  const RETRY_FAST_FOR = 60000;
+  // 正在下画面 (刚连上、要了画面：最多 5000 行的快照是一整条消息，慢网络上要下好一阵，下完之前这条连接上什么都收不到)：
+  // 查的时候没回话先不算断了，下完再说；下了 SCREEN_WAIT_MS 还没下完照常算 (下到一半断了的)
+  const SCREEN_WAIT_MS = 20000;
+  const BIG_MSG = 16 * 1024; // 这么大的一条消息慢网络上要下一阵 (服务端发之前说一声，见 'big' / 'resume')
+  const screenLoading = (s) => !!s.screenAt && Date.now() - s.screenAt < SCREEN_WAIT_MS;
+  // 查：从现在起 ms (按来回时间放长) 内这条连接上要收到东西 (心跳的回话、输出都算)，收不到就算断了。
+  // 已经在查 (那之后什么都没收到，心跳在路上)：不再发心跳，截止时间取早的那个
+  function checkAlive(s, ms) {
+    const ws = s.ws;
+    if (s.closed || !s.remoteId || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const now = Date.now(), due = now + replyWait(s, ms);
+    if (s.aliveTimer) {
+      if (due < s.aliveDue) armAlive(s, ws, due);
+      return;
+    }
+    ws.pingAt = now;
+    ws.send(JSON.stringify({ type: 'ping' })); // 不带 t：回话不算进测到的来回时间 (测延迟另有，见 25-latency.js；刚醒来时偏大)
+    armAlive(s, ws, due);
+  }
+  function armAlive(s, ws, due) {
+    clearTimeout(s.aliveTimer);
+    s.aliveDue = due;
+    s.aliveTimer = setTimeout(() => {
+      s.aliveTimer = 0; // 收到东西时会清掉 (见 onmessage)：到这里 = 这之间什么都没收到
+      if (s.ws !== ws || s.closed || document.hidden) return; // 已经换了连接 / 页面在后台 (后台的定时器不准，回到前台再查)
+      if (screenLoading(s)) { armAlive(s, ws, Date.now() + 1000); return; }
+      if (s !== active) s.wakeLite = true; // 不在看的标签重连时只要状态，切过去再要画面 (见 activate)
+      dropConn(ws);
+    }, Math.max(0, due - Date.now()));
+  }
+  // 打了字 / 要了历史：查一下 (一直打字时，上一次的回话到了才发下一个心跳，见 checkAlive)
+  function expectReply(s, ms) {
+    if (!document.hidden) checkAlive(s, ms);
+  }
+  // 每秒看一眼：前台正在看的标签闲了就查；别的到 KEEPALIVE_MS 发心跳 (页面在前台时顺便查)
+  setInterval(() => {
+    const now = Date.now();
+    for (const s of sessions) {
+      const ws = s.ws;
+      if (s.closed || !s.remoteId || !ws || ws.readyState !== WebSocket.OPEN || !ws.lastRecv || s.aliveTimer) continue;
+      if (!document.hidden && s === active) { if (now - (s.lastMsg || 0) >= IDLE_CHECK_MS) checkAlive(s, ALIVE_WAIT_MS); continue; }
+      if (now - (ws.pingAt || 0) < KEEPALIVE_MS) continue;
+      if (!document.hidden) { checkAlive(s, ALIVE_WAIT_MS); continue; }
+      ws.pingAt = now;
+      ws.send(JSON.stringify({ type: 'ping' }));
+    }
+  }, 1000);
+  // 等回话等多久 (v1.85.15)：网络慢 (来回要一秒左右) 时固定的几秒太容易把好好的连接当成断了，
+  // 所以至少等最近测到的来回时间 (最近 3 次里最慢的，见 25-latency.js 的 latSample) 的 3 倍，最多 REPLY_MAX_MS。
+  // 网络正常 (来回几十到几百毫秒) 时还是 ms
+  const REPLY_MAX_MS = 6000;
+  function replyWait(s, ms) {
+    const rtt = Math.max(0, ...(s.latN?.web || []));
+    return Math.max(ms, Math.min(rtt * 3, REPLY_MAX_MS));
+  }
+  // 连接卡在半路 (见 connect 的 stuckTimer)：这么久什么都没收到就放弃这次。网络慢时按来回时间放长
+  const connectWait = (s) => Math.max(CONNECT_MS, Math.min(Math.max(0, ...(s.latN?.web || [])) * 6, 15000));
+  const CONNECT_MS = 6000;
+
+  // 回到前台、网络变了、页面的 JS 停过：在等重连的马上连 (不用等退避)。看着还连着的：网络变了 / JS 停过的直接换新连接
+  // (旧连接多半死了，或者排着一大堆旧输出)，别的查一下 (WAKE_WAIT_MS 没回话算断了，见 checkAlive)。
   // 换新连接时带着已收到的字节数，服务端只补发缺的部分，画面不会重来；不在看的标签先只要状态 (wakeLite)，切过去再要画面
-  const WAKE_RACE_MS = 2000;
-  const WAKE_PING_MS = 1500;
-  const RACE_MAX = 15000; // 新旧连接都这么久没动静：不比了，照常重连 (有退避和「重试」按钮)
-  const CONNECT_MS = 10000; // 一条连接这么久什么都没收到：卡在半路了，不等浏览器自己放弃 (见 connect 的 stuckTimer)
-  // 打了字 / 要了历史之后这么久什么都没收到 (REPLY_MS)、页面在前台时心跳这么久没回 (PING_REPLY_MS)：连接可能死了，新旧连接一起试。
-  // 旧连接其实好好的也不会断开它 (它的回话先到就接着用)，所以可以等得短；刚确认过旧连接是好的就一阵子不再查 (程序不回显、主机慢)
-  const REPLY_MS = 2000;
-  const URGENT_REPLY_MS = 800;
-  const PING_REPLY_MS = 5000;
-  const RACE_OK_QUIET = 15000;
   let hiddenAt = document.hidden ? Date.now() : 0;
-  let netStale = false; // 网络变过 (换了 Wi-Fi / 流量、断网又恢复)：旧连接多半死了，回到前台时一起试
+  let netStale = false; // 网络变过 (换了 Wi-Fi / 流量、断网又恢复)：旧连接多半死了，回到前台时直接换
   // JS 停过没有：页面在跑时下面的定时器每 TICK_MS 跑一次，后台时浏览器把它压到最慢大约一分钟一次；
   // 隔了 PAUSED_MS 以上一次都没跑 = 页面被冻住过 / 电脑睡眠过。醒来先跑到的是定时器还是排着队的消息 (见 onmessage) 都认得出
   const TICK_MS = 15000;
@@ -619,39 +670,30 @@
     const paused = pausedSeen || Date.now() - tickAt >= PAUSED_MS;
     pausedSeen = false;
     tickAt = Date.now();
-    const stale = paused || netStale || (isTouch && away >= WAKE_RACE_MS);
+    const stale = paused || netStale;
     netStale = false;
     // 正在看的标签先连
-    for (const s of [active, ...sessions.filter((x) => x !== active)]) wakeTab(s, stale, paused);
+    for (const s of [active, ...sessions.filter((x) => x !== active)]) wakeTab(s, stale, stale || (isTouch && away >= 2000));
   }
-  // 一个标签：连接断了就重连；看着还连着的，要换 (stale) 就新旧连接一起试，不然发心跳，WAKE_PING_MS 内没回话再一起试。
-  // 刚换过的 (醒来时 resume 已经连了) 不再换一遍。paused：JS 停过，旧连接上排着队的多半是一大堆旧输出，一开始就攒着不画
-  function wakeTab(s, stale, paused) {
+  // 一个标签。stale：旧连接多半死了，直接换；moved：手机在后台待过 / 网络变了，正在连的多半卡在半路了
+  function wakeTab(s, stale, moved) {
     if (!s || s.closed) return;
     if (!s.remoteId) { releaseOut(s); return; }
-    if (s.race) return; // 已经在比了
     const ws = s.ws;
-    if (!ws || ws.readyState > WebSocket.OPEN) {
+    if (!ws || ws.readyState > WebSocket.OPEN) { // 断开了、在等重连：马上连
       if (stale && s !== active) s.wakeLite = true;
       connect(s);
       return;
     }
     if (ws.readyState !== WebSocket.OPEN) { // 正在连
-      // 网络变了 / 手机在后台待过：这次多半卡在半路了 (连接请求走的是之前的网络)，连了 2 秒以上的重来，不等 CONNECT_MS
-      if (stale && Date.now() - (s.connAt || 0) > 2000) { if (s !== active) s.wakeLite = true; connect(s); return; }
+      // 连接请求走的是之前的网络，多半卡在半路了：连了 2 秒以上的重来，不等 connectWait
+      if (moved && Date.now() - (s.connAt || 0) > 2000) { if (s !== active) s.wakeLite = true; connect(s); return; }
       releaseOut(s);
       return;
     }
-    if (stale && Date.now() - (s.connAt || 0) > 2000) {
-      if (s !== active) s.wakeLite = true;
-      raceTab(s, paused);
-      return;
-    }
+    if (stale && Date.now() - (s.connAt || 0) > 2000) { if (s !== active) s.wakeLite = true; connect(s); return; } // 刚换过的不再换
     releaseOut(s); // 后台时攒着的输出 (见 holdOut)
-    const at = Date.now();
-    send(s, { type: 'ping' });
-    clearTimeout(s.wakeTimer);
-    s.wakeTimer = setTimeout(() => { if (s.ws === ws && !s.closed && (s.lastMsg || 0) < at) raceTab(s); }, WAKE_PING_MS);
+    checkAlive(s, WAKE_WAIT_MS);
   }
   document.addEventListener('visibilitychange', wakeTabs);
   // 网络变了：断网又恢复、换了 Wi-Fi / 流量 (navigator.connection 的 type，安卓 Chrome 有；只看 type，网速估计一直在变，不算)
@@ -660,96 +702,6 @@
   const netInfo = navigator.connection;
   let netType = netInfo?.type;
   netInfo?.addEventListener?.('change', () => { if (netInfo.type === netType) return; netType = netInfo.type; netChanged(); });
-
-  // 新旧连接一起试：旧连接留着照用 (带记号的心跳发在它上面)，同时开一条新连接，谁先回话用谁 (见 raceWin)。
-  // 比的时候要发的先排着 (见 post)，定下来再发给赢的那条；旧连接上来的输出照常画，新连接一连上 (从这里接着补) 就先攒着。
-  // hold：一开始就攒着 (JS 停过，排着队的是一大堆旧输出)
-  // reply：是打了字 / 心跳没回话引起的 (见 expectReply)，旧连接赢了就一阵子不再这样查
-  function raceTab(s, hold, reply) {
-    const old = s.ws;
-    if (s.race || s.closed || !s.remoteId || !old || old.readyState !== WebSocket.OPEN) return;
-    if (Array.isArray(s.hold)) releaseOut(s); // 后台时攒的不多：先画上 (攒太多了的 (false) 留着，谁赢谁补现在的画面)
-    connect(s, { hold: !!hold || s.hold === false, reply: !!reply });
-  }
-  // 比出来了：ws 先回的话 (新连接的第一条消息 / 旧连接回了带记号的心跳)
-  function raceWin(s, ws) {
-    const r = s.race;
-    s.race = null;
-    clearTimeout(r.timer);
-    if (ws === r.next) {
-      // 新连接赢了：换上它。旧连接关掉，也让服务端马上断开它 (多半已经死了，服务端要等心跳才发现，这期间还当有人在看、不推送)。
-      // 旧连接上攒着没画的不要了：新连接是从 r.from (终端里画到的地方) 接着补的
-      s.ws = ws;
-      try { r.old.close(); } catch {}
-      ws.send(JSON.stringify({ type: 'drop', cid: r.old.cid }));
-      s.hold = s.holdSnap = null;
-      s.offset = r.from;
-      s.awaitScreen = false;
-      s.lite = r.lite;
-      s.screenAt = r.lite ? 0 : Date.now(); // 新连接接着下画面 (见 screenLoading)
-      s.retries = 0;
-      startPing(s, ws);
-      // 比之前发在旧连接上、还在等的历史请求：旧连接没回 (多半死了)，在新连接上再要一次
-      if (r.resend && s.scrollLoading && s.lsMsg) ws.send(JSON.stringify(s.lsMsg));
-    } else {
-      // 旧连接赢了：还活着，接着用，新连接关掉 (服务端那边同一个页面的两条算一个使用者，关掉不会锁住，见 lib/session/size.js)。
-      // 攒着的照常画 (攒多了要现在的画面)
-      if (r.next) try { r.next.close(); } catch {}
-      if (r.reply) s.raceOkAt = Date.now(); // 打字没回显 (程序不回显、主机慢) 这类误报：一阵子不再查
-      releaseOut(s);
-    }
-    s.lastMsg = Date.now();
-    syncConnHint(s);
-    if (ws === s.ws && s.ws !== r.old) resendInput(s, ws); // 新连接赢了：比之前发在旧连接上、可能没送到的按键先补上 (排着的在它们后面)
-    for (const e of s.sentIn || []) if (e.ws === 'race') e.ws = s.ws;
-    for (const m of r.q) if (s.ws.readyState === WebSocket.OPEN) s.ws.send(m);
-    // 比的时候切到了这个标签 (activate 没要画面，见 17-tabs.js)、新连接只要了状态：现在要画面
-    if (s === active && s.lite && s.ws.readyState === WebSocket.OPEN) { s.lite = false; s.screenAt = Date.now(); send(s, { type: 'sync', offset: s.offset }); }
-  }
-  // 不比了 (要重连 / 关标签 / 冻住)：新连接关掉，排着的不发了
-  function endRace(s) {
-    const r = s.race;
-    if (!r) return;
-    s.race = null;
-    clearTimeout(r.timer);
-    if (r.next) try { r.next.close(); } catch {}
-  }
-  // 应用层心跳，避免 Cloudflare / 反向代理 100 秒空闲断开；服务端每次都回 pong。
-  // 页面在前台时顺便查连接：PING_REPLY_MS 内没回话就新旧连接一起试 —— 不直接断开重连：往返慢一个周期 (隧道卡、主机忙)
-  // 就把好连接误杀，会制造一次莫名其妙的断线；一起试的话旧连接回话了就接着用
-  function startPing(s, ws) {
-    clearInterval(s.ping);
-    s.ping = ws.pingTimer = setInterval(() => {
-      if (s.ws !== ws) return clearInterval(ws.pingTimer);
-      send(s, { type: 'ping' });
-      expectReply(s, PING_REPLY_MS);
-    }, 25000);
-  }
-  // 发了东西，ms 内这条连接上什么都没收到 (输出、回话都算)：可能死了，新旧连接一起试。页面在后台时不查 (回到前台时会查)
-  // 正在下画面 (刚连上、要了画面：最多 5000 行的快照是一整条消息，慢网络上要下好一阵，下完之前这条连接上什么都收不到)：
-  // 打字、心跳没回话先不当成连接可能死了 —— 以前这时一起试，新连接赢了又从头下一遍画面，越慢越下不完。
-  // 下了 SCREEN_WAIT_MS 还没下完照常查 (下到一半断了的)
-  const SCREEN_WAIT_MS = 20000;
-  const screenLoading = (s) => !!s.screenAt && Date.now() - s.screenAt < SCREEN_WAIT_MS;
-  function expectReply(s, ms) {
-    if (document.hidden || s.race || s.closed || !s.remoteId || screenLoading(s)) return;
-    if (Date.now() - (s.raceOkAt || 0) < RACE_OK_QUIET) return;
-    if (s.replyTimer && (s.lastMsg || 0) < s.replyAt) return; // 前面发的还没回话：照前面的时间查
-    clearTimeout(s.replyTimer); // 前面发的已经回话了：按这次重新计时 (以前接着等前面那次的，到点一看有回话就不查了，这次的没人查)
-    const ws = s.ws, at = s.replyAt = Date.now();
-    s.replyTimer = setTimeout(() => {
-      s.replyTimer = 0;
-      if (s.ws === ws && !s.closed && !document.hidden && (s.lastMsg || 0) < at) raceTab(s, false, true);
-    }, replyWait(s, ms));
-  }
-  // 等多久 (v1.85.15)：网络慢 (来回要一秒左右) 时固定的 2 秒太容易把好好的连接当成断了 —— 一起试要多开一条连接，
-  // 抢本来就不够的带宽，比的时候打的字还要排着等。所以至少等最近测到的来回时间 (最近 3 次里最慢的，
-  // 见 25-latency.js 的 latSample) 的 3 倍，最多 REPLY_MAX_MS。网络正常 (来回几十到几百毫秒) 时还是 ms
-  const REPLY_MAX_MS = 6000;
-  function replyWait(s, ms) {
-    const rtt = Math.max(0, ...(s.latN?.web || []));
-    return Math.max(ms, Math.min(rtt * 3, REPLY_MAX_MS));
-  }
 
   // JS 停过没有 (定时器和常量在上面 wakeTabs 前面)
   setInterval(() => {
@@ -766,14 +718,12 @@
   // 看着就是点推送进来停在旧消息上、好久才追上。现在冻住前把连接都关掉，醒来再连，只补缺的
   document.addEventListener('freeze', () => {
     for (const s of sessions) {
-      endRace(s);
-      clearTimeout(s.replyTimer); s.replyTimer = 0;
+      clearTimeout(s.aliveTimer); s.aliveTimer = 0;
       if (s.closed || !s.remoteId || !s.ws) continue;
       const ws = s.ws;
       s.ws = null; // 它的关闭事件不再管 (不排重连，见 onclose)
       s.frozeOff = true;
-      clearInterval(s.ping);
-      clearTimeout(s.wakeTimer);
+      clearTimeout(ws.stuckTimer);
       try { ws.close(); } catch {}
     }
   });
@@ -789,32 +739,29 @@
     }
   });
 
-  // 「正在连接…」：回到前台换连接、新旧连接在比、服务端在重连主机时，画面上还是之前的内容，看着像加载好了，其实还不能用
+  // 「正在连接…」：回到前台换连接 (网络变了、JS 停过)、服务端在重连主机时，画面上还是之前的内容，看着像加载好了，其实还不能用
   // (滑动取不了历史、打的字要等)。超过 CONN_HINT_MS 还没好就在终端顶上正中显示一个小提示 (只是告诉一声，点不了、不挡操作)；
   // 连得快的不闪一下。不和右下角的按钮放一起 (「重新连接」「回到实时画面」都在那里)；
-  // 显示着「重新连接」/「重试」/「正在重新连接… 点击立即重试」按钮时不显示 (按钮已经说了)，重试了好几次的也交给按钮 (同以前)；
-  // 正在恢复会话 (整块盖着「正在恢复会话…」) 时也不显示。
-  // 新旧连接在比、旧连接还没断 (v1.85.15)：多半旧连接只是慢 (网络差、主机忙)，它一回话就接着用，什么都没断 ——
-  // 比了 RACE_HINT_MS 还没结果才显示。以前比 0.8 秒就显示，项目负责人「连上了、正常用着，又弹正在连接」。
-  // 比的时候旧连接断了 (onclose)：确定是断了，按 CONN_HINT_MS 算 (从开始比算起，已经过了就马上显示)
+  // 显示着「重新连接」/「重试」/「连接断开了，正在重连… 点击立即重连」按钮时不显示 (按钮已经说了：断开了就是按钮，见 onclose)；
+  // 正在恢复会话 (整块盖着「正在恢复会话…」) 时也不显示
   const CONN_HINT_MS = 800;
-  const RACE_HINT_MS = 3000;
-  const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && !s.reconnectBtn && (s.retries || 0) <= 3
-    && (!!s.race || !s.sid || s.ws?.readyState !== WebSocket.OPEN);
+  const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && !s.reconnectBtn
+    && (!s.sid || s.ws?.readyState !== WebSocket.OPEN);
   // now：马上显示，不等 (没连上时滑动想看历史，见 55-local-scroll.js)。返回是不是正在连接 (要不要显示)
   function syncConnHint(s, now) {
     clearTimeout(s.connHintTimer); s.connHintTimer = 0;
     if (!connBusy(s)) {
       s.connBusyAt = 0;
       s.connHint?.remove(); s.connHint = null;
-      if (s.reconnectBtn) s.lsWantAt = 0; // 连接失败、要点按钮了：没连上时滑的那一下不再等着打开历史
+      // 连接失败、要点按钮了：没连上时滑的那一下不再等着打开历史 (断开了在自动重连的照等，见 55-local-scroll.js)
+      if (s.reconnectBtn && !s.autoRetry) s.lsWantAt = 0;
       return false;
     }
     if (s.connHint) return true;
-    const t = performance.now(), r = s.race;
+    const t = performance.now();
     s.connBusyAt ||= t; // 从什么时候开始不能用的
-    const due = now ? t : r && !r.oldDead ? r.t + RACE_HINT_MS : s.connBusyAt + CONN_HINT_MS;
-    if (due > t) { s.connHintTimer = setTimeout(() => syncConnHint(s), due - t); return true; } // 到时候再看一遍 (比的情况可能变了)
+    const due = now ? t : s.connBusyAt + CONN_HINT_MS;
+    if (due > t) { s.connHintTimer = setTimeout(() => syncConnHint(s), due - t); return true; } // 到时候再看一遍
     s.connHint = document.createElement('div');
     s.connHint.className = 'conn-hint';
     s.connHint.textContent = '正在连接…';
@@ -916,17 +863,20 @@
     s.wantClaim = false;
   }
 
-  function showReconnect(s, text) {
+  // auto：连接断开了、在自动重连 (见 onclose)：点了马上重连 (不等下一次)，连上了才收起来 (重连的过程中一直显示)
+  function showReconnect(s, text, auto) {
     if (!s.reconnectBtn) {
       const b = document.createElement('button');
       b.className = 'primary reconnect';
       b.onclick = () => {
-        if (s.remoteId && s.ws && s.ws.readyState === WebSocket.OPEN) send(s, { type: 'reconnect' });
+        // 主机那边的 SSH 断了 (「重新连接」，这条连接还好好的)：让服务端重连主机
+        if (!s.autoRetry && s.remoteId && s.ws && s.ws.readyState === WebSocket.OPEN) send(s, { type: 'reconnect' });
         else connect(s);
       };
       s.box.appendChild(b);
       s.reconnectBtn = b;
     }
+    s.autoRetry = !!auto;
     s.reconnectBtn.textContent = text;
     syncConnHint(s); // 有按钮了：「正在连接…」不再显示 (见 syncConnHint)
   }
@@ -934,6 +884,7 @@
   function hideReconnect(s) {
     s.reconnectBtn?.remove();
     s.reconnectBtn = null;
+    s.autoRetry = false;
     syncConnHint(s);
   }
 

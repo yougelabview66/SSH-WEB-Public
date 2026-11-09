@@ -48,10 +48,10 @@
     // 还没连上 (后台回来、点推送通知进来时正在重连)：以前这时滑动交给了 xterm，把旧画面滚上去就回不来了。
     // 现在只用「正在连接…」一个提示 (马上显示，不等 0.8 秒)，记下这一下，连上后自动打开历史视图 (见 historyConnected)。
     // 以前另外提示「还没连上，连上后再滑就能看历史」，和「正在连接…」说的是一回事，还要连上后再滑一次 (项目负责人觉得重复)。
-    // 连接失败了 (显示着「重新连接」按钮)：不提示也不记，按钮已经说了
+    // 连接失败了 (显示着「重新连接」按钮)：不提示也不记，按钮已经说了；断开了在自动重连的 (按钮上写着「正在重连」) 照样记
     if (!historyReady(s)) {
       if (!viewOnly) return true;
-      if (syncConnHint(s, true)) s.lsWantAt = Date.now();
+      if (syncConnHint(s, true) || s.autoRetry) s.lsWantAt = Date.now();
       return false;
     }
     return requestHistory(s, own, viewOnly);
@@ -70,7 +70,7 @@
     s.scrollLoading = s.lsReq; // 记下第几次取：等画完再比对期间作废了、又开始了下一次，旧的回答不能算到新的头上
     s.heldWheel = 1;
     s.lsPull = 0;
-    s.lsMsg = { type: 'tmux-history', lines: LS_LINES, ...(own && { agent: agentIdOf(s) }) }; // 记下来：连接换了 (见 10-session.js 的 raceWin) 要重发
+    s.lsMsg = { type: 'tmux-history', lines: LS_LINES, ...(own && { agent: agentIdOf(s) }) }; // 记下来 (这次取的是什么)
     send(s, s.lsMsg);
     s.lsTimer = setTimeout(() => onTmuxHistory(s, { ok: false, reason: 'timeout' }), 12000); // 慢的主机 (NAS 第一次开通道、扫进程要好几秒) 多等一会儿，服务端那边同样放宽到 10 秒
     return false;
