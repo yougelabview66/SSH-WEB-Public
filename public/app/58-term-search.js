@@ -134,10 +134,12 @@
       s.term.select(m.col, m.row, m.len);
       s.term.scrollToLine(Math.max(0, m.row - Math.floor(s.term.rows / 2)));
     } else {
+      // 手机上补到上面的块在屏幕外时浏览器没排版 (见 54-grid-view.js 的 lazy)：先让匹配所在的那块排出来再量位置
+      m.range.startContainer.parentElement?.closest('.ls-body > div')?.style.removeProperty('content-visibility');
       markView(m.range);
       const pre = s.scrollView.querySelector('.ls-body');
       const r = m.range.getBoundingClientRect(), pr = pre.getBoundingClientRect();
-      pre.scrollTop += r.top - pr.top - pre.clientHeight / 2;
+      pre.scrollTop += r.top - pr.top - pre.clientHeight / 2; // 跳得远时画面里的块马上排出来 (见 55-local-scroll.js 的滚动事件)
     }
   }
 

@@ -36,11 +36,20 @@
   function tabPanels() {
     document.querySelectorAll('.tab-panel').forEach((o) => o.classList.toggle('tab-away', !!o.dataset.tab && o.dataset.tab !== active?.id));
   }
-  // 终端区域 (标签栏下面到快捷键上面) 的位置记到 CSS 变量里：手机上的右边栏、上面那些弹层都放在这里 (键盘弹出、转屏跟着变)
+  // 终端区域 (标签栏下面到快捷键上面) 的位置记到 CSS 变量里：手机上的右边栏、上面那些弹层都放在这里 (键盘弹出、转屏跟着变)。
+  // 只写给用它的元素 (一条样式规则，后来才加进页面的弹层也认)：以前写在页面根节点上，CSS 变量会往下传，
+  // 一变整页所有元素 (几千行历史、终端每一行) 都要重算样式 —— 历史视图打开、输入栏让出地方时终端区域一变就要多卡一下
+  // (以前输入栏 0.2 秒一点点收起，每一帧都变，测试机上 CPU 调慢 4 倍时每帧多 30~50ms)
+  const termsRule = (() => {
+    const st = document.createElement('style');
+    st.textContent = '#rightBar, .tab-panel {}';
+    document.head.appendChild(st);
+    return st.sheet.cssRules[0].style;
+  })();
   function termsBox() {
-    const r = $('#terms').getBoundingClientRect();
-    document.documentElement.style.setProperty('--terms-top', Math.round(r.top) + 'px');
-    document.documentElement.style.setProperty('--terms-h', Math.round(r.height) + 'px');
+    const r = $('#terms').getBoundingClientRect(), top = Math.round(r.top) + 'px', h = Math.round(r.height) + 'px';
+    if (termsRule.getPropertyValue('--terms-top') !== top) termsRule.setProperty('--terms-top', top);
+    if (termsRule.getPropertyValue('--terms-h') !== h) termsRule.setProperty('--terms-h', h);
   }
   new ResizeObserver(termsBox).observe($('#terms'));
   addEventListener('resize', termsBox);

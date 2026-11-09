@@ -367,6 +367,9 @@ const WHEEL_UP = '\x1b[<64;';
     }
     return pre.textContent.split('\n')[1500];
   });
+  // 等画面画出来再看手指下面是哪一行 (真的手指按上去时画面早就画好了)：前面补上去的块在屏幕外时先不排版 (v1.86.0)，
+  // 一下子跳过来、还没画就去找手指下面的字，只认得出整块，算成这块的第一行
+  await m.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const lb = await m.locator('.term.active .ls-body').boundingBox();
   const px = lb.x + 100, py = Math.round(lb.y + lb.height * 0.6); // 复制面板的文本框盖得到的高度
   const pressed = await m.evaluate(([x, y]) => { // 手指下面是哪一行 (按文字)

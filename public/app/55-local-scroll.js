@@ -222,7 +222,7 @@
     const text = data.replace(/\n+$/, '');
     const cw = screen && screen.clientWidth / s.term.cols; // 实时画面一格多宽
     const tc = s.term.cols || 80;
-    const { cols, chunks, block } = gridView(pre, text, tc, cw, theme);
+    const { cols, chunks, block } = gridView(pre, text, tc, cw, theme, TOUCH && CV_AUTO);
     let next = chunks.length - 1;
     // 先放最后几块，够两屏多：按每块实际的行数算 (遇到连在一起的框线行切块会往前挪，最后一块可能只有几行 ——
     // 以前一块当 100 行算，放进去的不够一屏，下面又当成「历史不到一屏」在顶上补了一段空白，等后台补上来才被顶走)
@@ -253,23 +253,49 @@
       if (pre.scrollTop === selfTop) return; // 补内容自己挪的
       if (!TOUCH || touching || performance.now() - touchEndAt < 3000) busyUntil = performance.now() + 250;
     }, { passive: true });
+    // 一下子跳得远 (搜索跳过去、键盘 Home / End、拖滚动条)：画面里先不排版的块 (见 54-grid-view.js 的 lazy) 马上排出来。
+    // Safari 上这种块要到下一帧才排，跳过去的第一帧闪一下空白 (Chrome 当帧就排)；滚动事件在画这一帧之前就来，这里排上正好赶上。
+    // 连着滑不会这样 (快到画面边上之前浏览器就排好了)，每次只挪一点，这里什么都不做
+    let lastTop = 0;
+    pre.addEventListener('scroll', () => {
+      const t = pre.scrollTop, far = Math.abs(t - lastTop) > pre.clientHeight / 2;
+      lastTop = t;
+      if (far) lsShowInView(pre);
+    }, { passive: true });
+    // 手机 / 平板：前面的历史分几次生成 (每次最多 8ms，一帧一次)，生成好的先攒在这里、还没放进页面 (不排版)，
+    // 全部生成完再一次放进去 (还是只排一次版、只放一次，见上面)。以前一次生成完 2900 行要一两百毫秒 (测试机上 CPU 调慢 4 倍时
+    // 约半秒)，一帧都出不来，正好卡在刚打开、惯性还在滑的时候。生成不碰页面，手指在滑也照样生成；放进去照旧等输入栏收完、手指停下
+    let pend = null;
     const fill = () => {
-      if (s.scrollView !== v || next < 0) return;
-      // 手机 / 平板：输入栏正在往下收 (0.2 秒的动画，见 syncLsBars)，等它收完再补。一次补完要排几千行，
-      // 慢的设备上要卡大半秒，正好卡在动画中间，输入栏停在收了一半的地方 (平板上项目负责人反馈)
+      if (s.scrollView !== v || (next < 0 && !pend)) return;
+      if (TOUCH) {
+        if (next >= 0) {
+          pend ??= document.createDocumentFragment();
+          for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < 8;) pend.prepend(block(chunks[next--], true));
+          if (next >= 0) { requestAnimationFrame(() => setTimeout(fill)); return; }
+        }
+        // 输入栏正在往下滑走 (0.2 秒的动画，见 syncLsBars)：等它收完再放 (以前补历史卡在动画中间，平板上输入栏停在收了一半的地方)
+        if (barAnim) { setTimeout(fill, 40); return; }
+        if (touching || performance.now() < busyUntil) { setTimeout(fill, 100); return; }
+        const f = pend;
+        pend = null;
+        addAbove(f); // 补上去的块在屏幕外先不排版 (见 54-grid-view.js 的 lazy)，放进去很快
+        return;
+      }
       if (barAnim) { setTimeout(fill, 40); return; }
       const near = FILL_WHILE_SCROLL && pre.scrollTop < pre.clientHeight;
       if (!near && (touching || performance.now() < busyUntil)) { setTimeout(fill, 100); return; }
-      const f = document.createDocumentFragment(), budget = TOUCH ? Infinity : 8;
-      for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < budget;) f.prepend(block(chunks[next--]));
+      const f = document.createDocumentFragment();
+      for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < 8;) f.prepend(block(chunks[next--]));
       addAbove(f);
       if (next >= 0) setTimeout(fill, near ? 0 : 30);
     };
-    // 复制面板要整段历史：剩下的一次补完
+    // 复制面板、搜索要整段历史：剩下的一次补完 (手机上已经生成好、还没放进去的接着用)
     v.lsRest = () => {
-      if (next < 0) return;
-      const f = document.createDocumentFragment();
-      while (next >= 0) f.prepend(block(chunks[next--]));
+      if (next < 0 && !pend) return;
+      const f = pend || document.createDocumentFragment();
+      pend = null;
+      while (next >= 0) f.prepend(block(chunks[next--], TOUCH));
       addAbove(f);
     };
     requestAnimationFrame(() => setTimeout(fill)); // 先让最后几块画出来
@@ -361,22 +387,22 @@
   // 以前这里按按键栏按钮的高度 (约 32px) 设，手指够不准；高度统一交给 CSS 后不用再量，也不再需要 mkeyH
 
   // 历史视图打开时把输入栏 (电脑输入框 / 手机输入栏) 藏起来，多出来的地方给历史视图
-  // 手机：输入栏不是一下子消失 (以前 display: none，历史视图底下突然长出一截，看着卡一下)，而是 0.2 秒往下滑出屏幕，
-  // 历史视图的下边跟着往下伸 (输入栏高度收到 0、里面的东西贴着上边，被屏幕底边挡住 = 看着是整条往下滑走)。
+  // 手机：输入栏不是一下子消失 (以前 display: none，历史视图底下突然长出一截，看着卡一下)，而是 0.2 秒整条往下滑出屏幕。
+  // 先把它从排版里拿出来、原地浮在底部 (#app.ls-bar-out，见 style.css)：终端区域一下子变到全高，只排这一次版，
+  // 历史视图的下半截先被浮着的输入栏盖着；再用位移 (transform) 往下滑走 —— 浏览器在另外的线程上画，不用每帧排版，
+  // 主线程正忙 (补历史) 也照样滑。以前 (v1.85.14 及以前) 是 0.2 秒里每帧改输入栏高度：终端区域每帧跟着变，
+  // 每帧都要重排、重算样式 (测试机上 CPU 调慢 4 倍时每帧多 30~50ms，这几帧帧率掉一半，手机上「刚打开那几帧卡」)。
   // 关的时候直接出来：输入栏一点点长回来，终端每一帧都要跟着重排、给远端发改大小
   let barAnim = null;
   function syncLsBars() {
     const app = $('#app'), open = !!active?.scrollView, bar = $('#mobileBar');
-    if (barAnim) { barAnim.cancel(); barAnim = null; bar.style.overflow = bar.style.boxSizing = ''; }
+    if (barAnim) { barAnim.cancel(); barAnim = null; app.classList.remove('ls-bar-out'); }
     if (open && !app.classList.contains('ls-open') && !bar.classList.contains('hidden') && bar.offsetHeight && bar.animate
       && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const cs = getComputedStyle(bar);
-      Object.assign(bar.style, { overflow: 'hidden', boxSizing: 'border-box' });
-      const a = barAnim = bar.animate([
-        { height: bar.offsetHeight + 'px', paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth },
-        { height: '0px', paddingBottom: '0px', borderTopWidth: '0px' },
-      ], { duration: 200, easing: 'cubic-bezier(.2,.6,.3,1)', fill: 'forwards' });
-      a.onfinish = () => { if (barAnim !== a) return; barAnim = null; app.classList.add('ls-open'); a.cancel(); bar.style.overflow = bar.style.boxSizing = ''; };
+      app.classList.add('ls-bar-out');
+      const a = barAnim = bar.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }],
+        { duration: 200, easing: 'cubic-bezier(.2,.6,.3,1)', fill: 'forwards' });
+      a.onfinish = () => { if (barAnim !== a) return; barAnim = null; app.classList.add('ls-open'); app.classList.remove('ls-bar-out'); a.cancel(); };
       return;
     }
     app.classList.toggle('ls-open', open);
