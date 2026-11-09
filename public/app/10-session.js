@@ -284,6 +284,24 @@
     else s.ws.send(str);
   }
 
+  // 告诉服务端这条连接收到了多少 (v1.85.15)：终端输出的字节数 + 快照的字数 (ws.rx，服务端同样算发了多少)。
+  // 服务端拿来算在路上的有多少：网速跟不上输出时跳过中间的画面，等这边收得差不多了发一份现在的 (见 lib/session/index.js 的 LAG_MAX)，
+  // 不再让旧画面越积越多、打的字的回显和心跳的回话排在后面 (弱网时看着卡死，心跳超时被断开)。
+  // 攒够 ACK_BYTES 马上报，不够的 ACK_MS 后报；直接发在这条连接上 (新旧连接在比的时候也不排队)
+  const ACK_BYTES = 32 * 1024;
+  const ACK_MS = 200;
+  function ackRx(ws, n) {
+    ws.rx = (ws.rx || 0) + n;
+    const flush = () => {
+      clearTimeout(ws.ackTimer); ws.ackTimer = 0;
+      if (ws.readyState !== WebSocket.OPEN || ws.rx === ws.rxSent) return;
+      ws.rxSent = ws.rx;
+      ws.send(JSON.stringify({ type: 'ack', rx: ws.rx }));
+    };
+    if (ws.rx - (ws.rxSent || 0) >= ACK_BYTES) flush();
+    else if (!ws.ackTimer) ws.ackTimer = setTimeout(flush, ACK_MS);
+  }
+
   // 打开 WebSocket 并挂载到后台会话：已有会话用 attach，新连接用 connect。
   // race：新旧连接一起试 (见 raceTab) —— 旧连接留着照用，新连接在旁边连，谁先回话用谁；hold：旧连接上来的输出一开始就先攒着不画
   function connect(s, race) {
@@ -291,6 +309,7 @@
     clearTimeout(s.wakeTimer);
     clearTimeout(s.replyTimer); s.replyTimer = 0;
     s.frozeOff = false; // 冻住时关掉的：这就重连了 (醒来时 resume 不用再连一遍)
+    if (!race) s.screenAt = 0;
     endRace(s); // 正在比的不比了 (那条新连接关掉)
     const old = s.ws;
     if (!race) {
@@ -323,6 +342,17 @@
       s.lastMsg = Date.now();
     }
     syncConnHint(s);
+    // 卡在半路 (信号差时常见：连接请求发出去了一直没回音，或者连通了、服务端的回话一直到不了)：浏览器自己要一两分钟才放弃，
+    // 这期间一直「正在连接…」，网络好了也不会重来。CONNECT_MS 内这条连接上什么都没收到 (服务端接上会话马上回 attached，
+    // 见 lib/session/index.js 的 attach) 就当它断了 (同 onclose)：照常重连 (退避、「重试」按钮同断线)；
+    // 比快的新连接 = 它没连上，接着等旧连接回话。新开的标签 (还没有会话) 不管：服务端开会话要连主机，可能就是慢
+    ws.stuckTimer = setTimeout(() => {
+      if (ws.lastRecv || s.closed || !s.remoteId || (s.ws !== ws && s.race?.next !== ws)) return;
+      const lost = ws.onclose;
+      ws.onopen = ws.onmessage = ws.onclose = null; // 晚到的事件不管 (关闭事件要等浏览器放弃，不能指望它)
+      try { ws.close(); } catch {}
+      lost();
+    }, CONNECT_MS);
 
     ws.onopen = () => {
       const r = s.race?.next === ws ? s.race : null; // 比快的新连接
@@ -353,16 +383,18 @@
           r.hold = true;
           offset = r.from = s.holdSnap != null ? undefined : s.hold != null ? s.holdFrom : s.offset;
         } else s.lite = lite;
-        ws.send(JSON.stringify({ type: 'attach', id: s.remoteId, offset, pageId, deviceId, lite, cid: ws.cid, ...(!r && s.dropCid && { drop: s.dropCid }), ...size }));
+        ws.send(JSON.stringify({ type: 'attach', id: s.remoteId, offset, pageId, deviceId, lite, cid: ws.cid, acks: true, ...(!r && s.dropCid && { drop: s.dropCid }), ...size }));
+        if (!r && !lite) s.screenAt = Date.now(); // 接着要下画面 (见 screenLoading)
         if (!r) { s.dropCid = null; resendInput(s, ws); } // 断了重连：断之前可能没送到的按键补上 (比快的新连接比赢了再补，见 raceWin)
       } else {
         // suffixNew：名字是刚改的、还没送到服务端 (服务重启期间改的名等)，接上常驻会话时要记到会话上 (见 session/index.js)
-        ws.send(JSON.stringify({ type: 'connect', ...s.params, title: s.baseTitle, n: s.n, ...(s.suffix && { suffix: s.suffix }), ...(s.pendingSuffix != null && { suffixNew: true }), histHost: s.histHost, pageId, deviceId, cid: ws.cid, ...size }));
+        ws.send(JSON.stringify({ type: 'connect', ...s.params, title: s.baseTitle, n: s.n, ...(s.suffix && { suffix: s.suffix }), ...(s.pendingSuffix != null && { suffixNew: true }), histHost: s.histHost, pageId, deviceId, cid: ws.cid, acks: true, ...size }));
       }
       if (!r) startPing(s, ws); // 比快的新连接赢了才开始心跳 (见 raceWin)
     };
     ws.onmessage = (ev) => {
       ws.lastRecv = Date.now(); // 这条连接最后一次收到东西 (换连接时按它算哪些按键可能没送到，见 resendInput)
+      if (ev.data instanceof ArrayBuffer) ackRx(ws, ev.data.byteLength);
       if (s.race?.next === ws) raceWin(s, ws); // 比快的新连接先回话了：用它
       if (s.ws !== ws) return;
       // 页面的 JS 停过 (冻住了没收到 freeze 事件、电脑睡眠过) 刚醒：这条多半是排着队的旧输出，后面还有一大堆，
@@ -406,13 +438,20 @@
       } else if (m.type === 'params') { // 接上了常驻会话 (见 lib/session/daemon.js)：记下是哪个，服务重启后照原样接回去
         s.params = m.params || s.params;
       } else if (m.type === 'snapshot') {
+        if (typeof m.data === 'string') ackRx(ws, m.data.length);
+        // 网速跟不上时服务端补的现在的画面 (catchup，见 lib/session/index.js 的 ack)：这边正好在等自己要的画面 (sync，见 releaseOut)，
+        // 不要这份 (还是等着，之后的输出照旧丢掉)，免得两份叠在一起
+        if (m.catchup && s.awaitScreen) return;
         s.awaitScreen = false;
+        s.screenAt = 0;
         s.offset = m.offset;
         // 网页在后台：先不画 (同 holdOut)，回到前台再画；之后的输出接在它后面攒着
         if (document.hidden || s.race?.hold) { s.holdSnap = m.data; s.hold = []; s.holdBytes = 0; s.holdFrom = m.offset; return; }
         applySnapshot(s, m.data);
       } else if (m.type === 'resume') {
+        if (m.catchup && s.awaitScreen) return; // 同上 (snapshot)：后面跟着的那段输出也因为还在等而丢掉
         s.awaitScreen = false;
+        s.screenAt = 0;
         // 接下来的一帧是断开期间的输出补发，其中的复制序列是以前的，不再写剪贴板
         if (m.bytes) s.muteOsc52 = true;
         // 画面还在，服务端接着补发断开期间的输出
@@ -516,6 +555,7 @@
       }
     };
     ws.onclose = () => {
+      clearTimeout(ws.stuckTimer);
       clearInterval(ws.pingTimer); // 只停这条连接自己的心跳 (以前停的是 s.ping：换连接后旧连接晚到的关闭事件把新连接的心跳停了)
       const r = s.race;
       if (r && ws === r.next) {
@@ -526,9 +566,9 @@
         return;
       }
       if (s.closed || s.ws !== ws) return;
-      if (r) { // 比的时候旧连接断了：等新连接 (它也没连上再照常重连，见上面)
+      if (r) { // 比的时候旧连接断了：等新连接 (它也没连上再照常重连，见上面)；确定断了，「正在连接…」不再按「旧连接可能只是慢」等
         r.oldDead = true;
-        if (r.next) return;
+        if (r.next) { syncConnHint(s); return; }
         endRace(s);
       }
       s.sid = null;
@@ -558,6 +598,7 @@
   const WAKE_RACE_MS = 2000;
   const WAKE_PING_MS = 1500;
   const RACE_MAX = 15000; // 新旧连接都这么久没动静：不比了，照常重连 (有退避和「重试」按钮)
+  const CONNECT_MS = 10000; // 一条连接这么久什么都没收到：卡在半路了，不等浏览器自己放弃 (见 connect 的 stuckTimer)
   // 打了字 / 要了历史之后这么久什么都没收到 (REPLY_MS)、页面在前台时心跳这么久没回 (PING_REPLY_MS)：连接可能死了，新旧连接一起试。
   // 旧连接其实好好的也不会断开它 (它的回话先到就接着用)，所以可以等得短；刚确认过旧连接是好的就一阵子不再查 (程序不回显、主机慢)
   const REPLY_MS = 2000;
@@ -595,7 +636,12 @@
       connect(s);
       return;
     }
-    if (ws.readyState !== WebSocket.OPEN) { releaseOut(s); return; } // 正在连
+    if (ws.readyState !== WebSocket.OPEN) { // 正在连
+      // 网络变了 / 手机在后台待过：这次多半卡在半路了 (连接请求走的是之前的网络)，连了 2 秒以上的重来，不等 CONNECT_MS
+      if (stale && Date.now() - (s.connAt || 0) > 2000) { if (s !== active) s.wakeLite = true; connect(s); return; }
+      releaseOut(s);
+      return;
+    }
     if (stale && Date.now() - (s.connAt || 0) > 2000) {
       if (s !== active) s.wakeLite = true;
       raceTab(s, paused);
@@ -640,6 +686,7 @@
       s.offset = r.from;
       s.awaitScreen = false;
       s.lite = r.lite;
+      s.screenAt = r.lite ? 0 : Date.now(); // 新连接接着下画面 (见 screenLoading)
       s.retries = 0;
       startPing(s, ws);
       // 比之前发在旧连接上、还在等的历史请求：旧连接没回 (多半死了)，在新连接上再要一次
@@ -657,7 +704,7 @@
     for (const e of s.sentIn || []) if (e.ws === 'race') e.ws = s.ws;
     for (const m of r.q) if (s.ws.readyState === WebSocket.OPEN) s.ws.send(m);
     // 比的时候切到了这个标签 (activate 没要画面，见 17-tabs.js)、新连接只要了状态：现在要画面
-    if (s === active && s.lite && s.ws.readyState === WebSocket.OPEN) { s.lite = false; send(s, { type: 'sync', offset: s.offset }); }
+    if (s === active && s.lite && s.ws.readyState === WebSocket.OPEN) { s.lite = false; s.screenAt = Date.now(); send(s, { type: 'sync', offset: s.offset }); }
   }
   // 不比了 (要重连 / 关标签 / 冻住)：新连接关掉，排着的不发了
   function endRace(s) {
@@ -679,8 +726,13 @@
     }, 25000);
   }
   // 发了东西，ms 内这条连接上什么都没收到 (输出、回话都算)：可能死了，新旧连接一起试。页面在后台时不查 (回到前台时会查)
+  // 正在下画面 (刚连上、要了画面：最多 5000 行的快照是一整条消息，慢网络上要下好一阵，下完之前这条连接上什么都收不到)：
+  // 打字、心跳没回话先不当成连接可能死了 —— 以前这时一起试，新连接赢了又从头下一遍画面，越慢越下不完。
+  // 下了 SCREEN_WAIT_MS 还没下完照常查 (下到一半断了的)
+  const SCREEN_WAIT_MS = 20000;
+  const screenLoading = (s) => !!s.screenAt && Date.now() - s.screenAt < SCREEN_WAIT_MS;
   function expectReply(s, ms) {
-    if (document.hidden || s.race || s.closed || !s.remoteId) return;
+    if (document.hidden || s.race || s.closed || !s.remoteId || screenLoading(s)) return;
     if (Date.now() - (s.raceOkAt || 0) < RACE_OK_QUIET) return;
     if (s.replyTimer && (s.lastMsg || 0) < s.replyAt) return; // 前面发的还没回话：照前面的时间查
     clearTimeout(s.replyTimer); // 前面发的已经回话了：按这次重新计时 (以前接着等前面那次的，到点一看有回话就不查了，这次的没人查)
@@ -688,7 +740,15 @@
     s.replyTimer = setTimeout(() => {
       s.replyTimer = 0;
       if (s.ws === ws && !s.closed && !document.hidden && (s.lastMsg || 0) < at) raceTab(s, false, true);
-    }, ms);
+    }, replyWait(s, ms));
+  }
+  // 等多久 (v1.85.15)：网络慢 (来回要一秒左右) 时固定的 2 秒太容易把好好的连接当成断了 —— 一起试要多开一条连接，
+  // 抢本来就不够的带宽，比的时候打的字还要排着等。所以至少等最近测到的来回时间 (最近 3 次里最慢的，
+  // 见 25-latency.js 的 latSample) 的 3 倍，最多 REPLY_MAX_MS。网络正常 (来回几十到几百毫秒) 时还是 ms
+  const REPLY_MAX_MS = 6000;
+  function replyWait(s, ms) {
+    const rtt = Math.max(0, ...(s.latN?.web || []));
+    return Math.max(ms, Math.min(rtt * 3, REPLY_MAX_MS));
   }
 
   // JS 停过没有 (定时器和常量在上面 wakeTabs 前面)
@@ -733,31 +793,32 @@
   // (滑动取不了历史、打的字要等)。超过 CONN_HINT_MS 还没好就在终端顶上正中显示一个小提示 (只是告诉一声，点不了、不挡操作)；
   // 连得快的不闪一下。不和右下角的按钮放一起 (「重新连接」「回到实时画面」都在那里)；
   // 显示着「重新连接」/「重试」/「正在重新连接… 点击立即重试」按钮时不显示 (按钮已经说了)，重试了好几次的也交给按钮 (同以前)；
-  // 正在恢复会话 (整块盖着「正在恢复会话…」) 时也不显示
+  // 正在恢复会话 (整块盖着「正在恢复会话…」) 时也不显示。
+  // 新旧连接在比、旧连接还没断 (v1.85.15)：多半旧连接只是慢 (网络差、主机忙)，它一回话就接着用，什么都没断 ——
+  // 比了 RACE_HINT_MS 还没结果才显示。以前比 0.8 秒就显示，项目负责人「连上了、正常用着，又弹正在连接」。
+  // 比的时候旧连接断了 (onclose)：确定是断了，按 CONN_HINT_MS 算 (从开始比算起，已经过了就马上显示)
   const CONN_HINT_MS = 800;
+  const RACE_HINT_MS = 3000;
   const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && !s.reconnectBtn && (s.retries || 0) <= 3
     && (!!s.race || !s.sid || s.ws?.readyState !== WebSocket.OPEN);
-  // now：马上显示，不等 CONN_HINT_MS (没连上时滑动想看历史，见 55-local-scroll.js)。返回是不是正在连接 (要不要显示)
+  // now：马上显示，不等 (没连上时滑动想看历史，见 55-local-scroll.js)。返回是不是正在连接 (要不要显示)
   function syncConnHint(s, now) {
+    clearTimeout(s.connHintTimer); s.connHintTimer = 0;
     if (!connBusy(s)) {
-      clearTimeout(s.connHintTimer); s.connHintTimer = 0;
+      s.connBusyAt = 0;
       s.connHint?.remove(); s.connHint = null;
       if (s.reconnectBtn) s.lsWantAt = 0; // 连接失败、要点按钮了：没连上时滑的那一下不再等着打开历史
       return false;
     }
-    const show = () => {
-      s.connHint = document.createElement('div');
-      s.connHint.className = 'conn-hint';
-      s.connHint.textContent = '正在连接…';
-      s.box.appendChild(s.connHint);
-    };
-    if (now && !s.connHint) { clearTimeout(s.connHintTimer); s.connHintTimer = 0; show(); }
-    if (s.connHint || s.connHintTimer) return true; // 显示着 / 在等
-    s.connHintTimer = setTimeout(() => {
-      s.connHintTimer = 0;
-      if (s.connHint || !connBusy(s)) return;
-      show();
-    }, CONN_HINT_MS);
+    if (s.connHint) return true;
+    const t = performance.now(), r = s.race;
+    s.connBusyAt ||= t; // 从什么时候开始不能用的
+    const due = now ? t : r && !r.oldDead ? r.t + RACE_HINT_MS : s.connBusyAt + CONN_HINT_MS;
+    if (due > t) { s.connHintTimer = setTimeout(() => syncConnHint(s), due - t); return true; } // 到时候再看一遍 (比的情况可能变了)
+    s.connHint = document.createElement('div');
+    s.connHint.className = 'conn-hint';
+    s.connHint.textContent = '正在连接…';
+    s.box.appendChild(s.connHint);
     return true;
   }
 
@@ -815,6 +876,7 @@
       const from = holdSnap != null ? undefined : holdFrom;
       s.offset = from;
       s.awaitScreen = true;
+      s.screenAt = Date.now();
       send(s, { type: 'sync', offset: from });
       return;
     }
