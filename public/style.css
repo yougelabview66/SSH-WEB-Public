@@ -191,20 +191,27 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .term.active { display: flex; }
 .reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 7; } /* 在锁住的提示 (.owner-notice) 上面 */
 /* 连不上时的状态都在这里 (见 10-session.js 的 syncConnHint / renderReconnect)，终端正中不另外提示：
-   圆角小条，转圈 + 灰字「正在连接…」；网页和服务端的连接断了 (能点) 时后面跟一块绿色的「点击重连」，整条都能点。
-   第一次连、服务端在连主机、点了以后在连：只有「正在连接…」，点了没反应 (.busy) */
-.reconnect.conn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 5px 0 12px;
-  border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+   - 网页和服务端的连接断了 (能点)：整条绿色按钮，转圈 +「正在连接… 点击重连」，同以前的「重新连接」按钮那么大
+     (项目负责人「最好是能有之前的重连按钮的大小」；v1.85.18 只有「点击重连」一小块是绿的，嫌小)
+   - 第一次连、服务端在连主机、点了以后在连 (.busy)：灰色小条，转圈 +「正在连接…」，点了没反应 */
+.reconnect.conn { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px 0 14px;
+  border-radius: 999px; background: var(--accent2); border: 1px solid var(--accent2); color: #fff;
   font-size: 14px; white-space: nowrap; box-shadow: 0 4px 16px var(--shadow); animation: rc-in .2s ease-out;
-  -webkit-tap-highlight-color: transparent; }
-.reconnect.conn.busy { padding-right: 14px; cursor: default; }
-.reconnect.conn:hover { border-color: var(--border); }
-.rc-spin { flex: none; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent);
+  -webkit-tap-highlight-color: transparent; transition: background .15s, transform .1s; }
+.reconnect.conn:hover { background: var(--accent); border-color: var(--accent); }
+.reconnect.conn:not(.busy):active { transform: scale(.97); }
+.reconnect.conn.busy, .reconnect.conn.busy:hover { background: var(--panel); border-color: var(--border); color: var(--muted); cursor: default; }
+.rc-spin { flex: none; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
   border-radius: 50%; animation: spin .8s linear infinite; }
-.rc-act { padding: 5px 12px; border-radius: 999px; background: var(--accent2); color: #fff; font-size: 13px; font-weight: 600;
-  transition: background .15s, transform .1s; }
-.reconnect.conn:not(.busy):hover .rc-act { background: var(--accent); }
-.reconnect.conn:not(.busy):active .rc-act { transform: scale(.95); }
+.reconnect.conn.busy .rc-spin { border-color: var(--border); border-top-color: var(--accent); }
+.rc-text { opacity: .85; }
+.reconnect.conn.busy .rc-text { opacity: 1; }
+.rc-act { font-weight: 600; }
+/* 手机 / 平板：再大一点，好点 */
+@media (pointer: coarse) {
+  .reconnect.conn { height: 50px; gap: 10px; padding: 0 20px 0 18px; font-size: 16px; }
+  .rc-spin { width: 16px; height: 16px; }
+}
 @keyframes rc-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .rc-spin { animation-duration: 2.4s; } .reconnect.conn { animation: none; } }
 /* 锁住的提示 (正中，带「在本机继续」) 显示着时，其他提示挪到它下面 */
