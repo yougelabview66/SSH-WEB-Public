@@ -109,8 +109,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   got = '';
   await p.tap('#mForm button[type=submit]'); await wait(300);
   await p.tap('#mobileBar .mkeys [data-k="tab"]'); await wait(300);
-  const kept = await p.evaluate(() => ({ text: document.getElementById('mInput').textContent.replace(/\u200b/g, ''), hint: !!document.querySelector('.term.active .conn-hint, .term.active .reconnect') }));
-  ok(got === '' && kept.text === 'keep me' && kept.hint, '正在重连时点 ↵、按键栏的 Tab：字留在输入框里，显示着「重新连接」按钮 (以前字没了): ' + JSON.stringify([got, kept]));
+  const kept = await p.evaluate(() => ({ text: document.getElementById('mInput').textContent.replace(/\u200b/g, ''), hint: /正在连接/.test(document.querySelector('.term.active .reconnect')?.textContent || '') }));
+  ok(got === '' && kept.text === 'keep me' && kept.hint, '正在重连时点 ↵、按键栏的 Tab：字留在输入框里，右下角显示着「正在连接… 点击重连」(以前字没了): ' + JSON.stringify([got, kept]));
   blockNew = false;
   await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 12000).catch(() => {});
   await wait(500);

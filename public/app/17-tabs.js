@@ -89,7 +89,7 @@
     if (s.pred) predClear(s);
     clearTimeout(s.retryTimer);
     clearTimeout(s.aliveTimer);
-    clearTimeout(s.connHintTimer);
+    clearTimeout(s.connHintTimer); clearTimeout(s.btnTimer);
     if (s.mon) clearTimeout(s.mon.timer);
     // 结束后台会话 (断开 SSH)
     if (!remote && s.remoteId) {

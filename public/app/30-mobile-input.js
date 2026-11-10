@@ -292,7 +292,7 @@
 
   function mobileEnter() {
     if (inputLocked(active)) return; // 别的设备在用：字留在输入框里，接管后再发
-    // 没连上 (锁屏回来、换网络时正在重连)：字留在输入框里，连上再点 ↵ (同电脑输入框)，马上显示「正在连接…」。
+    // 没连上 (锁屏回来、换网络时正在重连)：字留在输入框里，连上再点 ↵ (同电脑输入框)，右下角马上显示「正在连接… 点击重连」。
     // 以前先清空输入框再发，没连上发不出去 (submitText 里不发)，打的字就没了
     if (!active?.sid) { if (active) syncConnHint(active, true); return; }
     imeRestart(() => {

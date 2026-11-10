@@ -157,7 +157,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(await connected(), '连着');
   await closeView();
 
-  // ---- 1b. 连接真断了、正在重连时滑：显示着「重新连接」按钮 (断开了就有)，不另外显示「正在连接…」，
+  // ---- 1b. 连接真断了、正在重连时滑：显示着「正在连接… 点击重连」按钮 (断开了就有)，终端正中不另外显示「正在连接…」，
   // 也不另外提示「还没连上，连上后再滑就能看历史」(说的是一回事，项目负责人觉得重复)。连上后自动打开历史视图，不用再滑
   await wait(500);
   const rD = routes.filter((r) => r.title === 'D' && !r.frozen).pop();
@@ -169,10 +169,10 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
   for (let i = 1; i <= 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 20 }] }); await wait(20); }
   const hintNow = await p.evaluate(() => document.querySelector('.term.active .reconnect')?.textContent || ''), tHint = Date.now() - ts;
-  const hint2 = await p.evaluate(() => !!document.querySelector('.term.active .conn-hint'));
+  const hint2 = await p.evaluate(() => [...document.querySelectorAll('.term.active .conn-hint, .term.active .font-toast')].some((e) => /连接/.test(e.textContent)));
   for (let i = 7; i <= 15; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 20 }] }); await wait(30); }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
-  ok(/重连/.test(hintNow) && !hint2 && tHint < 700, `连接断了、在重连时滑：显示着「重新连接」按钮，没有另外的「正在连接…」: ${JSON.stringify(hintNow)}`);
+  ok(/重连/.test(hintNow) && !hint2 && tHint < 700, `连接断了、在重连时滑：右下角显示着按钮，终端正中没有「正在连接…」: ${JSON.stringify(hintNow)}`);
   ok(!/还没连上/.test(await toast()), '不再另外提示「还没连上，连上后再滑就能看历史」: ' + JSON.stringify(await toast()));
   ok(!(await view()) && await live(), '没连上：终端不动，还在实时画面');
   for (const tEnd = Date.now() + 5000; routes.length === n2 && Date.now() < tEnd;) await wait(100); // 重连开了新连接 (扣着)

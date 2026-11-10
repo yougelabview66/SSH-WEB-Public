@@ -101,7 +101,7 @@ new Server({ hostKeys: [hostKey()] }, (cl) => {
   await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 10000);
   await wait(800);
   const screen = () => p.evaluate(() => [...document.querySelectorAll('.term.active .xterm-rows > div')].map((d) => d.textContent).join('\n'));
-  const hint = () => p.evaluate(() => !!document.querySelector('.term.active .conn-hint'));
+  const hint = () => p.evaluate(() => !!document.querySelector('.term.active .conn-hint, .term.active .reconnect')); // 「正在连接… 点击重连」(v1.85.17 起只在右下角的按钮上)
   const wsCount = () => p.evaluate(() => window.__ws);
   const submit = async (text) => {
     await p.tap('#mInput');
@@ -158,7 +158,7 @@ new Server({ hostKeys: [hostKey()] }, (cl) => {
   down = false;
   const tr = Date.now();
   // 网页按退避重连 (最多等几秒)
-  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok') && !document.querySelector('.term.active .conn-hint'), null, 30000);
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok') && !document.querySelector('.term.active .conn-hint, .term.active .reconnect'), null, 30000);
   const tOk = Date.now() - tr;
   await submit('quick');
   const tq0 = Date.now();

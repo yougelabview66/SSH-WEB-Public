@@ -20,7 +20,7 @@
 
   function deskSend() {
     const text = dInput.value;
-    // 别的设备在用：字留在输入框里，接管后再发。没连上 (正在重连)：字也留着，马上显示「正在连接…」(同手机输入栏)
+    // 别的设备在用：字留在输入框里，接管后再发。没连上 (正在重连)：字也留着，右下角马上显示「正在连接… 点击重连」(同手机输入栏)
     if (!active?.sid) { if (active) syncConnHint(active, true); return; }
     if (inputLocked(active)) return;
     setDeskText('');

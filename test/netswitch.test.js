@@ -84,17 +84,16 @@ async function run(engine, device) {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
     document.dispatchEvent(new Event('visibilitychange'));
   }, hidden);
-  // 网络好了以后：三个标签都换上了新连接 (在 from 之后开的、收到了东西)，也没有「正在连接…」
+  // 网络好了以后：三个标签都换上了新连接 (在 from 之后开的、收到了东西)，也没有「正在连接… 点击重连」按钮
   const allBack = async (from, ms) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
       const st = await p.evaluate((f) => ({
         fresh: window.__wsl.filter((e) => e.t >= f && e.rx && !e.close).length,
         ok: document.querySelectorAll('.tab .dot.ok').length,
-        hint: !!document.querySelector('.conn-hint'),
         btn: !!document.querySelector('.reconnect'),
       }), from);
-      if (st.fresh >= 3 && st.ok === 3 && !st.hint && !st.btn) return Date.now();
+      if (st.fresh >= 3 && st.ok === 3 && !st.btn) return Date.now();
       await wait(100);
     }
     return 0;

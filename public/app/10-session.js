@@ -225,7 +225,7 @@
   const deviceName = isTouch ? (Math.min(screen.width, screen.height) < 600 ? '手机' : '平板') : '电脑';
 
   function send(s, obj) {
-    // 连接断了、正在重连：发不出去，马上显示「正在连接…」(按了键没反应，告诉一声为什么；断开了的显示着「重新连接」按钮)
+    // 连接断了、正在重连：发不出去，右下角马上显示「正在连接… 点击重连」(按了键没反应，告诉一声为什么)
     if (!s.ws || s.ws.readyState !== WebSocket.OPEN) { if (obj.type === 'data' && !obj.auto) syncConnHint(s, true); return; }
     if (obj.type === 'data' && !obj.auto && inputLocked(s)) return; // 别的设备在用：先点「在本机继续」(见 42-owner.js)
     // 打字 / 按键 = 回到实时画面。程序询问的自动应答 (auto，如焦点进出 \x1b[O / \x1b[I) 不算：
@@ -375,7 +375,11 @@
       ws.pingAt = Date.now(); // 心跳从现在算 (见 checkAlive 下面每秒看一眼的定时器)
     };
     ws.onmessage = (ev) => {
-      if (!ws.lastRecv) { s.lostAt = 0; s.retries = 0; } // 连上了 (这条连接上第一次收到东西)：重连的次数、断开的时间不算了 (见 onclose)
+      if (!ws.lastRecv) { // 连上了 (这条连接上第一次收到东西)：重连的次数、断开的时间不算了 (见 onclose)
+        // 断开过的：网络好了，别的标签在等下一次重连的 (一直连不上以后最多隔 10 秒) 也马上连，不各等各的
+        if (s.lostAt) for (const x of sessions) if (x !== s && !x.closed && x.lostAt && x.ws?.readyState > WebSocket.OPEN) { clearTimeout(x.retryTimer); connect(x); }
+        s.lostAt = 0; s.retries = 0;
+      }
       ws.lastRecv = Date.now(); // 这条连接最后一次收到东西 (换连接时按它算哪些按键可能没送到，见 resendInput)
       if (ev.data instanceof ArrayBuffer) ackRx(ws, ev.data.byteLength);
       if (s.ws !== ws) return;
@@ -454,7 +458,8 @@
         s.sid = m.status === 'connected' ? m.sid : null;
         setStatus(s, m.status === 'connected' ? 'ok' : m.status === 'connecting' ? 'wait' : 'bad');
         if (m.status === 'closed') showReconnect(s, '重新连接');
-        else hideReconnect(s);
+        // 服务端在重连主机 (connecting)：显示着「正在连接… 点击重连」的留着 (收了又过 0.8 秒显示，闪一下)，连上了才收
+        else if (m.status === 'connected' || !s.autoRetry) hideReconnect(s);
         updateSftpBtn();
         syncConnHint(s);
         if (s === active) updateLat();
@@ -560,7 +565,7 @@
       s.retries = n + 1;
       const fast = !document.hidden && Date.now() - s.lostAt < RETRY_FAST_FOR;
       const delay = fast ? RETRY_MS[Math.min(n, RETRY_MS.length - 1)] : Math.min(1000 * 2 ** n, 10000);
-      showReconnect(s, '连接断开了，正在重连… 点击立即重连', true);
+      showReconnect(s, null, true);
       // 别的标签走的是同一个网络，多半也断了：马上查一下 (不等它们 25 秒一次的心跳)
       if (!document.hidden) for (const x of sessions) if (x !== s) checkAlive(x, WAKE_WAIT_MS);
       if (document.hidden && navigator.onLine === false) return;
@@ -679,6 +684,9 @@
   function wakeTab(s, stale, moved) {
     if (!s || s.closed) return;
     if (!s.remoteId) { releaseOut(s); return; }
+    // 断开了、还没连上的：从头按很快的间隔重试 (RETRY_MS)。以前断开超过 RETRY_FAST_FOR (后台待久了、一直没网) 的，
+    // 回到前台马上连的那一次没连上，之后还是隔 10 秒才试一次 (看着「点击重连也要好久才能连接」)
+    if (s.lostAt) { s.lostAt = Date.now(); s.retries = 0; }
     const ws = s.ws;
     if (!ws || ws.readyState > WebSocket.OPEN) { // 断开了、在等重连：马上连
       if (stale && s !== active) s.wakeLite = true;
@@ -739,33 +747,30 @@
     }
   });
 
-  // 「正在连接…」：回到前台换连接 (网络变了、JS 停过)、服务端在重连主机时，画面上还是之前的内容，看着像加载好了，其实还不能用
-  // (滑动取不了历史、打的字要等)。超过 CONN_HINT_MS 还没好就在终端顶上正中显示一个小提示 (只是告诉一声，点不了、不挡操作)；
-  // 连得快的不闪一下。不和右下角的按钮放一起 (「重新连接」「回到实时画面」都在那里)；
-  // 显示着「重新连接」/「重试」/「连接断开了，正在重连… 点击立即重连」按钮时不显示 (按钮已经说了：断开了就是按钮，见 onclose)；
-  // 正在恢复会话 (整块盖着「正在恢复会话…」) 时也不显示
+  // 连不上的时候 (断开了在重连、回到前台换连接 (网络变了、JS 停过)、服务端在重连主机)：画面上还是之前的内容，看着像加载好了，
+  // 其实还不能用 (滑动取不了历史、打的字要等)。都只用右下角的按钮说 (「正在连接… 点击重连」，点了马上重连，见 reconnectPress)：
+  // v1.85.17 起不再在终端正中另外显示「正在连接…」(项目负责人「去掉中间的正在连接提示，只显示右下角断连的正在连接，点击重连」)。
+  // 断开了马上显示 (见 onclose)；换连接、服务端在重连主机的超过 CONN_HINT_MS 还没好才显示 (连得快的不闪一下)；
+  // 没连上时滑动想看历史、打了字 (now) 马上显示。正在恢复会话 (整块盖着「正在恢复会话…」) 时不显示。
+  // 连接失败要点了才重来的 (「重新连接」SSH 断了 /「重试」) 是另外的按钮，不在这里管
   const CONN_HINT_MS = 800;
-  const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && !s.reconnectBtn
+  const connBusy = (s) => !s.closed && !!s.remoteId && !s.restoring && (!s.reconnectBtn || s.autoRetry)
     && (!s.sid || s.ws?.readyState !== WebSocket.OPEN);
-  // now：马上显示，不等 (没连上时滑动想看历史，见 55-local-scroll.js)。返回是不是正在连接 (要不要显示)
+  // now：马上显示，不等。返回是不是正在连接 (显示着 / 要显示按钮)
   function syncConnHint(s, now) {
     clearTimeout(s.connHintTimer); s.connHintTimer = 0;
     if (!connBusy(s)) {
       s.connBusyAt = 0;
-      s.connHint?.remove(); s.connHint = null;
       // 连接失败、要点按钮了：没连上时滑的那一下不再等着打开历史 (断开了在自动重连的照等，见 55-local-scroll.js)
       if (s.reconnectBtn && !s.autoRetry) s.lsWantAt = 0;
       return false;
     }
-    if (s.connHint) return true;
+    if (s.reconnectBtn) return true;
     const t = performance.now();
     s.connBusyAt ||= t; // 从什么时候开始不能用的
     const due = now ? t : s.connBusyAt + CONN_HINT_MS;
     if (due > t) { s.connHintTimer = setTimeout(() => syncConnHint(s), due - t); return true; } // 到时候再看一遍
-    s.connHint = document.createElement('div');
-    s.connHint.className = 'conn-hint';
-    s.connHint.textContent = '正在连接…';
-    s.box.appendChild(s.connHint);
+    showReconnect(s, null, true);
     return true;
   }
 
@@ -863,30 +868,87 @@
     s.wantClaim = false;
   }
 
-  // auto：连接断开了、在自动重连 (见 onclose)：点了马上重连 (不等下一次)，连上了才收起来 (重连的过程中一直显示)
+  // 右下角的按钮。auto：连不上、在自动重连 (见 onclose、syncConnHint)：写「正在连接… 点击重连」，点了马上重连 (不等下一次)，
+  // 连上了才收起来 (重连的过程中一直显示)。不是 auto 的：text (「重新连接」SSH 断了 /「重试」)
   function showReconnect(s, text, auto) {
     if (!s.reconnectBtn) {
       const b = document.createElement('button');
+      b.type = 'button';
       b.className = 'primary reconnect';
-      b.onclick = () => {
-        // 主机那边的 SSH 断了 (「重新连接」，这条连接还好好的)：让服务端重连主机
-        if (!s.autoRetry && s.remoteId && s.ws && s.ws.readyState === WebSocket.OPEN) send(s, { type: 'reconnect' });
-        else connect(s);
-      };
+      // 触屏上手指抬起就算点了 (同按键栏，见 30-mobile-input.js 的 pressOnRelease)：按钮在终端上，手指稍微一动，
+      // 终端就当成在滑 (拦下 touchmove，浏览器不发 click)；另一根手指搭在屏幕上时浏览器也不发 click ——
+      // 项目负责人 iPhone 上「点击重连也要好久才能连接，要点多次」。按下也不交给终端 (不当成滑动、长按)
+      pressOnRelease(b, '.reconnect', () => reconnectPress(s));
+      b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // 不抢走输入框焦点
+      b.addEventListener('click', () => reconnectPress(s)); // 鼠标、键盘点的
       s.box.appendChild(b);
       s.reconnectBtn = b;
     }
+    clearTimeout(s.connHintTimer); s.connHintTimer = 0;
     s.autoRetry = !!auto;
-    s.reconnectBtn.textContent = text;
-    syncConnHint(s); // 有按钮了：「正在连接…」不再显示 (见 syncConnHint)
+    s.reconnectText = text;
+    renderReconnect(s);
   }
 
   function hideReconnect(s) {
+    clearTimeout(s.btnTimer); s.btnTimer = 0;
     s.reconnectBtn?.remove();
     s.reconnectBtn = null;
     s.autoRetry = false;
-    syncConnHint(s);
+    syncConnHint(s); // 还是连不上 (服务端在重连主机)：过 CONN_HINT_MS 显示「正在连接… 点击重连」
   }
+
+  // 点了以后按钮写「正在连接…」(变暗)，直到这次连接有结果、至少 BTN_TAP_MS：看得出点到了。
+  // 以前点了字不变，看着没反应就再点，每点一次都把正在建的连接掐掉从头连，越点越慢
+  const BTN_TAP_MS = 800;
+  function renderReconnect(s) {
+    const b = s.reconnectBtn;
+    if (!b) return;
+    clearTimeout(s.btnTimer); s.btnTimer = 0;
+    let text = s.reconnectText, busy = false;
+    if (s.autoRetry) {
+      const left = (s.tapAt || 0) + BTN_TAP_MS - Date.now();
+      busy = left > 0 || (!!s.tapWs && s.ws === s.tapWs && connecting(s.tapWs));
+      if (left > 0) s.btnTimer = setTimeout(() => renderReconnect(s), left);
+      text = busy ? '正在连接…' : '正在连接… 点击重连';
+    }
+    if (b.textContent !== text) b.textContent = text;
+    b.classList.toggle('busy', busy);
+  }
+  // 还在连：没断开、这条连接上还什么都没收到 (服务端接上会话马上回 attached)
+  const connecting = (ws) => ws.readyState <= WebSocket.OPEN && !ws.lastRecv;
+  // 点「正在连接… 点击重连」：
+  // - 正在连、刚开始连 (TAP_WAIT_MS 以内，网络慢按来回时间放长)：不掐掉从头连 (从头连更慢)，到时候还没连上马上重来
+  // - 连上了服务端、服务端在重连主机：不换连接，查一下这条连接还活着没有 (死了就重连，见 checkAlive)
+  // - 别的 (断开了在等下一次、连了很久还没好)：马上重连
+  // 都从头按很快的间隔重试 (RETRY_MS，不按一直连不上以后的退避)
+  const TAP_WAIT_MS = 2000;
+  function reconnectPress(s) {
+    if (s.closed) return;
+    if (!s.autoRetry) {
+      // 主机那边的 SSH 断了 (「重新连接」，这条连接还好好的)：让服务端重连主机
+      if (s.remoteId && s.ws && s.ws.readyState === WebSocket.OPEN) send(s, { type: 'reconnect' });
+      else connect(s);
+      return;
+    }
+    const now = Date.now(), ws = s.ws;
+    s.tapAt = now;
+    s.lostAt = now; s.retries = 0;
+    if (ws && ws.readyState === WebSocket.OPEN && ws.lastRecv) {
+      s.tapWs = ws;
+      checkAlive(s, TYPE_WAIT_MS);
+    } else if (ws && connecting(ws) && now - (s.connAt || 0) < tapWait(s)) {
+      s.tapWs = ws;
+      clearTimeout(ws.stuckTimer);
+      ws.stuckTimer = setTimeout(() => { if (!ws.lastRecv && s.ws === ws && !s.closed) dropConn(ws); }, s.connAt + tapWait(s) - now);
+    } else {
+      connect(s);
+      s.tapWs = s.ws;
+    }
+    renderReconnect(s);
+  }
+  const tapWait = (s) => Math.max(TAP_WAIT_MS, Math.min(Math.max(0, ...(s.latN?.web || [])) * 5, 15000));
 
   // 标签顺序与当前标签保存起来，重新打开时恢复
   function saveTabOrder() {

@@ -4,10 +4,13 @@
 // 关掉、马上显示「重新连接」按钮 (点了立刻重连)、同时自动重连 (前台时第一次马上、之后 1、2、3 秒)
 // 1. 后台待了 5 秒回来，连接好好的：心跳一个来回就接着用，不开新连接；不会被锁住，别的设备照样锁着
 // 2. 连接死了 (两头的消息都不转)，后台期间主机还在输出：回来查出断了，马上重连，断的时候的输出一次不落、不重复；服务端按编号马上断开死连接
-// 2b. 新连接也慢：显示「重新连接」按钮 (不另外显示「正在连接…」)，点了马上再连一次，连上按钮消失
+// 2b. 新连接也慢：右下角显示「正在连接… 点击重连」(终端正中不另外提示)；刚开始连的时候点：不掐掉从头连，按钮变「正在连接…」看得出点到了
+// 2c. 重连卡在半路时点：2 秒还没连上马上重来 (不等 6 秒)
+// 2d. 点按钮要可靠 (项目负责人 iPhone 上「点击重连也要好久才能连接，要点多次」)：另一根手指搭在屏幕上、手指稍微动了一下也算点了
+// 2e. 后台待久了、一直连不上 (超过 1 分钟)：回到前台照很快的间隔重试 (以前之后隔 10 秒才试一次)
 // 3. 页面在前台、连接死了，打了字：几秒查出断了，换上新连接
 // 3b. 页面在前台、连接死了，什么都不做：闲了 3 秒就查，几秒内查出断了 (以前要等 25 秒一次的心跳，再等 5 秒)
-// 4. 网络变了 (Wi-Fi → 流量)：直接换新连接 (不查，旧连接多半死了)；慢的时候显示「正在连接…」，在终端正中，和其他提示一个位置
+// 4. 网络变了 (Wi-Fi → 流量)：直接换新连接 (不查，旧连接多半死了)；慢的时候右下角显示「正在连接… 点击重连」，终端正中没有提示
 // 8. 重连卡在半路 (连接请求一直没回音)：网络恢复 (online) 时马上重来
 // 9. 卡在半路、也没有网络事件：6 秒什么都没收到就放弃这次，照常重连
 // 6. 网络慢、连接活着 (来回 2.2 秒)：打字查连接时等得够久，不当成断了
@@ -41,11 +44,13 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   const errors = [];
   // ---- 拦 WebSocket：每条连接记下什么时候开的、两头什么时候关的；dead = 两头的消息都不转、页面关了也不告诉服务端 (假死)
   // delayNew：新开的连接上服务端发来的晚这么久转给页面 (同真实网络里建连接要多几个来回)；某条连接的 delay 改了，之后的照新的晚 (网络变慢)。
-  // stallNext：接下来这么多条连接卡在半路 (页面那边一直是「正在连」，同信号差时连接请求发出去了没回音)
+  // stallNext：接下来这么多条连接卡在半路 (页面那边一直是「正在连」，同信号差时连接请求发出去了没回音)；
+  // failNext：接下来这么多条连接马上断开 (同没网、iPhone Safari 换网络后新连接马上失败)
   const routes = [];
-  let delayNew = 0, stallNext = 0;
+  let delayNew = 0, stallNext = 0, failNext = 0;
   await ctx.routeWebSocket(/\/ws$/, (ws) => {
     if (stallNext > 0) { stallNext--; routes.push({ stalled: true, dead: true, at: Date.now(), pageClosed: 0 }); return new Promise(() => {}); }
+    if (failNext > 0) { failNext--; routes.push({ failed: true, dead: true, at: Date.now(), pageClosed: Date.now() }); ws.close(); return; }
     const server = ws.connectToServer();
     const r = { dead: false, at: Date.now(), attached: 0, pageClosed: 0, serverClosed: 0, drop: null, delay: routes.length ? delayNew : 0, ws, server };
     routes.push(r);
@@ -95,7 +100,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   // 标签的连接 (不算事件连接)、现在开着的几条、现在用的那条
   const tabs = () => routes.filter((r) => !r.events);
   const live = () => tabs().filter((r) => !r.pageClosed && !r.dead).length;
-  const hintText = () => p.evaluate(() => document.querySelector('.term.active .conn-hint')?.textContent || '');
+  // 终端正中的「正在连接…」(v1.85.17 起没有了，连接状态只在右下角的按钮上)
+  const hintText = () => p.evaluate(() => [...document.querySelectorAll('.term.active .conn-hint, .term.active .font-toast')].map((e) => e.textContent).filter((t) => /连接/.test(t)).join(''));
   const btnText = () => p.evaluate(() => document.querySelector('.term.active .reconnect')?.textContent || '');
   const cur = () => tabs().filter((r) => !r.pageClosed && !r.dead).pop();
   // 等 ms 以内出现第 n 条连接 (开始连了)、它接上了会话
@@ -149,25 +155,113 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(!(await btnText()), '连上了：没有按钮');
   ok(await type('echo two'), '重连以后打字照常');
 
-  // ---- 2b. 连接死了，新连接也慢 (2.5 秒才回话)：查出断了就显示「重新连接」按钮，不另外显示「正在连接…」；
-  //      点按钮马上再连一次；连上按钮消失
-  delayNew = 2500;
+  // ---- 2c. 重连卡在半路时点：TAP_WAIT_MS (2 秒) 还没连上马上重来，不等 6 秒
+  await wait(2500);
+  stallNext = 1;
+  const nc = tabs().length, rc = cur();
+  rc.server.close(); rc.ws.close(); // 断了：页面马上重连，这次卡住
+  await opened(nc, 3000);
+  ok(tabs()[nc]?.stalled, '断了以后重连：这次卡在半路');
+  await wait(300);
+  const tc = Date.now();
+  await p.tap('.term.active .reconnect');
+  const ac = await attached(nc + 1, 4000);
+  const sc = ac ? tabs()[nc + 1].at - tabs()[nc].at : -1;
+  ok(ac && sc >= 1800 && sc < 2600, `点了：卡着的那条 2 秒还没连上就重来，连上了 (卡着的那条开始后 ${sc} ms 重来，点了 ${ac ? ac - tc : '-'} ms 后连上；不点要 6 秒)`);
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok') && !document.querySelector('.term.active .reconnect'), null, 5000);
+  ok(live() === 1, '只剩一条连接');
+
+  // ---- 2d. 点按钮要可靠：手指在终端上一动，终端就当成在滑 (浏览器不发 click)；另一根手指搭在屏幕上时浏览器也不发 click
+  //      (项目负责人 iPhone 上「点击重连也要好久才能连接，要点多次」)。这几种都要一点就重连 (卡了 2 秒以上的掐掉马上重来)
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const ctr = async (sel) => { const r = await p.locator(sel).first().boundingBox(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
+  await wait(2500);
+  stallNext = 3;
+  const nd = tabs().length, rd = cur();
+  rd.server.close(); rd.ws.close();
+  await opened(nd, 3000);
+  const tapped = async (n, how) => { // 第 n 条 (卡着的) 连了 2 秒以上再点：300 ms 内开了下一条
+    await wait(2200);
+    const t0 = Date.now();
+    await how();
+    const r = await opened(n + 1, 600);
+    return r ? r.at - t0 : -1;
+  };
+  const rest = await ctr('#tabs');
+  const d1 = await tapped(nd, async () => {
+    const b = await ctr('.term.active .reconnect');
+    await touch('touchStart', [{ ...rest, id: 1 }]);
+    await touch('touchStart', [{ ...rest, id: 1 }, { ...b, id: 2 }]);
+    await wait(80);
+    await touch('touchEnd', [{ ...rest, id: 1 }]); // 点按钮的手指抬起，搭着的那根还在
+    await wait(100);
+    await touch('touchEnd', []);
+  });
+  ok(d1 >= 0 && d1 < 300, `另一根手指搭在屏幕上时点：照样马上重连 (${d1} ms)`);
+  const d2 = await tapped(nd + 1, async () => {
+    const b = await ctr('.term.active .reconnect');
+    await touch('touchStart', [{ ...b, id: 3 }]);
+    await touch('touchMove', [{ x: b.x + 3, y: b.y + 4, id: 3 }]); // 手指稍微动了一下 (没到 10px)
+    await wait(30);
+    await touch('touchMove', [{ x: b.x + 5, y: b.y + 6, id: 3 }]);
+    await touch('touchEnd', []);
+  });
+  ok(d2 >= 0 && d2 < 300, `点的时候手指稍微动了一下：照样马上重连 (${d2} ms)`);
+  const sb = await p.evaluate(() => [document.querySelector('.term.active .term-box').getBoundingClientRect(), document.querySelector('.term.active .reconnect').getBoundingClientRect()].map((r) => ({ r: Math.round(r.right), b: Math.round(r.bottom) })));
+  ok(sb[0].r - sb[1].r < 30 && sb[0].b - sb[1].b < 30, '按钮在终端右下角 ' + JSON.stringify(sb));
+  const d3 = await tapped(nd + 2, () => p.tap('.term.active .reconnect'));
+  ok(d3 >= 0 && d3 < 300, `普通的点：马上重连 (${d3} ms)`);
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok') && !document.querySelector('.term.active .reconnect'), null, 5000);
+  ok(live() === 1 && tabs().length === nd + 4, `连上了，按一下开一条，没有多开 (开了 ${tabs().length - nd} 条)`);
+  ok(await type('echo two-d'), '打字照常');
+
+  // ---- 2e. 后台待久了、一直连不上 (没网，连接马上失败)：超过 1 分钟以后按退避最多隔 10 秒才试一次；
+  //      回到前台从头按很快的间隔试，网络一好马上连上 (以前回到前台试的那一次没连上，之后还是隔 10 秒)
+  await wait(1000);
+  failNext = 1000;
+  const ne = tabs().length, re = cur();
+  re.server.close(); re.ws.close();
+  await wait(1500); // 前台：马上、0.5、1 秒各试一次，都失败
+  await setHidden(true, 0);
+  await wait(500);
+  await p.evaluate(() => { window.__shift += 70000; }); // 断开 70 秒了
+  await wait(2500); // 后台：按退避试
+  const ne2 = tabs().length;
+  await setHidden(false);
+  await wait(1200);
+  const fe = tabs().length - ne2;
+  ok(fe >= 2, `回到前台：1.2 秒里试了 ${fe} 次 (马上、再马上、0.5 秒…；以前试一次没连上就隔 10 秒)`);
+  failNext = 0;
+  const te = Date.now();
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok') && !document.querySelector('.term.active .reconnect'), null, 15000);
+  const se = Date.now() - te;
+  ok(se < 2000, `网络好了：${se} ms 连上 (前后试了 ${tabs().length - ne} 次)`);
+  ok(live() === 1, '只剩一条连接');
+  ok(await type('echo two-e'), '打字照常');
+
+  // ---- 2b. (放在 2c~2e 后面：这里的连接慢，测到的来回时间变长，点了以后不掐掉的时间跟着放长，见 tapWait)
+  //      连接死了，新连接也慢 (1.2 秒才回话)：查出断了就显示「正在连接… 点击重连」按钮，终端正中不另外提示；
+  //      刚开始连的时候点：不掐掉从头连 (从头连更慢)，按钮马上变「正在连接…」(看得出点到了)；连上按钮消失
+  delayNew = 1200;
   await wait(500);
   cur().dead = true;
   const nb = tabs().length;
   const tb = Date.now();
   await send('b'); // 打了字：3 秒没回话算断了
   let bt = 0;
-  while (Date.now() - tb < 5000) { if (/重连/.test(await btnText())) { bt = Date.now() - tb; break; } await wait(50); }
-  ok(bt > 0 && bt < 4000, `打了字 3 秒内没回话：马上显示「重新连接」按钮 (${bt} ms): ${await btnText()}`);
-  ok(!(await hintText()), '有按钮就不另外显示「正在连接…」');
+  while (Date.now() - tb < 5000) { if (/点击重连/.test(await btnText())) { bt = Date.now() - tb; break; } await wait(50); }
+  ok(bt > 0 && bt < 4000, `打了字 3 秒内没回话：马上显示按钮 (${bt} ms): ${await btnText()}`);
+  ok(!(await hintText()), '终端正中不另外显示「正在连接…」');
   ok(tabs().length === nb + 1, '同时自动重连了 (开了一条新连接)');
+  const tap2b = Date.now();
   await p.tap('.term.active .reconnect');
+  const busy2b = await p.evaluate(() => { const b = document.querySelector('.term.active .reconnect'); return { text: b?.textContent, busy: b?.classList.contains('busy') }; });
+  ok(busy2b.text === '正在连接…' && busy2b.busy, '点了：按钮马上变「正在连接…」(变暗)，看得出点到了: ' + JSON.stringify(busy2b));
   await wait(200);
-  ok(tabs().length === nb + 2, `点按钮：马上再连一次 (开了 ${tabs().length - nb} 条)`);
-  ok(/重连/.test(await btnText()), '连上之前按钮一直在');
+  ok(tabs().length === nb + 1, `刚开始连的时候点：不掐掉从头连 (开了 ${tabs().length - nb} 条)`);
   for (let i = 0; i < 80 && await btnText(); i++) await wait(50);
-  ok(!(await btnText()) && live() === 1, '连上了：按钮消失，只剩一条连接');
+  ok(!(await btnText()) && live() === 1 && Date.now() - tap2b < 2000, `连上了：按钮消失，只剩一条连接 (点了 ${Date.now() - tap2b} ms 后)`);
   delayNew = 0;
   ok(await type('echo two-b'), '打字照常');
 
@@ -199,30 +293,19 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await attached(n3b, 3000);
   ok(await type('echo three-b'), '重连以后打字照常');
 
-  // ---- 4. 网络变了 (Wi-Fi → 流量)：不查，直接换新连接；新连接慢 (1.5 秒) 时显示「正在连接…」
+  // ---- 4. 网络变了 (Wi-Fi → 流量)：不查，直接换新连接；新连接慢 (1.5 秒) 时右下角显示「正在连接… 点击重连」，终端正中没有提示
   delayNew = 1500;
   await wait(2500); // 刚换的连接 2 秒内不再换
   const n4 = tabs().length, old4 = cur();
   await p.evaluate(() => { navigator.connection.type = 'cellular'; navigator.connection.dispatchEvent(new Event('change')); });
   const r4 = await opened(n4, 1500);
   ok(r4 && old4.pageClosed, '网络类型变了：马上换新连接，旧的关掉');
-  let th = -1;
-  for (let i = 0; i < 40; i++) { if (/正在连接/.test(await hintText())) { th = Date.now() - r4.at; break; } await wait(50); }
-  ok(th >= 600 && th < 1400, `新连接 0.8 秒还没好：显示「正在连接…」(${th} ms)，不是「重新连接」按钮 (没断，是换): ${await btnText()}`);
-  // 和其他提示 (.font-toast) 同一个位置；手机上是终端正中
-  const center = (sel) => p.evaluate((qs) => { const r = document.querySelector(qs)?.getBoundingClientRect(); return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; }, sel);
-  const hc = await center('.term.active .conn-hint'), bc = await center('.term.active .term-box');
-  ok(hc && Math.abs(hc.x - bc.x) < 4 && Math.abs(hc.y - bc.y) < 4, `手机上在终端正中: ${JSON.stringify(hc)} / ${JSON.stringify(bc)}`);
-  // 那个位置正显示着别的提示：先让它，它没了再显示
-  const vis = () => p.evaluate(() => { const h = document.querySelector('.term.active .conn-hint'); return !!h && getComputedStyle(h).display !== 'none'; });
-  await p.evaluate(() => { const t = document.createElement('div'); t.className = 'font-toast'; t.id = 'fakeToast'; t.textContent = '别的提示'; document.querySelector('.term.active .term-box').appendChild(t); });
-  const tc = await center('#fakeToast');
-  ok(tc && Math.abs(tc.x - hc.x) < 4 && Math.abs(tc.y - hc.y) < 4, `和其他提示同一个位置: ${JSON.stringify(tc)}`);
-  ok(!(await vis()), '同一个位置正显示着别的提示：先不显示，不叠在一起');
-  await p.evaluate(() => document.getElementById('fakeToast').remove());
-  ok(await vis(), '别的提示没了：接着显示');
-  for (let i = 0; i < 80 && await hintText(); i++) await wait(50);
-  ok(!(await hintText()) && live() === 1, '新连接连上：提示消失');
+  let th = -1, center4 = '';
+  for (let i = 0; i < 40; i++) { center4 ||= await hintText(); if (/正在连接/.test(await btnText())) { th = Date.now() - r4.at; break; } await wait(50); }
+  ok(th >= 600 && th < 1400, `新连接 0.8 秒还没好：右下角显示按钮 (${th} ms): ${await btnText()}`);
+  ok(!center4 && !(await hintText()), '终端正中没有「正在连接…」' + center4);
+  for (let i = 0; i < 80 && await btnText(); i++) await wait(50);
+  ok(!(await btnText()) && live() === 1, '新连接连上：按钮消失');
   const n4b = tabs().length;
   await p.evaluate(() => navigator.connection.dispatchEvent(new Event('change'))); // 只是网速估计变了 (type 没变)
   await wait(600);

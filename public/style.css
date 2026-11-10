@@ -190,12 +190,12 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .term { position: absolute; inset: 0; display: none; }
 .term.active { display: flex; }
 .reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 7; } /* 在锁住的提示 (.owner-notice) 上面 */
-/* 「正在连接…」(见 10-session.js 的 syncConnHint)：和其他提示 (.font-toast，如「历史暂时取不到，过一会儿再滑」) 同一个位置、同样子
-   (样子见下面 .font-toast 那条)，只是告诉一声，点不了、不挡操作。不放右下角 (那里是「重新连接」「回到实时画面」)。
-   那个位置正显示着别的提示时先让它 (它消失了还没连上再显示)。
-   锁住的提示 (正中，带「在本机继续」) 显示着时，所有提示都挪到它下面 */
-.term-box:has(> .font-toast) > .conn-hint { display: none; }
-.term-box:has(> .owner-notice) > .conn-hint, .term-box:has(> .owner-notice) > .font-toast { top: calc(50% + 84px); }
+/* 连不上时的状态都在这个按钮上 (「正在连接… 点击重连」，见 10-session.js 的 syncConnHint)，终端正中不另外提示。
+   点了变暗写「正在连接…」：看得出点到了 */
+.reconnect.busy { opacity: .7; }
+.reconnect:active { transform: scale(.96); }
+/* 锁住的提示 (正中，带「在本机继续」) 显示着时，其他提示挪到它下面 */
+.term-box:has(> .owner-notice) > .font-toast { top: calc(50% + 84px); }
 #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
   color: var(--text); background: var(--bg); text-align: center; padding: 16px; }
 #empty p { margin: 4px; }
@@ -780,7 +780,7 @@ body.no-select { user-select: none; -webkit-user-select: none; }
 }
 /* 提示都在终端正中 (以前 40% 高，手机、电脑上看着都偏上，项目负责人反馈)；锁住的提示也在正中，显示着时挪到它下面 (见上面 .owner-notice 那条)。
    历史视图里的「已复制」照旧在右下角 (见 .lscroll > .font-toast) */
-.font-toast, .conn-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none;
+.font-toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none;
   background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
   padding: 8px 16px; font-size: 16px; box-shadow: 0 6px 20px var(--shadow);
   width: max-content; max-width: calc(100% - 32px); text-align: center; }
