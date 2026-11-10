@@ -41,7 +41,7 @@ function buildBin() {
 }
 const BIN = buildBin();
 
-let conns = [], darwinShells = 0;
+let conns = [], darwinShells = 0, tmuxAsks = 0; // tmuxAsks：服务端去主机上查 tmux (抓历史的脚本) 的次数
 function server(port, darwin) {
   const h = darwin ? macHome : home, env = { ...ENV, HOME: h };
   new Server({ hostKeys: [hostKey()] }, (c) => {
@@ -56,9 +56,10 @@ function server(port, darwin) {
         const ch = a(), cmd = info.command;
         if (darwin && cmd === 'uname -sm') { ch.write('Darwin arm64\n'); ch.exit(0); ch.end(); return; }
         // 命令在本机临时目录里真的执行 (bridge 这种一直跑的：通道的输入输出接上，通道关了就结束它)
+        if (cmd.includes('tmux list-clients')) tmuxAsks++;
         const pr = spawn('sh', ['-c', cmd], { cwd: h, env });
         pr.stdin.on('error', () => {}); // 进程已经结束还有输入过来：写入失败是异步报的 (EPIPE)，try 接不住，会让整个测试崩掉
-        ch.on('data', (d) => { try { pr.stdin.write(d); } catch {} });
+        ch.on('data', (d) => { if (String(d).includes('tmux list-clients')) tmuxAsks++; try { pr.stdin.write(d); } catch {} });
         ch.on('end', () => { try { pr.stdin.end(); } catch {} });
         pr.stdout.on('data', (d) => { try { ch.write(d); } catch {} });
         pr.stderr.on('data', (d) => { try { ch.stderr.write(d); } catch {} });
@@ -160,8 +161,10 @@ run(async () => {
   // ---- 2. 不用 tmux：历史取自服务器上的终端记录；项目目录按 SSHWEBD_SESSION 在 /proc 里找
   a.type("printf '\\033[32mGREEN-%s\\033[0m\\n' $((1+1))\r");
   await until(() => a.out.includes('GREEN-2'), 5000);
+  const tq0 = tmuxAsks;
   let hs = await a.hist();
   ok(hs?.ok && hs.data.includes('hi-42 s=1') && hs.data.includes('\x1b[0;32mGREEN-2'), '不用 tmux：往上滚取到服务器上的终端记录 (带颜色): ' + JSON.stringify((hs?.data || hs?.reason || '').slice(-120)));
+  ok(tmuxAsks === tq0, `终端在普通屏幕上：直接给服务器上的记录，不先去主机上查有没有 tmux (查了 ${tmuxAsks - tq0} 次)`);
   fs.mkdirSync(path.join(home, 'proj'));
   // 以前同号会话 (守护进程重启前的会话 1) 留下的后台进程：会话号一样、创建时间不一样，不能认成这个会话的
   fs.mkdirSync(path.join(home, 'stale-dir'));
@@ -225,7 +228,9 @@ run(async () => {
     ok(/不用再开 tmux/.test(a.msgs.find((m) => m.type === 'toast')?.text || ''), '在常驻会话里敲 tmux：提示一次不用再开 (开着也没问题)');
     await wait(1500);
     a.type('seq 1 40 | sed s/^/tline-/\r'); await wait(1200);
+    const tq1 = tmuxAsks;
     hs = await a.hist();
+    ok(tmuxAsks > tq1, '开着 tmux (终端在备用屏幕上)：照旧去主机上找 tmux 的 pane');
     ok(hs?.ok && /tline-1\n/.test(hs.data) && hs.data.includes('tline-40'), '常驻会话里开着 tmux：历史走 tmux capture-pane: ' + JSON.stringify((hs?.data || hs?.reason || '').slice(-80)));
     // 关掉标签，再开一个标签接上这个会话 (LC_SSHWEB 还是第一个标签的，按 SSHWEBD_SESSION 照样找得到)
     await fetch(BASE + '/api/sessions/' + a.sid(), { method: 'DELETE' });

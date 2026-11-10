@@ -367,6 +367,9 @@ const WHEEL_UP = '\x1b[<64;';
     }
     return pre.textContent.split('\n')[1500];
   });
+  // 等画面画出来再看手指下面是哪一行 (真的手指按上去时画面早就画好了)：前面补上去的块在屏幕外时先不排版 (v1.86.0)，
+  // 一下子跳过来、还没画就去找手指下面的字，只认得出整块，算成这块的第一行
+  await m.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const lb = await m.locator('.term.active .ls-body').boundingBox();
   const px = lb.x + 100, py = Math.round(lb.y + lb.height * 0.6); // 复制面板的文本框盖得到的高度
   const pressed = await m.evaluate(([x, y]) => { // 手指下面是哪一行 (按文字)
@@ -462,39 +465,56 @@ const WHEEL_UP = '\x1b[<64;';
       await icdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await waitFor(im, () => !!document.querySelector('.term.active .ls-body'), null, 5000).catch(() => {});
     };
-    // 1. 小滑一下打开：不等停手，马上一次补完 (块数一下子到齐，不是一块块加)，看着的那行不动
+    // 画面最上面那一行是哪行 (按文字)。页面的安全策略不让执行字符串代码，函数直接放进页面里
+    await im.evaluate(() => { window.__topLine = () => { const pre = document.querySelector('.term.active .ls-body'), r = pre.getBoundingClientRect(), rg = document.caretRangeFromPoint(r.left + 40, r.top + 30);
+      if (!rg || !pre.contains(rg.startContainer)) return '';
+      const x = document.createRange(); x.setStart(pre, 0); x.setEnd(rg.startContainer, rg.startOffset); return pre.textContent.split('\n')[(x.toString().match(/\n/g) || []).length].slice(0, 30); }; });
+    // 1. 小滑一下打开：马上在最上面留好整段历史的空位 (滚动范围一开始就是整段，往上翻不会停在已有内容的顶上等着补)，
+    //    再一块块放进去，很快补完；输入栏照样整条滑走、最后藏起来 (v1.86.0 起。2026-11-09 试的那一版是等手指停下才一次补完：打开后马上往上翻就要等)
     await im.evaluate(() => {
-      window.__lsAdds = [];
-      new MutationObserver(() => {
+      window.__ls = [];
+      new MutationObserver((ms, ob) => {
         const pre = document.querySelector('.term.active .ls-body');
-        if (pre && !pre.__obs) { pre.__obs = true; window.__lsT0 = performance.now(); new MutationObserver(() => window.__lsAdds.push([Math.round(performance.now() - window.__lsT0), pre.children.length, document.querySelector('#mobileBar').offsetHeight])).observe(pre, { childList: true }); }
+        if (!pre) return;
+        ob.disconnect();
+        const t0 = performance.now();
+        const tick = () => { window.__ls.push([Math.round(performance.now() - t0), pre.scrollHeight, pre.textContent.startsWith('line 1 普通输出')]); if (performance.now() - t0 < 3000) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
       }).observe(document.body, { childList: true, subtree: true });
     });
     await swipe();
-    await waitFor(im, () => document.querySelector('.term.active .ls-body')?.textContent.startsWith('line 1 普通输出'), null, 3000).catch(() => {});
-    const adds = await im.evaluate(() => window.__lsAdds);
-    const full = await im.evaluate(() => document.querySelector('.term.active .ls-body')?.textContent.startsWith('line 1 普通输出'));
-    // 一次补完 (不是一块块地加)；这台测试机慢 (一个 CPU)，一次生成全部历史本身要一两秒，真手机快得多
-    ok(full && adds.length === 1 && adds[0][0] < 3000, `${who}：小滑一下打开后马上把前面的历史一次补完 (补了 ${adds.length} 次: ${JSON.stringify(adds)})`);
-    ok(adds[0]?.[2] === 0, `${who}：输入栏收完了才补历史，收的动画不被打断 (补的时候输入栏高 ${adds[0]?.[2]}px)`);
+    await wait(3200);
+    const ls = await im.evaluate(() => window.__ls), endH = ls[ls.length - 1]?.[1];
+    const rangeAt = ls.find((x) => x[1] >= endH - 2)?.[0], fullAt = ls.find((x) => x[2])?.[0];
+    ok(fullAt != null && fullAt < 3000, `${who}：小滑一下打开后，前面的历史很快补完 (${fullAt}ms)`);
+    ok(rangeAt != null && rangeAt <= 500 && rangeAt <= fullAt, `${who}：打开后马上留好整段历史的空位，往上翻得到最前面 (${rangeAt}ms 时滚动范围就是整段)`);
+    ok(await im.evaluate(() => document.getElementById('mobileBar').offsetHeight === 0 && !document.getElementById('app').classList.contains('ls-bar-out')), `${who}：输入栏滑走后藏起来，没停在一半`);
     await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
-    // 2. 手指按在历史视图上 (在滑)：先不补；松手、惯性停了才补，补完看着的那行不动
+    // 2. 刚打开手指就按在历史视图上：看着的那行一直不动。安卓 (浏览器自己保持画面不动) 按着的时候就补完；
+    //    iPhone 的 Safari 留空位要改一次滚动位置，按着时改会打断手指的滑动，等松手再补 (刚打开一两帧就按上去才会这样)
     await im.evaluate(() => {
+      const topLine = window.__topLine;
+      window.__tops = new Set();
       new MutationObserver((ms, ob) => {
         const pre = document.querySelector('.term.active .ls-body');
-        if (pre && !pre.__touched) { pre.__touched = true; const t = new Touch({ identifier: 9, target: pre, clientX: 100, clientY: 300 }); pre.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t], targetTouches: [t], changedTouches: [t] })); ob.disconnect(); }
+        if (pre && !pre.__touched) {
+          pre.__touched = true; ob.disconnect();
+          const t = new Touch({ identifier: 9, target: pre, clientX: 100, clientY: 300 }); pre.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t], targetTouches: [t], changedTouches: [t] }));
+          const t0 = performance.now();
+          const tick = () => { const l = topLine(); if (l) window.__tops.add(l); if (performance.now() - t0 < 3500) requestAnimationFrame(tick); };
+          requestAnimationFrame(tick);
+        }
       }).observe(document.body, { childList: true, subtree: true });
     });
     await swipe();
     await wait(1000);
-    const held = await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); const r = pre.getBoundingClientRect();
-      return { n: pre.children.length, full: pre.textContent.startsWith('line 1 普通输出'), top: document.elementFromPoint(r.left + 40, r.top + 30)?.closest('.ls-body > div *')?.textContent?.slice(0, 30) || '' }; });
-    ok(!held.full, `${who}：手指按在历史视图上 (在滑)：先不往上补 (块数 ${held.n})`);
+    const held = await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); return { full: pre.textContent.startsWith('line 1 普通输出'), top: window.__topLine() }; });
+    if (fakeIphone) ok(!held.full, `${who}：刚打开手指就按在历史视图上：先不留空位 (留的时候要改滚动位置，会打断手指的滑动)，松手再补`);
+    else ok(held.full, `${who}：刚打开手指就按在历史视图上，按着的时候就补完了 (浏览器自己保持画面不动，不用改滚动位置)`);
     await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); const t = new Touch({ identifier: 9, target: pre, clientX: 100, clientY: 300 }); pre.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [t] })); });
-    await wait(1200);
-    const rel = await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); const r = pre.getBoundingClientRect();
-      return { full: pre.textContent.startsWith('line 1 普通输出'), top: document.elementFromPoint(r.left + 40, r.top + 30)?.closest('.ls-body > div *')?.textContent?.slice(0, 30) || '' }; });
-    ok(rel.full && rel.top === held.top, `${who}：松手停下后才补上，看着的那行不动: ${JSON.stringify(held.top)} → ${JSON.stringify(rel.top)}`);
+    await wait(2000);
+    const rel = await im.evaluate(() => { const pre = document.querySelector('.term.active .ls-body'); return { full: pre.textContent.startsWith('line 1 普通输出'), top: window.__topLine(), tops: [...window.__tops] }; });
+    ok(rel.full && rel.top === held.top && rel.tops.length === 1, `${who}：补的整个过程中看着的那行一直不动: ${JSON.stringify(rel.tops)}`);
     // 3. 转屏、转回来，进历史画面，开着时窗口大小又变了 (转屏、地址栏伸缩)，再回到实时画面：输入框不被压扁
     // (项目负责人平板上遇到：输入栏藏着时量输入框高度量出 0，输入框被设成 2px 高)
     await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
