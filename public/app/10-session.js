@@ -585,13 +585,15 @@
   // 浏览器自己很久才发现连接断了 (Safari 换网络、走出 Wi-Fi 范围后经常一直不报，连接看着还开着；别的浏览器也要几十秒到几分钟)，
   // 所以网页自己查：发心跳 (服务端马上回 pong)，等一会儿 (按测到的来回时间放长，见 replyWait) 这条连接上什么都没收到就算断了：
   // 关掉、显示「重新连接」按钮、自动重连 (见 onclose)。什么时候查：
-  // - 页面在前台、正在看的标签：IDLE_CHECK_MS 什么都没收到 (程序在输出时一直收得到，不用查)
+  // - 页面在前台、正在看的标签：IDLE_CHECK_MS 什么都没收到 (程序在输出时一直收得到，不用查)，等 ALIVE_WAIT_MS
   // - 回到前台、点推送通知切过来 (见 wakeTabs)：等 WAKE_WAIT_MS
   // - 打了字 / 要了历史 (见 send)：等 TYPE_WAIT_MS；按 Esc / Ctrl+C 打断正在跑的程序时等 URGENT_WAIT_MS
   // - 别的 (不在看的标签、页面在后台)：KEEPALIVE_MS 发一次心跳 (也防 Cloudflare / 反向代理空闲 100 秒断开)，页面在前台时顺便查
   // 网络变了 (换了 Wi-Fi / 流量)、页面的 JS 停过 (电脑睡眠、页面被冻住)：旧连接多半死了，不查，直接换 (见 wakeTab)
   const IDLE_CHECK_MS = 3000;
-  const ALIVE_WAIT_MS = 4000;
+  // 闲着时不着急：v1.85.16~20 等 4 秒，手机信号不好时回话偶尔在路上卡几秒，好好的连接被当成断了，
+  // 突然显示「正在连接…」又马上连上 (项目负责人「有时候在使用，突然出现重连中，然后很快就连接上了」)。打字 / 按 Esc 时的照旧
+  const ALIVE_WAIT_MS = 8000;
   const WAKE_WAIT_MS = 2000;
   const TYPE_WAIT_MS = 3000;
   const URGENT_WAIT_MS = 1500;

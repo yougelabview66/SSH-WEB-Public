@@ -4,7 +4,7 @@
 // 网络没好之前新连接连不上 (refuse：马上断开) 或者卡在半路 (hang：接上了但什么都不转)，过一会儿网络好了。
 // 量从网络好了到每个标签都换上新连接 (新连接上收到了东西) 要多久。三个标签，WebKit (iPhone) 和 Chromium (安卓) 各跑一遍。
 // A. 换 Wi-Fi，旧连接马上断开：网络一通就连上 (前台时重连第一次马上、之后 0.5、1、1、2… 秒)
-// B. 旧连接悄悄死了、页面在前台、什么都不做：闲了 3 秒查一下，4 秒没回话算断了；一个标签断了别的标签马上也查。
+// B. 旧连接悄悄死了、页面在前台、什么都不做：闲了 3 秒查一下，8 秒没回话算断了 (v1.85.21 起，以前 4 秒)；一个标签断了别的标签马上也查。
 //    v1.85.15 要 27 秒 (25 秒一次的心跳 + 5 秒)
 // C. 去「设置」里换 Wi-Fi 再回来：回到页面查一下 (2 秒没回话算断了)
 // 真 iPhone 上 Safari 换网络后会坏掉 (新连接全都马上失败，退出 Safari 或关开一次 Wi-Fi 才好，WebKit 的问题)，这里模拟不了
@@ -117,7 +117,7 @@ async function run(engine, device) {
     const ready = await switchNet('blackhole', 'hang', 3000);
     const back = await allBack(t0, 60000);
     res.B = back ? back - t0 : -1;
-    ok(back > 0 && res.B < 12000, `[${device}] B 旧连接悄悄死了 (没打字)：${res.B} ms 后三个标签都换上新连接 (从断开算，以前 27 秒；网络 ${ready - t0} ms 后就好了；开了 ${await attempts(t0)} 条连接)`);
+    ok(back > 0 && res.B < 17000, `[${device}] B 旧连接悄悄死了 (没打字)：${res.B} ms 后三个标签都换上新连接 (从断开算，闲着时等 8 秒；v1.85.15 要 27 秒；网络 ${ready - t0} ms 后就好了；开了 ${await attempts(t0)} 条连接)`);
     say(`[${device}] B 旧连接悄悄死了 (没打字)：${res.B} ms 后三个标签都换上新连接 (从断开算；网络 ${ready - t0} ms 后就好了；开了 ${await attempts(t0)} 条连接)`);
   }
   await wait(3000);
