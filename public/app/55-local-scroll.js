@@ -15,8 +15,7 @@
   // 能不能边滑边往上补历史 (见 openLocalScroll 的 fill)：只给电脑 —— 浏览器要会在上面插了内容后自己保持滚动位置 (scroll anchoring，
   // iPhone 的 Safari 不会)，而且不是手机 (手机上惯性滑动中往上插内容、改滚动位置会闪出一大片空白，用户只在手机上遇到，电脑上没有)
   const TOUCH = matchMedia('(pointer: coarse)').matches;
-  const ANCHOR = !!window.CSS?.supports?.('overflow-anchor', 'auto'); // 浏览器自己在上面的内容变高时保持画面不动 (scroll anchoring，iPhone 的 Safari 没有)
-  const FILL_WHILE_SCROLL = ANCHOR && !TOUCH;
+  const FILL_WHILE_SCROLL = !!window.CSS?.supports?.('overflow-anchor', 'auto') && !TOUCH;
 
 
   // 常驻会话 (sshwebd)：程序没开鼠标 (比如 Claude Code) 也走历史视图，同 tmux 里的用法
@@ -71,8 +70,6 @@
     s.scrollLoading = s.lsReq; // 记下第几次取：等画完再比对期间作废了、又开始了下一次，旧的回答不能算到新的头上
     s.heldWheel = 1;
     s.lsPull = 0;
-    s.lsOpenPx = s.lsTouchPx || 0; // 手机上手指挪了多远才去取的 (见 57-touch-scroll.js 的 scrollPx)
-    s.lsTouchPx = 0;
     s.lsMsg = { type: 'tmux-history', lines: LS_LINES, ...(own && { agent: agentIdOf(s) }) }; // 记下来 (这次取的是什么)
     send(s, s.lsMsg);
     s.lsTimer = setTimeout(() => onTmuxHistory(s, { ok: false, reason: 'timeout' }), 12000); // 慢的主机 (NAS 第一次开通道、扫进程要好几秒) 多等一会儿，服务端那边同样放宽到 10 秒
@@ -225,7 +222,7 @@
     const text = data.replace(/\n+$/, '');
     const cw = screen && screen.clientWidth / s.term.cols; // 实时画面一格多宽
     const tc = s.term.cols || 80;
-    const { cols, chunks, block, heightOf } = gridView(pre, text, tc, cw, theme, TOUCH);
+    const { cols, chunks, block } = gridView(pre, text, tc, cw, theme);
     let next = chunks.length - 1;
     // 先放最后几块，够两屏多：按每块实际的行数算 (遇到连在一起的框线行切块会往前挪，最后一块可能只有几行 ——
     // 以前一块当 100 行算，放进去的不够一屏，下面又当成「历史不到一屏」在顶上补了一段空白，等后台补上来才被顶走)
@@ -243,10 +240,9 @@
     };
     // 往上补一次就要整个重新排版 (手机上一次几十到上百毫秒)：正在滑的时候先不补，停下来 250ms 再补。
     // 「在滑」：电脑上任何滚动 (快滑到已有内容顶上不到一屏时边滑边补，见 FILL_WHILE_SCROLL)；
-    // 手机上 (现在只管 iPhone 上什么时候放空位，见 fillTouch) 只算手指在历史视图上滑、连同松手后浏览器自己的惯性 —— 打开时那 150ms 的回滚动画、手指在终端上滑开的那一下
+    // 手机上只算手指在历史视图上滑、连同松手后浏览器自己的惯性 —— 打开时那 150ms 的回滚动画、手指在终端上滑开的那一下
     // 剩下的惯性 (57-touch-scroll.js) 是我们自己改 scrollTop，补的时候一起校正，不用等。
-    // 手机上 (v1.86.0 起) 不用等：先留好整段历史的空位，生成完放进空位，正在看的不动 (见下面的 fillTouch)。
-    // 更早以前几块几块地补、每次都改滚动位置：每补一次整页重排、卡好几下，还补得慢 ——
+    // 手机上剩下的一次补完 (只排一次版)：以前几块几块地补，每补一次整页重排、卡好几下，还补得慢 ——
     // 打开后马上再快速往回滑，惯性冲到已有内容的顶上，iPhone 回弹露出一截空白，过一会儿才补上 (用户实测)
     let busyUntil = 0, selfTop = -1, frac = 0, touching = false, touchEndAt = -1e9;
     pre.addEventListener('touchstart', () => { touching = true; }, { passive: true });
@@ -257,81 +253,24 @@
       if (pre.scrollTop === selfTop) return; // 补内容自己挪的
       if (!TOUCH || touching || performance.now() - touchEndAt < 3000) busyUntil = performance.now() + 250;
     }, { passive: true });
-    // 一下子跳得远 (搜索跳过去、键盘 Home / End、拖滚动条)：画面里先不排版的块 (见 54-grid-view.js 的 lazy) 马上排出来。
-    // Safari 上这种块要到下一帧才排，跳过去的第一帧闪一下空白 (Chrome 当帧就排)；滚动事件在画这一帧之前就来，这里排上正好赶上。
-    // 连着滑不会这样 (快到画面边上之前浏览器就排好了)，每次只挪一点，这里什么都不做
-    let lastTop = 0;
-    pre.addEventListener('scroll', () => {
-      const t = pre.scrollTop, far = Math.abs(t - lastTop) > pre.clientHeight / 2;
-      lastTop = t;
-      if (far) lsShowInView(pre);
-    }, { passive: true });
-    // 手机 / 平板：前面的历史先算出每块排出来多高 (只按格数数行，不生成内容，很快)，合起来在最上面留出这么高的空位 (spacer)，
-    // 滚动范围一开始就是整段历史。再从下往上分几次生成 (每帧最多 8ms)，生成好的先攒着 (pend，不在页面里、不排版)，
-    // 全部生成完一次放进空位下面、空位缩掉同样的高度 —— 上面的总高度不变，正在看的内容不动，不用改滚动位置，
-    // 所以手指在滑 (连同惯性) 也照样放 (iPhone 的 Safari 上滑着的时候改滚动位置会打断惯性、闪空白，见 addAbove)。
-    // 还没生成完就快滑到空位了：生成好的先放进去 (生成比手指滑快得多，一般用不上)。
-    // 一块一块地放会更早放好，但每放一次浏览器都要重算一遍样式 (页面上几个 :has() 规则要把整个终端区域的元素翻一遍)，
-    // 越放越慢，CPU 慢的手机上帧率掉一半 (测试机上实测)，所以攒着一次放。
-    // 2026-11-09 试的那一版攒好了要等手指停下才放：打开后马上往上翻，翻到已有内容的顶上就停住，一直滑就一直等
-    // (项目负责人反馈「出现等待历史记录加载」)；更早 (v1.85.x) 是一次生成、一次放进去，那一下卡大半秒
-    let spacer = null, spaceH = 0, pend = null, pendH = 0;
-    // 放进空位下面，空位缩掉同样的高度：正在看的不动。万一排出来的和算的差了 (不该有)，照 addAbove 校正，看着的照样不动
-    const intoSpace = (f, h) => {
-      const ref = spacer.nextSibling, y0 = ref.getBoundingClientRect().top;
-      spacer.after(f);
-      spaceH -= h;
-      if (next < 0) { spacer.remove(); spacer = null; } else spacer.style.height = Math.max(0, spaceH) + 'px';
-      const want = pre.scrollTop + ref.getBoundingClientRect().top - y0 + frac;
-      if (Math.abs(want - pre.scrollTop) >= 1) pre.scrollTop = want;
-      frac = want - pre.scrollTop;
-      selfTop = pre.scrollTop;
-    };
-    const flushPend = () => {
-      if (!spacer || !pend?.firstChild) return;
-      const f = pend, h = pendH;
-      pend = null; pendH = 0;
-      intoSpace(f, h); // 补上去的块在屏幕外先不排版 (见 54-grid-view.js 的 lazy)，放进去很快
-    };
-    const nearSpace = () => pre.scrollTop < spaceH + pre.clientHeight * 1.5; // 离空位不到一屏半
-    pre.addEventListener('scroll', () => { if (pend && nearSpace()) flushPend(); }, { passive: true });
-    const fillTouch = () => {
-      if (s.scrollView !== v || (next < 0 && !pend)) return;
-      const t0 = performance.now();
-      if (!spacer) {
-        // 一次量完 (只数行，手机上几毫秒)：打开后第一帧画完马上留好空位，手指还来不及按到历史视图上
-        if (!spaceH) for (let i = next; i >= 0; i--) spaceH += heightOf(chunks[i]);
-        // 放空位：下面的内容整体往下挪，要校正一次滚动位置 (Chrome 自己保持住，不用设；iPhone 的 Safari 要设 scrollTop)。
-        // 这时手指正按在历史视图上滑 (浏览器自己在滚)：设了会打断它，等停下来再放 (刚打开一两帧就按上去才会这样)
-        if (!ANCHOR && (touching || performance.now() < busyUntil)) { setTimeout(fillTouch, 100); return; }
-        spacer = document.createElement('div');
-        spacer.style.height = spaceH + 'px';
-        addAbove(spacer);
-      }
-      pend ??= document.createDocumentFragment();
-      for (let n = 0; next >= 0 && (!n || performance.now() - t0 < 8); n++) { const c = chunks[next--]; pend.prepend(block(c, true)); pendH += heightOf(c); }
-      if (next < 0 || nearSpace()) flushPend();
-      if (next >= 0) requestAnimationFrame(() => setTimeout(fillTouch));
-    };
     const fill = () => {
-      if (TOUCH) return fillTouch();
       if (s.scrollView !== v || next < 0) return;
+      // 手机 / 平板：输入栏正在往下收 (0.2 秒的动画，见 syncLsBars)，等它收完再补。一次补完要排几千行，
+      // 慢的设备上要卡大半秒，正好卡在动画中间，输入栏停在收了一半的地方 (平板上项目负责人反馈)
       if (barAnim) { setTimeout(fill, 40); return; }
       const near = FILL_WHILE_SCROLL && pre.scrollTop < pre.clientHeight;
       if (!near && (touching || performance.now() < busyUntil)) { setTimeout(fill, 100); return; }
-      const f = document.createDocumentFragment();
-      for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < 8;) f.prepend(block(chunks[next--]));
+      const f = document.createDocumentFragment(), budget = TOUCH ? Infinity : 8;
+      for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < budget;) f.prepend(block(chunks[next--]));
       addAbove(f);
       if (next >= 0) setTimeout(fill, near ? 0 : 30);
     };
-    // 复制面板、搜索要整段历史：剩下的一次补完 (手机上已经生成好的接着用，空位留好了的放进空位里)
+    // 复制面板要整段历史：剩下的一次补完
     v.lsRest = () => {
-      if (next < 0 && !pend) return;
-      const f = pend || document.createDocumentFragment();
-      let h = pendH;
-      pend = null; pendH = 0;
-      while (next >= 0) { const c = chunks[next--]; f.prepend(block(c, TOUCH)); if (TOUCH) h += heightOf(c); }
-      if (spacer) intoSpace(f, h); else addAbove(f);
+      if (next < 0) return;
+      const f = document.createDocumentFragment();
+      while (next >= 0) f.prepend(block(chunks[next--]));
+      addAbove(f);
     };
     requestAnimationFrame(() => setTimeout(fill)); // 先让最后几块画出来
     s.scrollView = v;
@@ -356,11 +295,8 @@
     pre.scrollTop = Math.max(0, want);
     // 打开它的那一串滚轮还没停 (见 LS_WHEEL_SEQ)：剩下的几下自己滚
     const inWheelSeq = () => performance.now() - (s.lsWheelAt || -1e9) < LS_WHEEL_SEQ;
-    // 和滚轮一样往回看 up 下 (一下 3 行) + 等的时候手指又滑的距离：内容回到手指底下。
-    // 手机上手指滑开的：去取之前手指挪了多远就补多远 (lsOpenPx；只能看历史视图时挪一点点就去取了，不是 3 行，见 57-touch-scroll.js)
-    const openPx = s.lsOpenPx;
-    s.lsOpenPx = 0;
-    smoothBack(pre, pulled + (openPx || up * 3 * lh), inWheelSeq);
+    // 和滚轮一样往回看 up 下 (手指滑够 3 行才发出第一下滚轮，正好是这一下的距离) + 等的时候手指又滑的距离：内容回到手指底下
+    smoothBack(pre, pulled + up * 3 * lh, inWheelSeq);
     // 输入框藏起来了，焦点放这里：PageUp / PageDown / Home / 方向键直接滚历史。
     // 是搜索打开的 (光标在搜索框里) 就不抢：手机上输入法会弹出来又收起
     if (!document.activeElement?.closest?.('.tsearch')) pre.focus({ preventScroll: true });
@@ -425,22 +361,22 @@
   // 以前这里按按键栏按钮的高度 (约 32px) 设，手指够不准；高度统一交给 CSS 后不用再量，也不再需要 mkeyH
 
   // 历史视图打开时把输入栏 (电脑输入框 / 手机输入栏) 藏起来，多出来的地方给历史视图
-  // 手机：输入栏不是一下子消失 (以前 display: none，历史视图底下突然长出一截，看着卡一下)，而是 0.2 秒整条往下滑出屏幕。
-  // 先把它从排版里拿出来、原地浮在底部 (#app.ls-bar-out，见 style.css)：终端区域一下子变到全高，只排这一次版，
-  // 历史视图的下半截先被浮着的输入栏盖着；再用位移 (transform) 往下滑走 —— 浏览器在另外的线程上画，不用每帧排版，
-  // 主线程正忙 (补历史) 也照样滑。以前 (v1.85.14 及以前) 是 0.2 秒里每帧改输入栏高度：终端区域每帧跟着变，
-  // 每帧都要重排、重算样式 (测试机上 CPU 调慢 4 倍时每帧多 30~50ms，这几帧帧率掉一半，手机上「刚打开那几帧卡」)。
+  // 手机：输入栏不是一下子消失 (以前 display: none，历史视图底下突然长出一截，看着卡一下)，而是 0.2 秒往下滑出屏幕，
+  // 历史视图的下边跟着往下伸 (输入栏高度收到 0、里面的东西贴着上边，被屏幕底边挡住 = 看着是整条往下滑走)。
   // 关的时候直接出来：输入栏一点点长回来，终端每一帧都要跟着重排、给远端发改大小
   let barAnim = null;
   function syncLsBars() {
     const app = $('#app'), open = !!active?.scrollView, bar = $('#mobileBar');
-    if (barAnim) { barAnim.cancel(); barAnim = null; app.classList.remove('ls-bar-out'); }
+    if (barAnim) { barAnim.cancel(); barAnim = null; bar.style.overflow = bar.style.boxSizing = ''; }
     if (open && !app.classList.contains('ls-open') && !bar.classList.contains('hidden') && bar.offsetHeight && bar.animate
       && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      app.classList.add('ls-bar-out');
-      const a = barAnim = bar.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }],
-        { duration: 200, easing: 'cubic-bezier(.2,.6,.3,1)', fill: 'forwards' });
-      a.onfinish = () => { if (barAnim !== a) return; barAnim = null; app.classList.add('ls-open'); app.classList.remove('ls-bar-out'); a.cancel(); };
+      const cs = getComputedStyle(bar);
+      Object.assign(bar.style, { overflow: 'hidden', boxSizing: 'border-box' });
+      const a = barAnim = bar.animate([
+        { height: bar.offsetHeight + 'px', paddingBottom: cs.paddingBottom, borderTopWidth: cs.borderTopWidth },
+        { height: '0px', paddingBottom: '0px', borderTopWidth: '0px' },
+      ], { duration: 200, easing: 'cubic-bezier(.2,.6,.3,1)', fill: 'forwards' });
+      a.onfinish = () => { if (barAnim !== a) return; barAnim = null; app.classList.add('ls-open'); a.cancel(); bar.style.overflow = bar.style.boxSizing = ''; };
       return;
     }
     app.classList.toggle('ls-open', open);

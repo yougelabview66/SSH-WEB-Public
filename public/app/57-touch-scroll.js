@@ -7,7 +7,6 @@
     const WHEEL_LINES = 3; // 手指移动 3 行发送一次滚轮 (同普通鼠标滚轮)
     const WHEEL_GAP = 35;  // 两次滚轮事件最小间隔 ms，给远端 (tmux 等) 重绘留时间
     const WHEEL_MAX_QUEUE = 4;
-    const LS_TOUCH_OPEN = 12; // 只能看历史视图时，手指往下挪这么多 (px) 就去取历史 (见 scrollPx)；比手指点一下时的抖动大
     let lastY = null;
     let lastX = 0;
     let lastT = 0;
@@ -64,15 +63,6 @@
       if (Math.sign(dy) !== Math.sign(acc)) acc = 0;
       acc += dy;
       if (wheelMode()) {
-        // 只能看历史视图的 (常驻会话里的 Claude Code 这类，见 historyViewOnly)：往回滑这一下只用来打开历史视图、不发给程序，
-        // 手指往下挪 LS_TOUCH_OPEN 就去取历史 (v1.86.0)，不用等挪满 3 行 (约 50px，慢慢滑要好一会儿才有反应)。
-        // 挪了多远记下来 (lsTouchPx)：历史来了照这个距离往回补，内容回到手指底下 (见 openLocalScroll 的 smoothBack)
-        if (acc >= LS_TOUCH_OPEN && !wheelQueue && historyViewOnly(s)) {
-          s.lsTouchPx = acc;
-          acc = 0;
-          queueWheel(1);
-          return;
-        }
         const unit = lh * WHEEL_LINES;
         const n = Math.trunc(acc / unit);
         if (n) { acc -= n * unit; queueWheel(n); }
@@ -143,9 +133,6 @@
       // 在历史视图里按下的：交给浏览器自己滚 (上下、左右都行，带惯性)。以前也被这里拦下、只换算成上下滚，
       // 左右滑不动 —— 超宽的表格不折行，要左右滑着看 (见 54-grid-view.js 的 splitByCells)
       if (e.touches.length !== 1 || e.target.closest?.('.lscroll')) { lastY = null; return; }
-      // 手指重新按下是新的一下：刚往上推回实时画面留下的静默期 (见 55-local-scroll.js 的 closeByWheel，挡的是那一下剩下的滚动) 不算了。
-      // 以前推回去马上再往下滑，这一下整个被吞掉 (每挪一点还把静默期往后延)，看着就是「滑了没反应」
-      s.lsWheelUntil = 0;
       measure();
       lastY = e.touches[0].clientY;
       lastX = e.touches[0].clientX;

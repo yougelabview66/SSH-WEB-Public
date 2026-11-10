@@ -213,9 +213,6 @@
   // 历史视图里 (x, y) 处是第几行 (长行会折行显示，所以按文字算，不按像素算)
   function lineAt(pre, x, y) {
     let node, off;
-    // 手机上补到上面的块在屏幕外时先不排版 (见 54-grid-view.js 的 lazy)：刚跳过来、这块还没来得及排就按上去，
-    // 只认得出整块、认不出是哪个字 (会算成这块的第一行) —— 先让手指底下这块排出来
-    document.elementFromPoint(x, y)?.closest('.ls-body > div')?.style.removeProperty('content-visibility');
     if (document.caretRangeFromPoint) { const rg = document.caretRangeFromPoint(x, y); node = rg?.startContainer; off = rg?.startOffset; }
     else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); node = p?.offsetNode; off = p?.offset; }
     if (!node || !pre.contains(node)) {
