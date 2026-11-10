@@ -194,7 +194,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
    - 网页和服务端的连接断了 (能点)：整条绿色按钮，转圈 +「正在连接… 点击重连」，同以前的「重新连接」按钮那么大
      (项目负责人「最好是能有之前的重连按钮的大小」；v1.85.18 只有「点击重连」一小块是绿的，嫌小)
    - 第一次连、服务端在连主机、点了以后在连 (.busy)：灰色小条，转圈 +「正在连接…」，点了没反应 */
-.reconnect.conn { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px 0 14px;
+.reconnect.conn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 12px;
   border-radius: 999px; background: var(--accent2); border: 1px solid var(--accent2); color: #fff;
   font-size: 14px; white-space: nowrap; box-shadow: 0 4px 16px var(--shadow); animation: rc-in .2s ease-out;
   -webkit-tap-highlight-color: transparent; transition: background .15s, transform .1s; }
@@ -207,10 +207,10 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .rc-text { opacity: .85; }
 .reconnect.conn.busy .rc-text { opacity: 1; }
 .rc-act { font-weight: 600; }
-/* 手机 / 平板：再大一点，好点 */
+/* 手机 / 平板：稍大一点，好点 (v1.85.19 高 50px、16px 字，项目负责人「又有点太大了」；以前的按钮高约 35px) */
 @media (pointer: coarse) {
-  .reconnect.conn { height: 50px; gap: 10px; padding: 0 20px 0 18px; font-size: 16px; }
-  .rc-spin { width: 16px; height: 16px; }
+  .reconnect.conn { height: 40px; padding: 0 16px 0 14px; font-size: 15px; }
+  .rc-spin { width: 15px; height: 15px; }
 }
 @keyframes rc-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .rc-spin { animation-duration: 2.4s; } .reconnect.conn { animation: none; } }
