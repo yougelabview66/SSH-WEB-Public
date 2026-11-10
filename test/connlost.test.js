@@ -15,6 +15,7 @@
 // 9. 卡在半路、也没有网络事件：6 秒什么都没收到就放弃这次，照常重连
 // 6. 网络慢、连接活着 (来回 2.2 秒)：打字查连接时等得够久，不当成断了
 // 7. 网络更慢 (测到的来回 4 秒)：按测到的来回时间多等，不当成断了
+// 10. 第一次打开主机标签、主机连得慢：右下角只写「正在连接…」(变暗，点了没反应)，不写「点击重连」(项目负责人「这样子不好」)
 const { BASE, ok, wait, launch, devices, hostKey, addHost, waitFor } = require('./helpers');
 const { Server } = require('ssh2');
 
@@ -31,9 +32,19 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     });
   }));
 }).listen(2362, '127.0.0.1');
+// 连得慢的主机 (认证 2.5 秒才过)：第一次打开标签时服务端一直在连主机
+new Server({ hostKeys: [hostKey()] }, (c) => {
+  c.on('authentication', (ctx) => setTimeout(() => ctx.accept(), 2500));
+  c.on('ready', () => c.on('session', (acc) => {
+    const s = acc();
+    s.on('pty', (a) => a()); s.on('window-change', (a) => a && a());
+    s.on('shell', (a) => { a().write('SLOW $ '); });
+  }));
+}).listen(2363, '127.0.0.1');
 
 (async () => {
   await addHost('R', 2362);
+  await addHost('S', 2363);
   const browser = await launch(['--disable-webgl']); // 用 DOM 渲染，好读出终端每行的字
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   // 网络信息：页面里换成可以手动改 type 的假对象 (安卓 Chrome 有 navigator.connection.type)
@@ -343,7 +354,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(tabs()[n9]?.stalled, '断了以后重连：这次卡在半路');
   await attached(n9 + 1, 12000);
   const s9 = tabs()[n9 + 1]?.attached ? (tabs()[n9 + 1].at - tabs()[n9].at) / 1000 : 99;
-  ok(s9 >= 6.5 && s9 < 8.5, `卡了 6 秒放弃这次，1 秒后再连，连上了 (卡着的那条开始后 ${s9.toFixed(1)} 秒)`);
+  ok(s9 >= 6.3 && s9 < 8.5, `卡了 6 秒放弃这次，0.5 秒后再连，连上了 (卡着的那条开始后 ${s9.toFixed(2)} 秒)`);
   await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 5000);
   ok(live() === 1, '只剩一条连接');
   ok(await type('echo nine'), '打字照常');
@@ -383,6 +394,25 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   old6.delay = 0;
 
   ok(!(await locked()) && /手机/.test(await qNotice()), '最后：手机还在用，电脑还锁着');
+
+  // ---- 10. 第一次打开主机标签、主机连得慢 (2.5 秒)：右下角只写「正在连接…」(变暗)，不写「点击重连」，点了也不重连；连上了按钮消失
+  const n10 = tabs().length;
+  await p.tap('#btnToggle'); await p.locator('.host', { hasText: 'S' }).tap();
+  let b10 = '', busy10 = false;
+  for (let i = 0; i < 40; i++) {
+    b10 = await btnText();
+    if (b10) { busy10 = await p.evaluate(() => document.querySelector('.term.active .reconnect').classList.contains('busy')); break; }
+    await wait(50);
+  }
+  ok(b10 === '正在连接…' && busy10, `第一次连、主机连得慢：右下角只写「正在连接…」(变暗)，不写「点击重连」: ${JSON.stringify(b10)}`);
+  const n10b = tabs().length;
+  await p.tap('.term.active .reconnect');
+  await wait(300);
+  ok(tabs().length === n10b && await btnText() === '正在连接…', `点了不重连 (开了 ${tabs().length - n10b} 条)，还是「正在连接…」`);
+  await waitFor(p, () => /SLOW \$/.test(document.querySelector('.term.active .xterm-rows')?.textContent || ''), null, 8000);
+  for (let i = 0; i < 40 && await btnText(); i++) await wait(50);
+  ok(!(await btnText()) && tabs().length === n10 + 1, `连上了：按钮消失 (开了 ${tabs().length - n10} 条连接)`);
+  ok(!(await hintText()), '终端正中没有「正在连接…」');
   // 电脑上提示也在终端正中；锁住的提示 (也在正中) 显示着时挪到它下面，不叠在一起
   const qpos = await q.evaluate(() => {
     const box = document.querySelector('.term.active .term-box'), n = box.querySelector('.owner-notice');

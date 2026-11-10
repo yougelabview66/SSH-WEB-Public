@@ -190,10 +190,23 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .term { position: absolute; inset: 0; display: none; }
 .term.active { display: flex; }
 .reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 7; } /* 在锁住的提示 (.owner-notice) 上面 */
-/* 连不上时的状态都在这个按钮上 (「正在连接… 点击重连」，见 10-session.js 的 syncConnHint)，终端正中不另外提示。
-   点了变暗写「正在连接…」：看得出点到了 */
-.reconnect.busy { opacity: .7; }
-.reconnect:active { transform: scale(.96); }
+/* 连不上时的状态都在这里 (见 10-session.js 的 syncConnHint / renderReconnect)，终端正中不另外提示：
+   圆角小条，转圈 + 灰字「正在连接…」；网页和服务端的连接断了 (能点) 时后面跟一块绿色的「点击重连」，整条都能点。
+   第一次连、服务端在连主机、点了以后在连：只有「正在连接…」，点了没反应 (.busy) */
+.reconnect.conn { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 5px 0 12px;
+  border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+  font-size: 14px; white-space: nowrap; box-shadow: 0 4px 16px var(--shadow); animation: rc-in .2s ease-out;
+  -webkit-tap-highlight-color: transparent; }
+.reconnect.conn.busy { padding-right: 14px; cursor: default; }
+.reconnect.conn:hover { border-color: var(--border); }
+.rc-spin { flex: none; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite; }
+.rc-act { padding: 5px 12px; border-radius: 999px; background: var(--accent2); color: #fff; font-size: 13px; font-weight: 600;
+  transition: background .15s, transform .1s; }
+.reconnect.conn:not(.busy):hover .rc-act { background: var(--accent); }
+.reconnect.conn:not(.busy):active .rc-act { transform: scale(.95); }
+@keyframes rc-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .rc-spin { animation-duration: 2.4s; } .reconnect.conn { animation: none; } }
 /* 锁住的提示 (正中，带「在本机继续」) 显示着时，其他提示挪到它下面 */
 .term-box:has(> .owner-notice) > .font-toast { top: calc(50% + 84px); }
 #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;

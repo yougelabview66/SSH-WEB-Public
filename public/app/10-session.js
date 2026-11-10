@@ -376,6 +376,7 @@
     };
     ws.onmessage = (ev) => {
       if (!ws.lastRecv) { // 连上了 (这条连接上第一次收到东西)：重连的次数、断开的时间不算了 (见 onclose)
+        s.everUp = true; // 这个页面里连上过：之后连不上就是断了，按钮写「点击重连」(见 retryable)
         // 断开过的：网络好了，别的标签在等下一次重连的 (一直连不上以后最多隔 10 秒) 也马上连，不各等各的
         if (s.lostAt) for (const x of sessions) if (x !== s && !x.closed && x.lostAt && x.ws?.readyState > WebSocket.OPEN) { clearTimeout(x.retryTimer); connect(x); }
         s.lostAt = 0; s.retries = 0;
@@ -765,7 +766,7 @@
       if (s.reconnectBtn && !s.autoRetry) s.lsWantAt = 0;
       return false;
     }
-    if (s.reconnectBtn) return true;
+    if (s.reconnectBtn) { renderReconnect(s); return true; } // 状态变了 (断开了 / 连上了服务端在连主机)：写的跟着变
     const t = performance.now();
     s.connBusyAt ||= t; // 从什么时候开始不能用的
     const due = now ? t : s.connBusyAt + CONN_HINT_MS;
@@ -874,7 +875,7 @@
     if (!s.reconnectBtn) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'primary reconnect';
+      b.className = 'primary reconnect'; // 样子 (普通按钮 / 连接状态的小条) 见 renderReconnect
       // 触屏上手指抬起就算点了 (同按键栏，见 30-mobile-input.js 的 pressOnRelease)：按钮在终端上，手指稍微一动，
       // 终端就当成在滑 (拦下 touchmove，浏览器不发 click)；另一根手指搭在屏幕上时浏览器也不发 click ——
       // 项目负责人 iPhone 上「点击重连也要好久才能连接，要点多次」。按下也不交给终端 (不当成滑动、长按)
@@ -899,30 +900,45 @@
     syncConnHint(s); // 还是连不上 (服务端在重连主机)：过 CONN_HINT_MS 显示「正在连接… 点击重连」
   }
 
-  // 点了以后按钮写「正在连接…」(变暗)，直到这次连接有结果、至少 BTN_TAP_MS：看得出点到了。
-  // 以前点了字不变，看着没反应就再点，每点一次都把正在建的连接掐掉从头连，越点越慢
+  // 写什么：
+  // - 「正在连接… 点击重连」：网页和服务端的连接断了 (见 retryable)，点了马上重连
+  // - 「正在连接…」(变暗，点了没反应)：第一次连 (打开主机标签、打开页面恢复标签)、连上了服务端在连主机 ——
+  //   项目负责人「第一次打开主机标签连接的时候右下角也会显示连接中，点击重连，这样子不好」。卡住连不上 (6 秒，见 connect 的 stuckTimer) 就算断了，变成可以点
+  // - 点了以后也写「正在连接…」(变暗)，直到这次连接有结果、至少 BTN_TAP_MS：看得出点到了
+  //   (以前点了字不变，看着没反应就再点，每点一次都把正在建的连接掐掉从头连，越点越慢)
   const BTN_TAP_MS = 800;
   function renderReconnect(s) {
     const b = s.reconnectBtn;
     if (!b) return;
     clearTimeout(s.btnTimer); s.btnTimer = 0;
-    let text = s.reconnectText, busy = false;
-    if (s.autoRetry) {
-      const left = (s.tapAt || 0) + BTN_TAP_MS - Date.now();
-      busy = left > 0 || (!!s.tapWs && s.ws === s.tapWs && connecting(s.tapWs));
-      if (left > 0) s.btnTimer = setTimeout(() => renderReconnect(s), left);
-      text = busy ? '正在连接…' : '正在连接… 点击重连';
+    if (!s.autoRetry) { // 「重新连接」/「重试」：普通的按钮
+      if (b.classList.contains('conn')) b.className = 'primary reconnect';
+      if (b.textContent !== s.reconnectText) b.textContent = s.reconnectText;
+      return;
     }
-    if (b.textContent !== text) b.textContent = text;
+    const left = (s.tapAt || 0) + BTN_TAP_MS - Date.now();
+    const busy = left > 0 || (!!s.tapWs && s.ws === s.tapWs && connecting(s.tapWs)) || !retryable(s);
+    if (left > 0) s.btnTimer = setTimeout(() => renderReconnect(s), left);
+    // 连接状态：圆角小条，转圈 +「正在连接…」，能点时后面跟一块「点击重连」(样子见 style.css 的 .reconnect.conn)。
+    // 转圈的图标一直留着 (换掉会从头转，跳一下)，只加 / 拿掉「点击重连」
+    if (!b.classList.contains('conn')) {
+      b.className = 'reconnect conn';
+      b.innerHTML = '<span class="rc-spin"></span><span class="rc-text">正在连接…</span>';
+      b.rcAct ||= Object.assign(document.createElement('span'), { className: 'rc-act', textContent: '点击重连' });
+    }
+    if (busy) b.rcAct.remove();
+    else if (!b.rcAct.isConnected) b.appendChild(b.rcAct);
     b.classList.toggle('busy', busy);
   }
   // 还在连：没断开、这条连接上还什么都没收到 (服务端接上会话马上回 attached)
   const connecting = (ws) => ws.readyState <= WebSocket.OPEN && !ws.lastRecv;
+  // 网页和服务端的连接断了，点「重连」有用：断开过还没连上 (lostAt，见 onclose)；这个页面里连上过、现在的连接还没通 (回到前台、网络变了换连接)。
+  // 第一次连还没通的、连上了服务端在连主机的不算 (点了也快不了)
+  const retryable = (s) => !!s.lostAt || (!!s.everUp && !(s.ws && s.ws.readyState === WebSocket.OPEN && s.ws.lastRecv));
   // 点「正在连接… 点击重连」：
   // - 正在连、刚开始连 (TAP_WAIT_MS 以内，网络慢按来回时间放长)：不掐掉从头连 (从头连更慢)，到时候还没连上马上重来
-  // - 连上了服务端、服务端在重连主机：不换连接，查一下这条连接还活着没有 (死了就重连，见 checkAlive)
   // - 别的 (断开了在等下一次、连了很久还没好)：马上重连
-  // 都从头按很快的间隔重试 (RETRY_MS，不按一直连不上以后的退避)
+  // 都从头按很快的间隔重试 (RETRY_MS，不按一直连不上以后的退避)。只写「正在连接…」的 (第一次连、服务端在连主机) 点了不管
   const TAP_WAIT_MS = 2000;
   function reconnectPress(s) {
     if (s.closed) return;
@@ -932,13 +948,11 @@
       else connect(s);
       return;
     }
+    if (!retryable(s)) return;
     const now = Date.now(), ws = s.ws;
     s.tapAt = now;
     s.lostAt = now; s.retries = 0;
-    if (ws && ws.readyState === WebSocket.OPEN && ws.lastRecv) {
-      s.tapWs = ws;
-      checkAlive(s, TYPE_WAIT_MS);
-    } else if (ws && connecting(ws) && now - (s.connAt || 0) < tapWait(s)) {
+    if (ws && connecting(ws) && now - (s.connAt || 0) < tapWait(s)) {
       s.tapWs = ws;
       clearTimeout(ws.stuckTimer);
       ws.stuckTimer = setTimeout(() => { if (!ws.lastRecv && s.ws === ws && !s.closed) dropConn(ws); }, s.connAt + tapWait(s) - now);
