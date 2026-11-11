@@ -66,6 +66,9 @@ function content(c) {
   // 10. 分隔线、11. 一整行等号：不接
   add(['─'.repeat(c), '❯ hi']);
   add(['='.repeat(c), 'next']);
+  // 12. 各种长度的续行 (第一行写满、第二行 3 ~ c 格)：面板比终端窄时 (手机上常见)，续行要和整行一样切 (见 gridView 的 pend)，
+  //     以前先去掉缩进再切，有的续行少切一段，后面的行整体偏、长按定位不对，续行最右边几格还被挡住
+  for (let n = 3; n <= c; n++) add(para(c, '  ', '  ', 'https://example.com/' + 'p'.repeat(c + n - 24)));
   // 最后再来一遍网址 (长按的时候要在屏幕上，下面再垫几行，不在最底下：面板里太靠下的行停不到手指那么低)
   add(para(c, '  ', '  ', URL1));
   for (let i = 1; i <= 10; i++) out.push(`  第 ${i} 行`);
@@ -119,6 +122,12 @@ async function check(engine, device) {
   const rows = r.shown.split('\n');
   const urlRows = para(c, '  ', '  ', URL1);
   ok(urlRows.length >= 2 && urlRows.every((u) => rows.includes(u)), `${device}：面板里照终端的样子显示 (网址照样是 ${urlRows.length} 行)`);
+  // 面板里每一行都放得下 (续行最右边不被挡住)，显示的行数和换算行号时按原文数的一样 (每行按面板放得下的格数切，框线行不切)
+  const lay = await m.evaluate(() => { const p = document.getElementById('copyText'); return { cols: p.lsCols, text: p.lsText, shown: p.textContent }; });
+  const segs = (row) => { if (/[\u2500-\u257f]/.test(row)) return 1; let n = 1, w = 0; for (const ch of row) { const cw = cellWidth(ch); if (cw && w + cw > lay.cols) { n++; w = 0; } w += cw; } return n; };
+  const want = lay.text.split('\n').reduce((n, row) => n + segs(row), 0), got = lay.shown.split('\n');
+  const wide = got.filter((l) => !/[\u2500-\u257f]/.test(l) && cells(l) > lay.cols);
+  ok(got.length === want && !wide.length, `${device}：面板 ${lay.cols} 格 (终端 ${c} 列)，显示 ${got.length} 行、按原文数是 ${want} 行，放不下的行 ${wide.length} 个 ${wide.slice(0, 2).join(' | ')}`);
   // 选中网址那几行复制 (系统菜单的「拷贝」)：一整条网址
   const sel = await m.evaluate(() => {
     const p = document.getElementById('copyText');

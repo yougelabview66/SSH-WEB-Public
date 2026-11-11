@@ -62,6 +62,7 @@
       const g = { ...c.g };
       let html = '';
       const rows = c.t.split('\n');
+      let pend = 0; // 这一行开头有几个字已经写进上一行末尾的 .ls-wrap (续行的缩进)
       for (let k = 0; k < rows.length; k++) {
         const raw = rows[k];
         // 比历史视图宽的表格 (连续带框线的行，有一行放不下)：整张表放进自己的横滑条带 (.ls-tbl)，手指按在表上才能左右滑，
@@ -81,15 +82,21 @@
           }
         }
         const segs = cols > 0 ? splitByCells(raw, cols) : [{ text: raw }];
+        // 续行开头的缩进已经写进上一行末尾的 .ls-wrap 里了 (见下面)：第一段去掉这几个字
+        if (pend) segs[0] = { ...segs[0], text: cutChars(segs[0].text, pend)[1] };
+        pend = 0;
         // ansiToHtml 自己会把 ANSI 状态写进传进去的 g，不用再 sgrScan 一遍。
         // 切开长行插进去的换行包在 .ls-wrap 里：选中复制时去掉 (见 plainSel)，复制出来还是原来的一整行
         segs.forEach((seg, i) => { html += ansiToHtml(seg.text, theme, fit, pal, g) + (i < segs.length - 1 ? SOFT_BR : ''); });
-        // 下一行是程序自己折过来的续行：换行连同续行开头的缩进一起包进 .ls-wrap，data-j 是复制时换成什么
+        // 下一行是程序自己折过来的续行：换行连同续行开头的缩进一起包进 .ls-wrap，data-j 是复制时换成什么。
+        // 续行照整行切 (连缩进一起算格数)，和换算行号 (60-copy-panel.js 的 textLineToDomLine) 的切法一样：
+        // 以前先去掉缩进再切，面板比终端窄时 (手机上常见) 有的续行少切一段、整体往后偏，长按的那一行不在手指底下，
+        // 续行最右边几格还被挡住
         const nx = k + 1 < rows.length && soft?.get(c.i + k + 1);
         if (nx) {
-          const [head, tail] = cutChars(rows[k + 1], nx.cut);
-          rows[k + 1] = tail;
-          html += `<span class="ls-wrap" data-j="${nx.sep}">\n${ansiToHtml(head, theme, fit, pal, g)}</span>`;
+          const first = cols > 0 ? splitByCells(rows[k + 1], cols)[0].text : rows[k + 1];
+          html += `<span class="ls-wrap" data-j="${nx.sep}">\n${ansiToHtml(cutChars(first, nx.cut)[0], theme, fit, pal, g)}</span>`;
+          pend = nx.cut;
         } else html += '\n';
       }
       // 末尾这个换行是「块和块之间的分隔」：chunks 里每块 t 以 \n 结尾 (最后一块除外)，
