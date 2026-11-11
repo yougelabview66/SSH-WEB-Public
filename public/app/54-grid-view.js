@@ -2,8 +2,10 @@
   // 每种字补成正好 1 / 2 格宽，长行在放得下的格数处切开，超宽的表格整张放进横滑条带；颜色序列 (SGR) 转成 HTML
   // 按终端的格子排一段带颜色的文字 (历史视图、复制面板共用)：每种字补成正好 1 / 2 格宽 (gridFit)，长行在放得下的格数处切开，
   // 超宽的表格整张放进横滑条带。pre 要先放进页面 (量字宽)；tc = 终端列数，cw = 一格本来多宽。
+  // soft (可以不给)：程序自己折过来的续行，第几行 → { cut, sep } (见 60-copy-panel.js 的 hardWraps)，
+  // 照原样显示，复制时去掉换行和续行开头的 cut 个字、换成 sep (见 plainSel)。
   // 返回切行的格数 cols、分好的块 chunks 和把一块转成元素的 block
-  function gridView(pre, text, tc, cw, theme) {
+  function gridView(pre, text, tc, cw, theme, soft) {
     // 历史视图能放字的宽度。滚动条已经扣掉了 (.ls-body 的 scrollbar-gutter: stable)：以前在放内容之前量，
     // 那时还没有滚动条，内容放进去后它占掉 15px 左右，最右边一两格被盖住
     const pcs = getComputedStyle(pre);
@@ -30,9 +32,10 @@
     const lines = text.split('\n'), chunks = [], g = sgrInit();
     for (let i = 0, end = lines.length % LS_CHUNK || LS_CHUNK; i < lines.length; end = i + LS_CHUNK) {
       // 表格 (连续带框线的行) 不拆到两块里：超宽的表格整张放进一个横滑的条带 (见 block)，拆开的两半各滑各的
-      while (end > i + 1 && end < lines.length && BOX_RE.test(lines[end - 1]) && BOX_RE.test(lines[end])) end--;
+      // 续行 (soft) 也不拆出去：它前面那个换行要包进 .ls-wrap，得和上一行在同一块里
+      while (end > i + 1 && end < lines.length && ((BOX_RE.test(lines[end - 1]) && BOX_RE.test(lines[end])) || soft?.has(end))) end--;
       const t = lines.slice(i, end).join('\n') + (end < lines.length ? '\n' : '');
-      chunks.push({ t, g: { ...g } }); // 这块开头的颜色 (接着上一块)
+      chunks.push({ t, g: { ...g }, i }); // 这块开头的颜色 (接着上一块)、从第几行开始
       sgrScan(t, g, pal);
       i = end;
     }
@@ -80,7 +83,14 @@
         const segs = cols > 0 ? splitByCells(raw, cols) : [{ text: raw }];
         // ansiToHtml 自己会把 ANSI 状态写进传进去的 g，不用再 sgrScan 一遍。
         // 切开长行插进去的换行包在 .ls-wrap 里：选中复制时去掉 (见 plainSel)，复制出来还是原来的一整行
-        segs.forEach((seg, i) => { html += ansiToHtml(seg.text, theme, fit, pal, g) + (i < segs.length - 1 ? SOFT_BR : '\n'); });
+        segs.forEach((seg, i) => { html += ansiToHtml(seg.text, theme, fit, pal, g) + (i < segs.length - 1 ? SOFT_BR : ''); });
+        // 下一行是程序自己折过来的续行：换行连同续行开头的缩进一起包进 .ls-wrap，data-j 是复制时换成什么
+        const nx = k + 1 < rows.length && soft?.get(c.i + k + 1);
+        if (nx) {
+          const [head, tail] = cutChars(rows[k + 1], nx.cut);
+          rows[k + 1] = tail;
+          html += `<span class="ls-wrap" data-j="${nx.sep}">\n${ansiToHtml(head, theme, fit, pal, g)}</span>`;
+        } else html += '\n';
       }
       // 末尾这个换行是「块和块之间的分隔」：chunks 里每块 t 以 \n 结尾 (最后一块除外)，
       // 这里去掉的是本块自己加的那个，不是切块留的 —— 两个都去会让相邻块粘在一起 (c + d → cd)
@@ -150,11 +160,24 @@
   }
   // 历史视图里切长行插进去的换行 (显示用，原文里没有)
   const SOFT_BR = '<span class="ls-wrap">\n</span>';
-  // 选中的文字去掉切长行插进去的换行 (直接 toString 会把一整行复制成好几行)
+  // 选中的文字去掉切长行插进去的换行 (直接 toString 会把一整行复制成好几行)；
+  // 程序自己折的续行 (带 data-j，见 gridView 的 soft) 换成 data-j (接上时中间补的空格，没有就直接接上)
   function plainSel(sel) {
     const f = sel.getRangeAt(0).cloneContents();
-    f.querySelectorAll('.ls-wrap').forEach((x) => x.remove());
+    f.querySelectorAll('.ls-wrap').forEach((x) => x.replaceWith(x.dataset.j || ''));
     return f.textContent;
+  }
+
+  // 带颜色序列的一行在第 n 个字后面切开 (颜色序列不算字)，返回 [前半, 后半]；正好在切口上的颜色序列归后半
+  function cutChars(text, n) {
+    const re = new RegExp(ANSI_RE.source, 'y');
+    let i = 0;
+    for (let seen = 0; i < text.length && seen < n; seen++) {
+      for (re.lastIndex = i; re.exec(text); re.lastIndex = i) i = re.lastIndex;
+      if (i >= text.length) break;
+      i += text.codePointAt(i) > 0xffff ? 2 : 1;
+    }
+    return [text.slice(0, i), text.slice(i)];
   }
 
   // 按格数把一行硬切成几段：抓历史用的是 tmux capture-pane -J / 本机记录的折行合并，长行是拼回一整条的，

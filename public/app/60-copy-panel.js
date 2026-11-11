@@ -119,13 +119,71 @@
     pre.appendChild(probe);
     const cw = probe.getBoundingClientRect().width / 100;
     probe.remove();
-    const { cols, chunks, block } = gridView(pre, data, s.term.cols || 80, cw, termTheme());
+    const tc = s.term.cols || 80, rows = text.split('\n'), soft = hardWraps(rows, tc);
+    const { cols, chunks, block } = gridView(pre, data, tc, cw, termTheme(), soft);
     const f = document.createDocumentFragment();
     for (const c of chunks) f.append(block(c));
     pre.append(f);
-    pre.lsText = text; // 复制全部、换算行号用原文
+    pre.lsText = text; // 换算行号用原文 (一行对一行)
+    pre.lsCopy = rows.map((r, i) => (soft.has(i) ? soft.get(i).sep + r.slice(soft.get(i).cut) : (i ? '\n' : '') + r)).join(''); // 复制全部：折开的接回去
     pre.lsCols = cols;
     pre._render = () => renderCopy(s, pre, data, text); // 手机上万一被改了内容，照原样重排 (见下面的可编辑模式)
+  }
+
+  // 程序自己折的行，复制时接回去。Claude Code 这类程序按屏幕宽度自己折长行，写的是真换行，终端不知道这几行本来是连着的
+  // (终端自己折的有 isWrapped，已经接回去了，见 terminalText、服务端的 localHistory)。手机屏幕窄，长网址、路径、命令、
+  // 中文长句被切成好几行，续行前面还带着缩进，复制出来全是换行 (项目负责人「复制出来的文字有很多的换行，特别是网址这些」)。
+  // 面板里照终端的样子显示，复制时把认得出是被屏幕宽度切开的换行连同续行的缩进去掉 (见 gridView 的 soft、plainSel)。
+  // 测试机上看过真的 Claude Code 在 44 列下的样子：写满一行才切的词 (网址、路径、中文) 切口正好在最右边，
+  // 续行缩进和这一段开头一样 (列表项多出「- 」「1. 」那么宽，引用照样带着「▎ 」)；普通英文和夹在中文里的英文单词在空格处折。
+  // 认得出来才接，宁可少接：
+  // - 两行都不超过终端宽度、都不带框线 (分隔线、表格不动)，下一行的缩进正好是这一段的续行缩进 (hangingIndent)，
+  //   去掉缩进后不是新的列表项、不是另一个网址
+  // - 上一行写满了 (下一行开头的字放不下)，切口两边连起来比一行还长 (网址、路径、长命令：程序只有一个词一行放不下才切开它)，
+  //   或者两边都是中文 → 直接接上。正好写满一行的普通英文 (切在空格处) 不算，接上会少一个空格；切口一边中文一边英文的不算
+  // - 有缩进的段落里，上一行末尾是英文 / 数字、下一行开头是中文 (中文里夹着英文单词，在空格处折的) → 补回空格接上。
+  //   别的在空格处折的 (英文段落、中文后面接英文) 不接：和代码、日志、中文注释后面的命令分不开，接错了复制出来的命令就坏了
+  // 返回 Map：第几行是上一行的续行 → { cut: 开头去掉几个字 (缩进), sep: 接上时中间补什么 }
+  const HW_LIST = /^(?:[-*+•●○◦▪▸►⏺⎿❯>]|\d{1,3}[.)])\s+/u; // 列表、消息开头的符号：续行缩进成同样宽的空格
+  const HW_QUOTE = /^[▎▍▌]\s?/u; // 引用：续行照样带着
+  const HW_CJK = /[\p{Script=Han}　-〿＀-￯]/u;
+  const HW_WORD = /[\p{L}\p{N}]/u;
+  const HW_URL = /^[a-z][\w+.-]*:\/\//i;
+  function hangingIndent(first) {
+    let p = /^ */.exec(first)[0], rest = first.slice(p.length);
+    const q = HW_QUOTE.exec(rest);
+    if (q) { p += q[0]; rest = rest.slice(q[0].length); }
+    const l = HW_LIST.exec(rest);
+    return l ? p + ' '.repeat(lineCells(l[0])) : p;
+  }
+  function hardWraps(lines, cols) {
+    const soft = new Map();
+    if (!(cols > 0)) return soft;
+    let p = '';
+    for (let i = 1; i < lines.length; i++) {
+      if (!soft.has(i - 1)) p = hangingIndent(lines[i - 1]); // 这一段从上一行开始
+      const j = hardWrapAt(lines[i - 1].trimEnd(), lines[i], p, cols);
+      if (j) soft.set(i, j);
+    }
+    return soft;
+  }
+  function hardWrapAt(prev, next, p, cols) {
+    if (!prev.trim() || !next.trim() || BOX_RE.test(prev) || BOX_RE.test(next) || !next.startsWith(p)) return null;
+    const w = lineCells(prev);
+    if (w > cols || lineCells(next) > cols) return null;
+    const rest = next.slice(p.length);
+    if (!rest || rest[0] === ' ' || HW_LIST.test(rest) || HW_URL.test(rest)) return null;
+    const cut = [...p].length, fc = [...rest][0], lc = [...prev].pop();
+    if (w + cellWidth(fc) > cols) { // 上一行写满了
+      const cl = HW_CJK.test(lc), cf = HW_CJK.test(fc);
+      if (cl && cf) return { cut, sep: '' };
+      // 切口一边是中文一边不是的不接：写满一行的中文注释后面跟着的命令 (# 安装依赖…… / npm install) 会被接进注释里
+      const last = prev.slice(prev.lastIndexOf(' ') + 1), tok = rest.split(' ')[0];
+      if (!cl && !cf && HW_WORD.test(last) && HW_WORD.test(tok) && lineCells(last) + lineCells(tok) > cols - lineCells(p)) return { cut, sep: '' };
+    }
+    // 切在空格处：下一行开头那段中文接在上一行后面 (中间一个空格) 放不下才会折过来
+    if (p && /[A-Za-z0-9]$/.test(prev) && /^\p{Script=Han}/u.test(rest) && w + 1 + lineCells(rest.split(' ')[0]) > cols) return { cut, sep: ' ' };
+    return null;
   }
 
   // 把 DOM 里的行号换算成原始文本的行号：显示时长行会被 splitByCells 切成几行，
@@ -290,7 +348,7 @@
   // 手机上复制完复位 (见 resetCopySel)。等这一轮事件处理完再清 (系统菜单的「拷贝」要先把选中的字交出去)
   const copiedReset = () => { if (isTouch) setTimeout(resetCopySel); };
   $('#copyAll').addEventListener('click', async () => {
-    const text = $('#copyText').lsText || '';
+    const text = $('#copyText').lsCopy ?? $('#copyText').lsText ?? '';
     copyToast(await copyText(text) ? `已复制全部 (${text.length} 个字符)` : '复制失败，请长按文字手动复制');
     copiedReset();
   });
