@@ -509,8 +509,7 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
   display: inline-flex; align-items: center; justify-content: center; min-height: 20px; }
 .hf-head button svg.ic { width: 13px; height: 13px; }
 .hf-head button:hover { color: var(--text); background: var(--panel2); }
-.hf-head .hf-auto { font-size: 11px; padding: 2px 6px; border-radius: 8px; }
-.hf-head .hf-auto.on { color: #fff; background: var(--accent2); }
+.hf-head button[data-a=pip].on { background: var(--accent2); border-radius: 8px; } /* 钉住着 */
 .hf-head .hf-sum { display: none; gap: 4px; margin-left: 4px; flex: 1; }
 #hostFloat .dp-tabs { padding: 8px; }
 #hostFloat.min .dp-tabs { display: none; }
@@ -521,11 +520,15 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 .hf-d.done { background: var(--accent2); }
 .hf-d.bad { background: var(--danger); }
 .hf-d.off { background: none; border: 1px dashed var(--muted); }
-/* 置顶到桌面的小窗口 */
-.pip-body { margin: 0; padding: 8px; background: var(--panel); color: var(--text); font: 13px system-ui, sans-serif; }
-.pip-head { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
-.pip-head button { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2);
-  color: var(--text); cursor: pointer; }
+/* 钉住到电脑桌面的悬浮窗：和网页里的状态卡片一个样子 (标题栏 + 卡片) */
+.pip-body { margin: 0; background: var(--panel); color: var(--text); font: 13px system-ui, sans-serif; }
+.pip-body .hf-head { cursor: default; }
+.pip-body .dp-tabs { padding: 8px; }
+.pip-head [data-a=back] { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+/* 桌面端的悬浮窗没有系统的标题栏：按住标题栏拖动，四周画一圈边框 */
+.pip-app { box-sizing: border-box; min-height: 100vh; border: 1px solid var(--border); }
+.pip-app .hf-head { -webkit-app-region: drag; padding-top: 5px; padding-bottom: 5px; }
+.pip-app .hf-head button { -webkit-app-region: no-drag; }
 @media (prefers-reduced-motion: reduce) { .dp-tab .stt.run { animation: none; } }
 #deskBar.float { position: absolute; left: 8px; right: 8px; z-index: 4; border: 1px solid var(--border);
   border-radius: 8px; box-shadow: 0 6px 24px var(--shadow); }

@@ -106,14 +106,18 @@ const B = BASE;
   ok(await p.isHidden('#hostFloat'), '点「×」关掉后刷新也保持关闭');
   await toggleHf();
   ok(await p.isVisible('#hostFloat'), '从「⋯ 更多 → 状态卡片」重新打开');
-  // 置顶到桌面 (文档画中画)
+  // 📌 钉住到桌面 (浏览器：文档画中画，只能在点击 / 按键时打开，所以点了马上打开；桌面端到后台才出现的见 SSH-WEB.Desktop 的测试)
   const hasPip = await p.evaluate(() => 'documentPictureInPicture' in window);
   if (hasPip) {
+    const pipOpen = () => p.evaluate(() => !!window.documentPictureInPicture.window);
+    const pinOn = () => p.evaluate(() => document.querySelector('#hostFloat [data-a=pip]').classList.contains('on'));
+    ok(await p.locator('#hostFloat [data-a=auto]').count() === 0, '没有「自动」按钮了 (并进「钉住」)');
     await p.click('#hostFloat [data-a=pip]'); await wait(1500);
     const pip = await p.evaluate(() => { try { const w = window.documentPictureInPicture.window; return w ? { n: w.document.querySelectorAll('.dp-tab').length, text: w.document.body.innerText.replace(/\s+/g, ' ') } : null; } catch (e) { return 'err ' + e.message; } });
-    ok(pip && pip.n === 2, '📌 置顶到桌面：小窗口里显示 2 个标签的状态: ' + JSON.stringify(pip));
-    ok(await p.isHidden('#hostFloat'), '置顶窗口打开时，网页里的悬浮窗隐藏');
-    // 焦点在置顶小窗口上：也算网页在前台，不推送 (无头浏览器里两边都算有焦点，这里模拟主网页失去焦点)
+    ok(pip && pip.n === 2, '📌 钉住：马上打开电脑桌面上的悬浮窗，显示 2 个标签的状态: ' + JSON.stringify(pip));
+    ok(await pinOn(), '钉住按钮亮着');
+    ok(await p.isHidden('#hostFloat'), '悬浮窗开着时，网页里的卡片隐藏');
+    // 焦点在悬浮窗上：也算网页在前台，不推送 (无头浏览器里两边都算有焦点，这里模拟主网页失去焦点)
     const pf = await p.evaluate(async () => {
       const w = window.documentPictureInPicture.window, hf = document.hasFocus.bind(document);
       document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); await new Promise((r) => setTimeout(r, 100));
@@ -123,42 +127,34 @@ const B = BASE;
       document.hasFocus = hf; delete w.document.hasFocus; window.dispatchEvent(new Event('focus'));
       return { onPip, none };
     });
-    ok(pf.onPip === true && pf.none === false, '焦点只在置顶小窗口上：还算在前台 (不推送)；两边都没焦点：不在前台 ' + JSON.stringify(pf));
+    ok(pf.onPip === true && pf.none === false, '焦点只在悬浮窗上：还算在前台 (不推送)；两边都没焦点：不在前台 ' + JSON.stringify(pf));
     const opts = await p.evaluate(() => window.__pipOpts.at(-1));
     ok(opts && opts.disallowReturnToOpener === true, '打开时不显示 Chrome 自带的「返回标签页」按钮 (disallowReturnToOpener)');
-    ok(await p.evaluate(() => !!window.documentPictureInPicture.window.document.querySelector('[data-a=back]')), '小窗口里有自己的「↩ 网页」按钮');
-    const al = await p.evaluate(() => { const d = window.documentPictureInPicture.window.document, cs = [...d.querySelectorAll('.dp-tab')];
-      const top = cs[0].offsetTop, right = Math.max(...cs.filter((c) => c.offsetTop === top).map((c) => c.getBoundingClientRect().right));
-      return { back: d.querySelector('[data-a=back]').getBoundingClientRect().right, right, win: d.body.clientWidth }; });
-    ok(Math.abs(al.back - al.right) <= 1, '「↩ 网页」的右边和第一行最右边的卡片对齐: ' + JSON.stringify(al));
+    const head = await p.evaluate(() => { const d = window.documentPictureInPicture.window.document;
+      return { title: d.querySelector('.hf-head .hf-title')?.textContent, back: d.querySelector('[data-a=back]')?.textContent, close: !!d.querySelector('[data-a=close]'), cls: d.body.className }; });
+    ok(head.title === '主机状态' && head.back === '↩ 回到 SSH-WEB' && !head.close && head.cls === 'pip-body',
+      '悬浮窗和网页里的卡片一个样子：标题栏「主机状态」+「↩ 回到 SSH-WEB」(浏览器自己有关闭按钮，不另放) ' + JSON.stringify(head));
     await p.evaluate(() => window.documentPictureInPicture.window.document.querySelector('.dp-tab').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
     await wait(300);
-    ok(await p.evaluate(() => !!window.documentPictureInPicture.window) && await p.evaluate(() => document.querySelector('.tab.active .title').textContent) === 'HF-1', '点小窗口里的卡片切到那个标签，小窗口继续留着');
+    ok(await pipOpen() && await p.evaluate(() => document.querySelector('.tab.active .title').textContent) === 'HF-1', '点悬浮窗里的卡片切到那个标签，悬浮窗继续留着');
     await p.evaluate(() => window.documentPictureInPicture.window?.close()); await wait(800);
-    ok(await p.isVisible('#hostFloat'), '关掉置顶窗口后，网页里的悬浮窗重新出现');
+    ok(await p.isVisible('#hostFloat') && !(await pinOn()), '自己关掉悬浮窗：取消钉住，网页里的卡片回来');
     await p.click('#hostFloat [data-a=pip]'); await wait(1200);
     await toggleHf(); await wait(500);
-    ok(await p.evaluate(() => !window.documentPictureInPicture.window) && await p.isHidden('#hostFloat'), '置顶窗口开着时关掉「状态卡片」：小窗口也一起关掉');
-    await toggleHf();
-    // 自动钉住
-    await p.click('#hostFloat [data-a=auto]'); await wait(1200);
-    ok(await p.evaluate(() => document.querySelector('#hostFloat [data-a=auto]').classList.contains('on')) && await p.evaluate(() => !!window.documentPictureInPicture.window), '打开「自动」：按钮高亮，并马上钉住');
+    ok(!(await pipOpen()) && await p.isHidden('#hostFloat'), '悬浮窗开着时关掉「状态卡片」：悬浮窗也一起关掉');
+    await toggleHf(); await wait(1200);
+    ok(await pipOpen() && await pinOn(), '重新打开状态卡片 (点了菜单)：还钉着，悬浮窗也回来');
     await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
-    ok(await p.evaluate(() => !window.documentPictureInPicture.window), '刷新后还没操作时不会弹出 (浏览器规定要先点击 / 按键)');
+    ok(!(await pipOpen()) && await pinOn(), '刷新后还钉着；还没操作时不会弹出 (浏览器规定要先点击 / 按键)');
     let dialogs = 0; p.on('dialog', () => dialogs++);
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await wait(800);
-    ok(dialogs === 0, '第一个键是 Esc (浏览器不算作用户操作)：不去打开，也不弹错误提示');
+    ok(dialogs === 0 && !(await pipOpen()), '第一个键是 Esc (浏览器不算作用户操作)：不去打开，也不弹错误提示');
     await p.mouse.click(500, 300); await wait(1200);
-    ok(await p.evaluate(() => !!window.documentPictureInPicture.window) && await p.isHidden('#hostFloat'), '第一次点击页面 → 自动钉住到桌面，网页里的悬浮窗隐藏');
+    ok(await pipOpen() && await p.isHidden('#hostFloat'), '刷新后第一次点击页面 → 自动打开悬浮窗，网页里的卡片隐藏');
     await p.evaluate(() => window.documentPictureInPicture.window.close()); await wait(800);
-    await p.mouse.click(500, 300); await p.keyboard.press('a'); await wait(1200);
-    ok(await p.evaluate(() => !window.documentPictureInPicture.window) && await p.isVisible('#hostFloat'), '手动关掉后，这次不再自动打开');
     await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
-    await p.keyboard.press('b'); await wait(1200);
-    ok(await p.evaluate(() => !!window.documentPictureInPicture.window), '下次打开网页，第一次按键又自动钉住');
-    await p.evaluate(() => window.documentPictureInPicture.window?.close()); await wait(500);
-    await p.click('#hostFloat [data-a=auto]'); await wait(300);
-    await p.evaluate(() => window.documentPictureInPicture.window?.close()); await wait(300);
+    await p.mouse.click(500, 300); await p.keyboard.press('b'); await wait(1200);
+    ok(!(await pipOpen()) && !(await pinOn()) && await p.isVisible('#hostFloat'), '取消钉住以后，刷新再点 / 按键也不打开');
   } else ok(true, '这个浏览器不支持文档画中画 (跳过)');
   // 手机
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));

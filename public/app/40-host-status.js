@@ -34,7 +34,6 @@
       hostFloat.classList.toggle('col', col);
       if (!hostFloat.classList.contains('hidden')) placeHostFloat();
     }
-    alignPipBack();
     alignHfHead();
     // 悬浮窗收起时，标题栏上用小圆点显示每个标签的状态
     const sum = states.map(([st, cls], i) => {
@@ -43,7 +42,7 @@
     }).join('');
     if (hfSum.innerHTML !== sum) hfSum.innerHTML = sum;
   }
-  setInterval(() => { if (!document.hidden || pipWin) renderDeskTabs(); }, 500); // 页面在后台不跑 (手机省电)；置顶小窗口开着照常刷新
+  setInterval(() => { if (!document.hidden || pipWin) renderDeskTabs(); }, 500); // 页面在后台不跑 (手机省电)；悬浮窗开着照常刷新
 
   // 按下就切标签 (每 0.5 秒会重画，不等 click)，不抢走输入框焦点
   function onStatusDown(e) {
@@ -80,25 +79,59 @@
   const toggleHf = () => {
     hfOn = !hfOn;
     try { localStorage.setItem('sshweb.hfOn', hfOn ? '1' : '0'); } catch {}
-    if (!hfOn && pipWin) pipWin.close(); // 关掉时置顶小窗口也一起关
     updateHostFloat();
+    syncPip(true); // 关掉时悬浮窗也一起关；钉住着重新打开时 (点了菜单，浏览器也能开) 悬浮窗回来
   };
   btnFloatM.addEventListener('click', toggleHf);
   const pipOk = 'documentPictureInPicture' in window;
-  // 置顶到桌面只给电脑 (手机浏览器不支持，手机上的状态卡片也放不下这两个按钮)
-  if (!pipOk || isTouch) { hostFloat.querySelector('[data-a=pip]').remove(); hostFloat.querySelector('[data-a=auto]').remove(); }
-  // 自动钉住：浏览器规定置顶窗口只能在用户点击 / 按键时打开，所以在打开网页后的第一次操作时顺手打开；
-  // 这次手动关掉了就不再自动打开，下次打开网页再说
-  let autoPin = (() => { try { return localStorage.getItem('sshweb.autoPin') === '1'; } catch { return false; } })();
-  let pipClosedByUser = false;
-  const autoBtn = hostFloat.querySelector('[data-a=auto]');
-  autoBtn?.classList.toggle('on', autoPin);
-  const tryAutoPin = (e) => {
-    if (e.type === 'keydown' && (e.key === 'Escape' || e.repeat)) return; // 浏览器不把 Esc 算作用户操作，打不开
-    if (autoPin && hfOn && pipOk && !pipWin && !pipClosedByUser && !isTouch && active) openStatusPip(true);
+  // 📌 钉住到电脑桌面 (只给电脑：手机浏览器不支持，手机上的状态卡片也放不下)，每台设备各自记住，再点一次取消：
+  // - 桌面端 (SSH-WEB.Desktop)：悬浮窗是它自己开的窗口，随时能开 (documentPictureInPicture.sshwebAuto)。
+  //   软件在前台时只显示软件里的卡片；最小化、切到别的软件 (sshwebBackground) 时换成电脑桌面上的悬浮窗，回来再换回软件里的
+  // - 浏览器：悬浮窗 (文档画中画) 只能在点击 / 按键时打开，到了后台再开是开不了的：点钉住马上打开、一直开着；
+  //   刷新网页后第一次点击 / 按键时自动再打开
+  // 自己关掉悬浮窗 = 取消钉住 (以前的「自动」并进来了)
+  const pipApp = pipOk && !!window.documentPictureInPicture.sshwebAuto;
+  const pinBtn = hostFloat.querySelector('[data-a=pip]');
+  if (!pipOk || isTouch) pinBtn.remove();
+  let pinned = (() => {
+    try { const v = localStorage.getItem('sshweb.pin'); return v != null ? v === '1' : localStorage.getItem('sshweb.autoPin') === '1'; } catch { return false; }
+  })();
+  const syncPinBtn = () => {
+    pinBtn.classList.toggle('on', pinned);
+    pinBtn.title = (pinned ? '已钉住：' : '钉住到桌面：')
+      + (pipApp ? '最小化或切到别的软件时，状态卡片浮在电脑桌面上' : '状态卡片浮在电脑桌面上，浏览器最小化、切到别的软件时也在最上面')
+      + (pinned ? '。点击取消' : '');
   };
-  window.addEventListener('pointerdown', tryAutoPin, true);
-  window.addEventListener('keydown', tryAutoPin, true);
+  syncPinBtn();
+  const setPinned = (v) => {
+    pinned = v;
+    try { localStorage.setItem('sshweb.pin', v ? '1' : '0'); localStorage.removeItem('sshweb.autoPin'); } catch {}
+    syncPinBtn();
+  };
+  let pipClosing = false; // 是这边关的 (回到前台、取消钉住、关掉状态卡片、网页刷新)，不算自己关掉悬浮窗
+  function closePip() {
+    if (!pipWin) return;
+    pipClosing = true;
+    try { pipWin.close(); } catch {}
+  }
+  const appInBg = () => !!window.documentPictureInPicture?.sshwebBackground;
+  // 悬浮窗该不该开着。gesture：这是一次点击 / 按键 (浏览器只有这时能打开)
+  function syncPip(gesture) {
+    if (!pipOk || isTouch) return;
+    if (!pinned || !hfOn || !active) { closePip(); return; }
+    if (pipApp) { if (!appInBg()) closePip(); else if (!pipWin) openStatusPip(true); }
+    else if (gesture && !pipWin) openStatusPip(true);
+  }
+  if (pipApp) window.documentPictureInPicture.addEventListener?.('backgroundchange', () => syncPip(false));
+  const tryPin = (e) => {
+    if (pipApp || !pinned || pipWin) return;
+    if (e.type === 'keydown' && (e.key === 'Escape' || e.repeat)) return; // 浏览器不把 Esc 算作用户操作，打不开
+    if (e.target?.closest?.('#hostFloat [data-a=pip]')) return; // 点的就是钉住按钮：交给它 (这一下是取消钉住)
+    syncPip(true);
+  };
+  window.addEventListener('pointerdown', tryPin, true);
+  window.addEventListener('keydown', tryPin, true);
+  window.addEventListener('pagehide', () => { pipClosing = true; }); // 网页刷新 / 关掉：浏览器把悬浮窗一起关，不算取消钉住
 
   // 位置用「离 main 右边 / 上边的距离」保存，窗口大小变了也贴着右上角；超出范围时收回来
   function placeHostFloat() {
@@ -133,6 +166,8 @@
       if (!was) renderDeskTabs();
       placeHostFloat();
     }
+    // 标签有没有了、状态卡片开关变了：悬浮窗跟着开 / 关 (放到这一轮脚本跑完以后，下面的变量都初始化好了)
+    queueMicrotask(() => syncPip(false));
   }
   new ResizeObserver(() => { if (!hostFloat.classList.contains('hidden')) { alignHfHead(); placeHostFloat(); } }).observe(hostFloat.parentElement);
   document.addEventListener('sftp-panel', () => { if (!hostFloat.classList.contains('hidden')) placeHostFloat(); }); // SFTP 面板开关、切标签 (见 25-latency.js)
@@ -177,16 +212,18 @@
       saveHf();
       renderDeskTabs();
       placeHostFloat();
-    } else if (b.dataset.a === 'pip') openStatusPip();
-    else if (b.dataset.a === 'auto') {
-      autoPin = !autoPin;
-      try { localStorage.setItem('sshweb.autoPin', autoPin ? '1' : '0'); } catch {}
-      autoBtn.classList.toggle('on', autoPin);
-      if (autoPin) { pipClosedByUser = false; openStatusPip(); }
+    } else if (b.dataset.a === 'pip') {
+      setPinned(!pinned);
+      if (!pinned) closePip();
+      else if (!pipApp) openStatusPip();
+      else {
+        syncPip(false);
+        if (active) fontToast(active, '已钉住：最小化或切到别的软件时，状态卡片浮在电脑桌面上', 3000);
+      }
     }
   });
 
-  // 置顶到桌面：内容和网页里的一样，样式直接引用同一个 style.css
+  // 钉住到桌面的悬浮窗：和网页里的卡片一个样子 (标题栏 + 卡片)，样式直接引用同一个 style.css
   let pipOpening = false;
   async function openStatusPip(auto) {
     if (pipWin) return pipWin.focus();
@@ -194,10 +231,10 @@
     pipOpening = true;
     let w;
     try {
-      // disallowReturnToOpener：不显示 Chrome 自带的「返回标签页」按钮 (点了会关掉小窗口)，用自己的「↩ 网页」代替
+      // disallowReturnToOpener：不显示 Chrome 自带的「返回标签页」按钮 (点了会关掉悬浮窗)，用自己的「↩ 回到 SSH-WEB」代替
       w = await window.documentPictureInPicture.requestWindow({ width: 300, height: 170, disallowReturnToOpener: true });
     } catch (e) {
-      if (!auto) alert('无法打开置顶窗口：' + e.message); // 自动钉住失败不打扰，下次操作再试
+      if (!auto) alert('无法打开悬浮窗：' + e.message); // 自动打开失败不打扰，下次操作再试
       return;
     } finally {
       pipOpening = false;
@@ -210,30 +247,33 @@
     link.href = new URL('style.css', location.href).href;
     d.head.appendChild(link);
     syncPipTheme();
-    d.body.className = 'pip-body';
-    d.body.innerHTML = '<div class="pip-head"><button data-a="back" title="切回网页，小窗口继续留着">↩ 网页</button></div><div class="dp-tabs"></div>';
-    // 点卡片：切到那个标签并把网页切到前面；小窗口不关
+    // 桌面端的悬浮窗没有系统的标题栏 (pip-app)：按住这条标题栏拖动，右边自己放一个关闭按钮
+    d.body.className = 'pip-body' + (pipApp ? ' pip-app' : '');
+    d.body.innerHTML = '<div class="hf-head pip-head"><span class="hf-title">主机状态</span>'
+      + `<button data-a="back" title="${pipApp ? '切回 SSH-WEB' : '切回 SSH-WEB 网页，悬浮窗继续留着'}">↩ 回到 SSH-WEB</button>`
+      + (pipApp ? `<button data-a="close" title="关掉悬浮窗 (取消钉住)" aria-label="关闭">${svgIc('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>')}</button>` : '')
+      + '</div><div class="dp-tabs"></div>';
+    // 点卡片：切到那个标签并把 SSH-WEB 切到前面 (桌面端回到前台后悬浮窗自己收起，浏览器里悬浮窗继续留着)
     d.addEventListener('mousedown', (e) => {
+      if (e.target.closest('[data-a=close]')) { e.preventDefault(); w.close(); return; }
       if (e.target.closest('[data-a=back]') || e.target.closest('.dp-tab')) { onStatusDown(e); window.focus(); }
     });
-    w.addEventListener('resize', alignPipBack);
-    d.fonts?.ready.then(alignPipBack);
-    link.addEventListener('load', alignPipBack);
     // 焦点在小窗口上也算网页在前台 (不推送)，在小窗口上操作也算有人在
     w.addEventListener('focus', reportWatching);
     w.addEventListener('blur', reportWatching);
     for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) w.addEventListener(ev, onAct, { capture: true, passive: true });
     w.addEventListener('pagehide', () => {
+      if (pipWin !== w) return;
       pipWin = null;
       setTimeout(reportWatching);
-      pipClosedByUser = true; // 小窗口被关掉 (点了 ✕)：这次不再自动打开
+      if (!pipClosing) setPinned(false); // 自己关掉悬浮窗 (点了 ✕) = 取消钉住
+      pipClosing = false;
       updateHostFloat();
     });
     updateHostFloat();
     renderDeskTabs();
   }
-  // 标题栏最右边的按钮和第一行最右边的卡片右边对齐 (卡片自动换行，第一行通常到不了最右边)：
-  // 置顶小窗口的「↩ 网页」、网页里悬浮窗的「–」
+  // 标题栏最右边的按钮和第一行最右边的卡片右边对齐 (卡片自动换行，第一行通常到不了最右边)：网页里悬浮窗的「–」
   function firstRowGap(box) {
     const cards = box.children;
     if (!cards.length) return 0;
@@ -241,13 +281,6 @@
     let right = 0;
     for (const c of cards) if (c.offsetTop === top) right = Math.max(right, c.getBoundingClientRect().right);
     return Math.max(0, Math.round(box.getBoundingClientRect().right - right));
-  }
-  function alignPipBack() {
-    if (!pipWin) return;
-    const d = pipWin.document, head = d.querySelector('.pip-head'), box = d.querySelector('.dp-tabs');
-    if (!head || !box) return;
-    const pad = firstRowGap(box) + 'px';
-    if (head.style.paddingRight !== pad) head.style.paddingRight = pad;
   }
   function alignHfHead() {
     const head = hostFloat.querySelector('.hf-head');
