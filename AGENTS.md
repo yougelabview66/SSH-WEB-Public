@@ -132,6 +132,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - 手机真机只靠自动化测试模拟；手机历史画面快滑空白已由项目负责人真机确认解决。
 - macOS 常驻会话已在真 Mac 上确认能用（2026-11-07），没专门逐项测的：钩子 (hook.sh 在 macOS 上) 报状态、Claude Code 通过 SSH 读钥匙串里的登录信息、补上的 LC_CTYPE=UTF-8 下中文显示。
 - PowerShell 5.1 不认 Ctrl+U：退出 Agent 时发的 Ctrl+U 是给 Agent 的，实际碰不到 PowerShell，不处理。
+- （先保留，没处理）Windows 主机上终端光标（绿色小框）有时不在 Claude Code 的输入框「›」后面，跑到别的位置（项目负责人 2026-11-12 反馈，问细节时已经没有了，说先保留）。怀疑是 ConPTY 自己重画屏幕后光标位置和程序要的对不上（Linux 主机上光标是 Claude Code 自己放到输入框的）；没有 Windows 主机复现。再出现时先要：整个终端的截图（停在状态行后面、输出末尾还是最下面）、是哪个程序（Claude Code / 别的 Agent / 普通 PowerShell）、一直这样还是输出时才跑过去、打的字还进不进输入框。只是显示错位的话，可以考虑 Windows 主机上 Agent 运行时不画 xterm 的光标。
 
 ## 已经确定不做的
 
