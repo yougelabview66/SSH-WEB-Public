@@ -509,7 +509,12 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
   display: inline-flex; align-items: center; justify-content: center; min-height: 20px; }
 .hf-head button svg.ic { width: 13px; height: 13px; }
 .hf-head button:hover { color: var(--text); background: var(--panel2); }
-.hf-head button[data-a=pip].on { background: var(--accent2); border-radius: 8px; } /* 钉住着 */
+/* 📌 钉住：没钉住是灰的、淡一点；钉住了恢复颜色，底下一层淡淡的绿色和一圈细边 (整个按钮涂成绿色太扎眼) */
+.hf-head button[data-a=pip] { border-radius: 6px; filter: grayscale(1); opacity: .55; }
+.hf-head button[data-a=pip]:hover { opacity: .9; }
+.hf-head button[data-a=pip].on { filter: none; opacity: 1; background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.hf-head button[data-a=pip].on:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .hf-head .hf-sum { display: none; gap: 4px; margin-left: 4px; flex: 1; }
 #hostFloat .dp-tabs { padding: 8px; }
 #hostFloat.min .dp-tabs { display: none; }
