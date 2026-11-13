@@ -59,6 +59,15 @@
     if (rbState === 'closed' || rb.s !== s || s.projDir) return;
     projLoad();
   }
+  // 这个标签的项目目录 (右边栏和文件面板共用，两边一致)：手动填了用填的，空着自动找
+  function projInfo(s) {
+    return api('POST', '/api/project/info', { sid: s.sid, dir: s.projDir || '' });
+  }
+  // 文件面板打开时找到的项目目录和右边栏正显示的不一样 (终端里 cd 了、Agent 换了目录，右边栏还没刷新)：右边栏也重新读，两边一致
+  function rbFollowRoot(s, root) {
+    if (rbState === 'closed' || rb.s !== s || !s.proj || s.proj.root === root) return;
+    projLoad();
+  }
   // 换了标签：右边栏跟着换成那个标签的项目
   function rbSync(force) {
     applyRb();
@@ -80,7 +89,7 @@
     if (!s?.sid) { pfBody.innerHTML = gpBody.innerHTML = '<div class="gp-msg">这个标签没连上</div>'; return; }
     if (!keep || !s.proj) { pfBody.innerHTML = gpBody.innerHTML = '<div class="gp-msg">正在读取…</div>'; }
     try {
-      const info = await api('POST', '/api/project/info', { sid: s.sid, dir: s.projDir || '' });
+      const info = await projInfo(s);
       if (my !== rb.seq || s !== rb.s) return;
       if (!s.proj || s.proj.root !== info.root) { s.pf = { open: new Set(), kids: new Map() }; s.allFiles = null; }
       s.proj = info;

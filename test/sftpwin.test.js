@@ -9,6 +9,7 @@ const { BASE, ok, wait, run, launch, hostKey, addHost } = require('./helpers');
 const DIRS = { '/D:/示例工作区': ['项目', 'a.txt'], '/D:/示例工作区/项目': ['b.txt'], '/D:': ['示例工作区'] };
 const asked = [];
 const got = {}; // 端口 → 终端收到的输入
+const shells = {}; // 端口 → 终端的输出流
 
 // shell：SSH 默认的命令行 (cmd / powershell)
 function server(port, shell) {
@@ -18,7 +19,7 @@ function server(port, shell) {
       const s = acc();
       s.on('pty', (a) => a()); s.on('window-change', (a) => a && a());
       s.on('shell', (a) => {
-        const st = a();
+        const st = shells[port] = a();
         got[port] = '';
         // 终端屏幕上的提示符跟着 shell 走 (PowerShell 是 PS D:\…>)
         st.write(shell === 'powershell' ? 'PS D:\\示例工作区> ' : 'D:\\示例工作区> ');
@@ -90,6 +91,16 @@ run(async () => {
     g = await cdOn(port);
     ok(g === "cd 'D:\\示例工作区'\r", `${label}：按 PowerShell 的写法发 cd 'D:\\示例工作区': ` + JSON.stringify(g));
   }
+  // 文件面板打开时在项目目录 (同右边栏「项目」)：Windows 上是 shell 报的当前目录 (OSC 9;9)，路径框照样显示 D:/…
+  shells[2299].write('\x1b]9;9;"D:\\示例工作区\\项目"\x07'); await wait(300);
+  await p.click('.term.active .sftp [data-a=close]'); await wait(200);
+  await p.click('#btnSftp');
+  for (let t = 0; t < 8000 && await pathVal() !== 'D:/示例工作区/项目'; t += 100) await wait(100);
+  ok(await pathVal() === 'D:/示例工作区/项目' && (await p.textContent('.term.active .sftp .frow .fn')) === 'b.txt', 'Windows 主机：shell 报了当前目录，文件面板打开就在那里 (D:/示例工作区/项目): ' + await pathVal());
+  await p.locator('.tab', { hasText: 'WINPS' }).first().click(); await wait(300);
+  await p.evaluate(() => { document.getElementById('btnMore').click(); document.getElementById('btnProj').click(); }); await wait(300);
+  for (let t = 0; t < 8000 && await p.evaluate(() => document.querySelector('#rightBar .rb-dir input').placeholder) !== 'D:/示例工作区/项目'; t += 100) await wait(100);
+  ok(await p.evaluate(() => document.querySelector('#rightBar .rb-dir input').placeholder) === 'D:/示例工作区/项目', '右边栏「项目」显示的是同一个目录: ' + await p.evaluate(() => document.querySelector('#rightBar .rb-dir input').placeholder));
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
 });
