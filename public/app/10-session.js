@@ -6,14 +6,53 @@
   // 不再改滚动条的位置。终端变矮、光标在最后一行时 (Windows 主机上 Claude Code 常这样) 缓冲区跟着往下挪了几行，
   // 滚动条还停在原来的位置；下一次滚轮 (哪怕往下滚) 就按滚动条把画面拉回上面几行，还当成「在往上翻」，
   // 新输出也不跟到底 —— 右下角一直显示「回到实时画面」。xterm 6.1 测试版里还是这样。
-  // 改成：不是滚动条自己滚出来的同步，一律按缓冲区现在的位置摆滚动条
+  // 改成：不是滚动条自己滚出来的同步，一律按缓冲区现在的位置摆滚动条。
+  // 还有一种 (项目负责人「在其他的主机标签调整输入框的高度，然后再 win 主机标签就出现回到实时画面按钮，但是点击按钮还一直在」)：
+  // 标签藏着时 xterm 停了渲染 (_isPaused)，切回来时如果先排版 (行数变了) 后恢复渲染，改行数时画布的尺寸先不改 (等恢复了才改)，
+  // 这时同步滚动条用的还是旧的画布高度，滚动范围少算了几行，摆不到底，被卡住的那一下又被当成「往上翻」把画面拉上去；
+  // 恢复渲染后画布尺寸变了却没人再同步，滚轮、点按钮都按旧范围算，滚不到底，有新输出才好。
+  // 浏览器告诉 xterm「显示出来了」的时机不一定，所以时有时无。
+  // 所以：同步时画布尺寸还是改行数之前的，先把 xterm 推迟的那次改尺寸做掉再同步 (做不了就等恢复渲染画一次时补上)；
+  // 画的时候发现滚动范围和画布对不上也补；程序 / 按钮让终端滚 (scrollLines：回到最底下、手指滑) 前，
+  // 滚动条和缓冲区对不上就先对上再滚
   function fixViewportSync(term) {
-    const vp = term._core?._viewport;
+    const core = term._core, vp = core?._viewport, rs = core?._renderService;
     if (!vp || typeof vp.queueSync !== 'function') return;
     const queueSync = vp.queueSync.bind(vp);
     vp.queueSync = (ydisp) => {
       if (ydisp === undefined) vp._latestYDisp = undefined;
       return queueSync(ydisp);
+    };
+    const se = vp._scrollableElement;
+    if (!rs || !se || typeof vp._sync !== 'function' || typeof vp.scrollLines !== 'function' || typeof se.getScrollDimensions !== 'function') return;
+    const css = () => rs.dimensions?.css;
+    // 画布尺寸还是按改行数之前的行数算的 (渲染停着时 xterm 把改尺寸推迟到恢复渲染)
+    const behind = () => { const c = css(); return !!c?.cell.height && Math.round(c.canvas.height / c.cell.height) !== core.rows; };
+    const catchUp = () => {
+      if (!rs._isPaused || !behind()) return true;
+      try { rs._pausedResizeTask?.flush(); } catch {}
+      return !behind();
+    };
+    const sync = vp._sync.bind(vp);
+    let skipped = false;
+    vp._sync = (ydisp) => {
+      if (!catchUp()) { skipped = true; return; }
+      return sync(ydisp);
+    };
+    // 滚动范围 (高度、总高度) 不是按现在的画布和行数摆的
+    const stale = () => {
+      const d = se.getScrollDimensions(), c = css();
+      return !!c && (d.height !== c.canvas.height || d.scrollHeight !== c.cell.height * core.buffer.lines.length);
+    };
+    term.onRender(() => { if (skipped || stale()) { skipped = false; vp.queueSync(); } });
+    const scrollLines = vp.scrollLines.bind(vp);
+    vp.scrollLines = (disp) => {
+      const ch = css()?.cell.height;
+      if (ch && catchUp() && (stale() || Math.round(se.getScrollPosition().scrollTop / ch) !== core.buffer.ydisp)) {
+        vp._latestYDisp = undefined;
+        sync();
+      }
+      return scrollLines(disp);
     };
   }
 

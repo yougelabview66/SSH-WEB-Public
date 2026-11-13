@@ -52,6 +52,11 @@ run(async () => {
     window.__terms = [];
     let T;
     Object.defineProperty(window, 'Terminal', { configurable: true, get: () => T, set: (v) => { T = class extends v { constructor(...a) { super(...a); window.__terms.push(this); } }; } });
+    // 浏览器告诉 xterm 终端显示出来 / 藏起来了 (IntersectionObserver) 的通知，测试里可以推迟 __ioDelay 毫秒
+    const IO = window.IntersectionObserver;
+    window.IntersectionObserver = class extends IO {
+      constructor(cb, opt) { super((e, o) => { const d = window.__ioDelay || 0; if (d) setTimeout(() => cb(e, o), d); else cb(e, o); }, opt); }
+    };
   });
   await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)');
   const st = () => p.evaluate(() => {
@@ -103,6 +108,39 @@ run(async () => {
     await wheel(100, 8); s = await st();
     ok(s.vY === s.bY && !s.btn, `${name}：再滚回最底下，按钮收起`);
     await dragH(60, 6); await wait(400);
+  }
+  // 在别的标签改输入框高度 (所有标签共用一个高度)，再切回 Windows 主机的标签 (项目负责人「在其他的主机标签调整输入框的高度，
+  // 然后再 win 主机标签就出现回到实时画面按钮，但是点击按钮还一直在」)：标签藏着时 xterm 停了渲染，切回来先排版 (行数变了)、
+  // 后恢复渲染时就会这样。浏览器告诉 xterm「显示出来了」的时机不一定，慢的时候正好排在后面：自然切 + 把这个通知推迟一点 (__ioDelay) 各试一遍
+  const tab = (name) => p.locator('.tab', { hasText: name }).first().click();
+  const wbox = await p.locator('.term.active .term-box').boundingBox();
+  const wwheel = async (dy, n) => { await p.mouse.move(wbox.x + wbox.width / 2, wbox.y + wbox.height / 3); for (let i = 0; i < n; i++) { await p.mouse.wheel(0, dy); await wait(60); } await wait(450); };
+  await tab('WRS'); await wait(500);
+  await wwheel(-100, 2); await wwheel(100, 6); // 在终端里滚过 (同上，xterm 记下滚过的位置)
+  for (const delay of [0, 150]) {
+    await p.evaluate((d) => { window.__ioDelay = d; }, delay);
+    const bad = [];
+    for (const [dy, steps] of [[-80, 10], [80, 10], [-120, 12], [-40, 4], [160, 10], [-100, 10]]) {
+      await tab('LRS'); await wait(400);
+      await dragH(dy, steps); await wait(500);
+      await tab('WRS'); await wait(900);
+      const a = await st();
+      await wwheel(100, 1);
+      const b = await st();
+      if (a.vY !== a.bY || a.btn || b.vY !== b.bY || b.btn) bad.push(`${dy}px → ${a.rows} 行: 切回来 ${a.vY}/${a.bY}${a.btn ? ' 有按钮' : ''}，往下滚一下 ${b.vY}/${b.bY}${b.btn ? ' 有按钮' : ''}`);
+    }
+    const how = delay ? '「显示出来了」的通知晚到' : '自然切';
+    ok(!bad.length, `在别的标签改了 6 次输入框高度，每次切回 Windows 主机的标签都在最底下、往下滚一下也不被拉上去、没有「回到实时画面」(${how}) ${bad.join('；')}`);
+    shells[2381].out('\r\nnew output D' + delay); await wait(500); let s = await st();
+    ok(s.vY === s.bY && !s.btn, `之后的新输出跟到最底下 (${how}，${s.vY}/${s.bY})`);
+    // 往上翻着切走、在别的标签改高度、切回来：还停在上面，点「回到实时画面」回到最底下、按钮收起
+    await wwheel(-100, 2); const up = await st();
+    await tab('LRS'); await wait(400); await dragH(-70, 7); await wait(500);
+    await tab('WRS'); await wait(900); s = await st();
+    ok(up.btn && s.vY < s.bY && s.btn, `往上翻着切走、在别的标签改高度再切回来，还停在上面 (${how}，${up.vY}/${up.bY} → ${s.vY}/${s.bY})`);
+    await p.locator('.term.active .tmux-exit').click(); await wait(500); s = await st();
+    ok(s.vY === s.bY && !s.btn, `点「回到实时画面」回到最底下、按钮收起 (${how}，${s.vY}/${s.bY})`);
+    await tab('LRS'); await wait(400); await dragH(70, 7); await wait(500); await tab('WRS'); await wait(900);
   }
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
