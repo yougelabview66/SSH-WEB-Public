@@ -352,7 +352,8 @@
   // 拖上边缘调整输入框高度 (最低高度，字多了照样自动变高)，往上拖变高，下边缘 / 浮动位置不动；双击恢复默认
   // 最低 / 默认 40px = 一行；右边的按钮和输入框设定的高度一样高 (最高 60px，见 style.css)
   // (以前默认 60px 存在 sshweb.deskMinH 里：拖高过的 (> 60) 保留，60 当作没设置过，改用新默认)
-  // 每个标签各自记住高度 (按会话 ID)，没设置过的标签用最近一次拖到的高度
+  // 所有标签 (主机) 共用一个高度，在哪个标签拖、双击都一起变；模式和浮动位置还是每个标签各自记 (项目负责人「所有的主机的输入框的高度是一样的，但是输入框模式可以有不同」)
+  // (以前每个标签各记一份高度，存在 sshweb.deskHs 里，不再用，saveDeskPos 时删掉)
   const DESK_MIN_H = 40;
   let deskHDef = (() => {
     try {
@@ -362,8 +363,7 @@
       return old > 60 ? old : DESK_MIN_H;
     } catch { return DESK_MIN_H; }
   })();
-  let deskMinH = deskHDef; // 当前标签的高度
-  const deskHs = loadJson('sshweb.deskHs');
+  let deskMinH = deskHDef;
 
   function setMinHStyle() {
     dInput.style.minHeight = deskMinH + 'px';
@@ -376,19 +376,11 @@
   }
   setMinHStyle();
 
-  // 切到别的标签：换成那个标签的高度
-  function syncDeskH() {
-    const h = active?.remoteId && deskHs[active.remoteId];
-    const v = h >= DESK_MIN_H ? h : deskHDef;
-    if (v !== deskMinH) { deskMinH = v; applyMinH(); }
-  }
-
   function setMinH(h) {
     // 最高到 main 的一半
     const main = deskBar.parentElement.clientHeight;
     let max = Math.round(main * 0.5);
     deskMinH = deskHDef = Math.round(Math.max(DESK_MIN_H, Math.min(h, max)));
-    if (active?.remoteId) deskHs[active.remoteId] = deskMinH;
     applyMinH();
   }
 
@@ -397,9 +389,8 @@
     const h0 = dInput.offsetHeight;
     dragY(e, (dy) => setMinH(h0 - dy));
   });
-  $('#dResize').addEventListener('dblclick', () => { // 只恢复这个标签
-    deskMinH = DESK_MIN_H;
-    if (active?.remoteId) deskHs[active.remoteId] = deskMinH;
+  $('#dResize').addEventListener('dblclick', () => {
+    deskMinH = deskHDef = DESK_MIN_H;
     applyMinH();
     saveDeskPos();
     dInput.focus();
