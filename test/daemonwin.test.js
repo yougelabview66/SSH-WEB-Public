@@ -39,6 +39,7 @@ fs.mkdirSync(shHome);
 fs.writeFileSync(path.join(shHome, '.profile'), 'PS1="$(printf \'\\033]9;9;\')\\$PWD$(printf \'\\007\')$ "\n');
 
 let conns = [], shells = 0, bridges = [], watchCh = null, kills = [];
+let slowOut = 0; // 主机网络慢：bridge 的每块输出晚这么多毫秒到 (接上常驻会话时的补发要一会儿才收完)
 new Server({ hostKeys: [hostKey()] }, (c) => {
   conns.push(c);
   c.on('error', () => {});
@@ -57,7 +58,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
         bridges.push({ cmd, exe: m[1] });
         const pr = spawn(BIN, ['bridge'], { env: { ...process.env, SSHWEBD_HOME: dhome, SSHWEBD_IDLE: '3s', SHELL: '/bin/sh', HOME: shHome, ENV: '' } });
         ch.on('data', (d) => pr.stdin.write(d));
-        pr.stdout.on('data', (d) => { try { ch.write(d); } catch {} });
+        let q = Promise.resolve();
+        pr.stdout.on('data', (d) => { const w = () => { try { ch.write(d); } catch {} }; if (!slowOut) return w(); q = q.then(() => new Promise((r) => setTimeout(() => { w(); r(); }, slowOut))); });
         pr.on('exit', (code) => { try { ch.exit(code || 0); ch.end(); } catch {} });
         ch.on('close', () => pr.kill('SIGKILL'));
         return;
@@ -201,7 +203,7 @@ run(async () => {
   await fetch(BASE + '/api/sessions/' + sid0, { method: 'DELETE' });
   c0.ws.close();
   await wait(800);
-  const b = tab(host.id, 'DW');
+  let b = tab(host.id, 'DW');
   await until(() => b.prompts.length, 15000);
   const pr0 = b.prompts[0] || {};
   const list0 = pr0.sessions || [];
@@ -216,6 +218,55 @@ run(async () => {
   b.send({ type: 'daemon-pick-response', id: '1' });
   await until(() => b.out.includes('after-drop-2') && b.last('status')?.status === 'connected', 10000);
   ok(b.out.includes('接上常驻会话 1') && b.out.includes('hi-42') && b.out.includes('after-drop-2'), '选 1：接上，之前的输出全部补发');
+
+  // ---- 3b. 右边栏 / 文件面板的项目目录 (Windows 读不到进程的目录，靠钩子报的和 shell 报的)：
+  // 刚接上旧的常驻会话就来问 (服务重启后第一次打开)，shell 报的目录在补发的输出里，等补发收完、处理完再看
+  // (项目负责人「第一次打开旧的会话是不准的，关掉后面打开，项目文件目录又是准的了」：以前读到的是空的，退回主目录)
+  const pinfo = (id) => fetch(BASE + '/api/project/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sid: id, dir: '' }) }).then((r) => r.json());
+  // 接上一个会话：连上的那一刻马上问项目目录 (同网页上一打开就点右边栏)
+  const attachAsk = async () => {
+    const t = tab(host.id, 'DW');
+    let id = '';
+    const first = new Promise((resolve) => t.ws.on('message', (x, bin) => {
+      if (bin) return;
+      const m = JSON.parse(x);
+      if (m.type === 'attached') id = m.session?.id;
+      if (m.type === 'status' && m.status === 'connected') resolve(pinfo(id));
+    }));
+    await until(() => t.prompts.length, 15000);
+    t.send({ type: 'daemon-pick-response', id: '1' });
+    const pi = await Promise.race([first, wait(20000).then(() => ({}))]);
+    await until(() => t.last('status')?.status === 'connected', 15000);
+    return { t, id, pi };
+  };
+  const closeTab = async (t) => { await fetch(BASE + '/api/sessions/' + t.msgs.find((m) => m.type === 'attached')?.session?.id, { method: 'DELETE' }); t.ws.close(); await wait(800); };
+  b.type('cd /tmp; seq 1 200000\r'); // 补发的 1MB 几乎都是这些数字，最后是回到提示符时报的 /tmp
+  await until(() => /\n200000\r?\n/.test(b.out) && /\$ $/.test(b.out), 30000);
+  await closeTab(b);
+  slowOut = 40;
+  let x = await attachAsk();
+  ok(x.pi.source === 'terminal' && /tmp/.test(x.pi.root || ''), '刚接上旧的常驻会话就问项目目录 (补发还没收完)：等补发处理完，是 shell 报的 /tmp，不是主目录: ' + JSON.stringify(x.pi));
+  slowOut = 0;
+  // Agent 还在跑 (屏幕上是它的界面，光标不在提示符上)：用钩子报过的 Agent 目录 (`cd 某处; claude` 这样启动的，shell 报的是 cd 之前的)
+  x.t.type("cd /var; printf 'AGENT-UI\\n'; sleep 10\r");
+  await until(() => x.t.out.includes('AGENT-UI'), 5000);
+  await wait(1000);
+  watchCh?.write(JSON.stringify({ v: 2, t: Math.floor(Date.now() / 1000), agent: 'claude', tabs: x.id, pane: '', hook_event_name: 'UserPromptSubmit', prompt: '改代码', cwd: '/home/demo/agentproj' }) + '\n');
+  await wait(800);
+  let pi3 = await pinfo(x.id);
+  ok(pi3.source === 'agent' && pi3.root === '/home/demo/agentproj', '钩子报了 Agent 干活的目录：用它: ' + JSON.stringify(pi3));
+  await closeTab(x.t);
+  slowOut = 40;
+  x = await attachAsk();
+  slowOut = 0;
+  ok(x.pi.source === 'agent' && x.pi.root === '/home/demo/agentproj', '再接上 (钩子还没报)：Agent 还在跑，用钩子以前报过的 Agent 目录，不用 shell 报的 /tmp: ' + JSON.stringify(x.pi));
+  // Agent 退出、回到提示符 (shell 报了 cd 过去的 /var)：项目目录换成 /var，告诉网页 (右边栏开着就重新读)
+  const n0 = x.t.msgs.length;
+  await until(() => x.t.msgs.slice(n0).some((m) => m.type === 'agent-cwd'), 15000);
+  pi3 = await pinfo(x.id);
+  ok(x.t.msgs.slice(n0).some((m) => m.type === 'agent-cwd') && pi3.source === 'terminal' && /var/.test(pi3.root || ''),
+    '回到提示符、shell 报了新的目录：告诉网页，项目目录换成 /var: ' + JSON.stringify(pi3));
+  b = x.t;
 
   // ---- 4. exit：常驻会话结束
   b.type('exit 5\r');
