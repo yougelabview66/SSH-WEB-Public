@@ -1,5 +1,22 @@
   // ------------------------------------------------------------ 终端会话
 
+  // 补 xterm 6 的一个毛病：终端滚动条的位置有时没跟上缓冲区 (项目负责人 Windows 主机上「调整输入框大小的时候，
+  // 回到实时画面的按钮出现了，但是又是在实时画面的」「点击回到实时之后按钮一直都在」)。
+  // xterm 在终端里滚过一次 (滚轮、回到最底下) 后记下 _latestYDisp，之后行数变化等引起的同步 (queueSync) 拿这个旧值去比，
+  // 不再改滚动条的位置。终端变矮、光标在最后一行时 (Windows 主机上 Claude Code 常这样) 缓冲区跟着往下挪了几行，
+  // 滚动条还停在原来的位置；下一次滚轮 (哪怕往下滚) 就按滚动条把画面拉回上面几行，还当成「在往上翻」，
+  // 新输出也不跟到底 —— 右下角一直显示「回到实时画面」。xterm 6.1 测试版里还是这样。
+  // 改成：不是滚动条自己滚出来的同步，一律按缓冲区现在的位置摆滚动条
+  function fixViewportSync(term) {
+    const vp = term._core?._viewport;
+    if (!vp || typeof vp.queueSync !== 'function') return;
+    const queueSync = vp.queueSync.bind(vp);
+    vp.queueSync = (ydisp) => {
+      if (ydisp === undefined) vp._latestYDisp = undefined;
+      return queueSync(ydisp);
+    };
+  }
+
   // restore: 服务端已有的后台会话信息 (刷新 / 重新打开浏览器时恢复)
   function openSession(params, title, connType, restore) {
     $('#empty').classList.add('hidden');
@@ -34,6 +51,7 @@
     s.fit.fit = () => mirrorFit(s, rawFit); // 被别的设备锁住时按它的行列镜像显示 (见 42-owner.js)
     s.term.loadAddon(new WebLinksAddon.WebLinksAddon());
     s.term.open(s.box);
+    fixViewportSync(s.term);
     agentMouse(s); // 各 Agent 的鼠标处理 (见 09-agents.js)
     // 程序退出时的终端型号询问 (DA，ESC [ c) 不回答：Codex 退出时先弹出键盘增强设置 (ESC [ < u，只有退出时才发)、关掉括号粘贴等，
     // 接着问一次终端型号就退出了，不等回答 (实测 Codex 0.166)。回答 (ESC [ ? 1 ; 2 c) 晚到一点就落进 shell：

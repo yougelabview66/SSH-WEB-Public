@@ -400,6 +400,9 @@
     if (!s.scrollView) return;
     s.scrollView.remove();
     s.scrollView = null;
+    // 回到实时画面：终端自己的滚动区也回到最底下 (历史视图的最后一屏就是它的最底下；滚动区被滚上去过的话，
+    // 以前关了历史视图右下角还留着一个「回到实时画面」)
+    scrollTermToBottom(s);
     syncLsBars();
     if (s === active) focusTerm(s);
   }
