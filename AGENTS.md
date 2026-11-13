@@ -120,7 +120,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 服务端（`lib/git-changes.js` 的 `termDir`）：钩子这次连接里没报过目录时先等补发收完、处理完（`daemon.js` 的 `settleOutput`：等 `replayed` + `term.write('')`，最多 6 秒）；再看这个常驻会话里钩子以前报过、存下来的 Agent 目录（`daemonAgentCwd`，`agentInfo` / `store.daemonInfo` 的 cwd，报过退出的不算）。shell 报的和记下的对不上时：光标在 shell 提示符上（`atShellPrompt`）用 shell 报的，屏幕上是程序的界面用记下的。Linux 读 /proc 读不到时（macOS 等）也走这里。shell 报了新目录、这次连接里钩子没报过目录时发 `agent-cwd` 给网页（`session/index.js` 的 `noteTermCwd`，补发中的不算），右边栏开着就重新读。
   - 顺带修了「光标停在 shell 提示符上」的判断（`agent-sessions.js` 的 `atPromptRow`，Windows 上认 Agent 退出、「继续」也用它）：以前记的是报目录时的行号数字（`baseY + cursorY`），服务端的终端滚动记录满了以后（最多 SCROLLBACK 行，开久了的会话、补发 1MB 的都会满）行号不再往上加，光标停在哪一行都和它相等，在跑的 Agent 被当成停在提示符上。现在 `promptRow` 是 xterm 标记（`registerMarker`）的行号，跟着行走，那一行被挤掉就作废（`session/index.js`）。
   - 网页：同 v1.85.29（文件面板每次打开先 `projInfo` 再列，`rbFollowRoot`）。版本号跳过 1.85.29：app.js 按版本号长期缓存，用过的号再用浏览器可能拿旧的。
-  - 测试：daemonwin 加了 3b（主机网络慢、补发 1MB 时刚接上就问：等补发处理完是 shell 报的 /tmp；Agent 还在跑时再接上用钩子以前报的目录；回到提示符报了新目录时发 `agent-cwd`、换成新目录）；sftpproj、sftpwin 同 v1.85.29。daemonwin 3b 的第一项在 v1.85.28 的服务端上失败（刚接上就问，给的是主目录 `/C:/Users/me`，同项目负责人看到的）。两台测试机一起跑全套 103 组：102 组通过，sendgap 在测试机1 上回车 44~47ms 后写（机器时序，同以前），测试机2 上重跑通过。
+  - 测试：daemonwin 加了 3b（主机网络慢、补发 1MB 时刚接上就问：等补发处理完是 shell 报的 /tmp；Agent 还在跑时再接上用钩子以前报的目录；回到提示符报了新目录时发 `agent-cwd`、换成新目录）；sftpproj、sftpwin 同 v1.85.29。daemonwin 3b 的第一项在 v1.85.28 的服务端上失败（刚接上就问，给的是主目录 `/C:/Users/me`，同项目负责人看到的）。两台测试机一起跑全套 103 组：102 组通过，sendgap 在测试机1 上回车 44~47ms 后写（机器时序，同以前），测试机2 上重跑通过。项目负责人 2026-11-13 更新后在 Windows 主机上试了，说「暂时没问题路径显示都正确」。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
