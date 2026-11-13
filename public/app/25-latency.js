@@ -153,29 +153,15 @@
       open: false,
       path: '',
       seq: 0,
-      opens: 0,
       toggle() {
         self.open = !self.open;
         if (self.open) {
           s.el.appendChild(el);
-          self.loadProject();
+          if (!self.loaded) self.load('');
         } else {
           el.remove();
           focusTerm(s);
         }
-      },
-      // 每次打开都从这个标签的项目目录开始 (和右边栏「项目」同一个目录：Agent 干活的目录 / 终端所在目录 / 手动指定的，
-      // 是 git 仓库就用仓库根目录，见 66-right-bar.js 的 projInfo)；找不到就用主目录 (以前一直是主目录)。
-      // 找的过程中自己进了别的文件夹 / 关掉了面板，就不再跳过去
-      async loadProject() {
-        if (!s.sid) return self.load('');
-        const my = ++self.opens, seq = self.seq;
-        list.innerHTML = '<div class="sftp-msg">加载中…</div>';
-        let root = '';
-        try { root = (await projInfo(s)).root || ''; } catch {}
-        if (my !== self.opens || seq !== self.seq || !self.open) return;
-        self.load(root);
-        if (root) rbFollowRoot(s, root);
       },
       async load(p) {
         if (!s.sid) { list.innerHTML = '<div class="sftp-msg">会话未连接</div>'; return; }
