@@ -189,7 +189,12 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 #terms { flex: 1; position: relative; background: var(--term-bg); min-height: 0; isolation: isolate; }
 .term { position: absolute; inset: 0; display: none; }
 .term.active { display: flex; }
-.reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 7; } /* 在锁住的提示 (.owner-notice) 上面 */
+/* 在锁住的提示 (.owner-notice)、历史视图 (.lscroll，20)、手机上盖满终端区的文件面板 / 性能监控 (21) 上面：
+   以前是 7，历史视图开着时断了线，右下角的连接状态被历史视图盖住看不见 */
+.reconnect { position: absolute; right: 16px; bottom: 16px; z-index: 22; }
+/* 右下角有「回到实时画面」(历史视图里的、终端往上翻着 / tmux 复制模式时的) 时，连接状态放在它上面，不叠在一起 */
+.term-box:has(> .lscroll, > .tmux-exit:not(.hidden)) > .reconnect { right: 18px; bottom: 46px; }
+.term-box:has(> .reconnect) > .lscroll > .font-toast { bottom: 90px; } /* 历史视图里的「已复制」再往上让 */
 /* 连不上时的状态都在这里 (见 10-session.js 的 syncConnHint / renderReconnect)，终端正中不另外提示：
    - 网页和服务端的连接断了 (能点)：整条绿色按钮，转圈 +「正在连接… 点击重连」，同以前的「重新连接」按钮那么大
      (项目负责人「最好是能有之前的重连按钮的大小」；v1.85.18 只有「点击重连」一小块是绿的，嫌小)
@@ -414,7 +419,9 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 .fp-md ul, .fp-md ol { padding-left: 1.6em; }
 
 @media (max-width: 760px) {
-  .sftp { position: absolute; inset: 0; width: auto; z-index: 6; border-left: none; }
+  /* 盖满终端区：层级要在历史视图 (.lscroll，20) 上面 —— 以前是 6，历史视图开着时点 📁 面板打开了却压在它下面看不见，
+     点「回到实时画面」才露出来 (项目负责人手机上反馈)。历史视图留在底下，关掉面板回到刚才翻到的地方 (同电脑上) */
+  .sftp { position: absolute; inset: 0; width: auto; z-index: 21; border-left: none; }
   .frow .fops { display: flex; }
   .fpreview { padding: 0; }
   .fp-card { width: 100%; height: 100%; border-radius: 0; border: none; }
@@ -671,7 +678,7 @@ body.no-select { user-select: none; -webkit-user-select: none; }
 .mon .err { color: var(--danger); margin-top: 10px; }
 
 @media (max-width: 760px) {
-  .mon { position: absolute; inset: 0; width: auto; z-index: 6; font-size: 13px; }
+  .mon { position: absolute; inset: 0; width: auto; z-index: 21; font-size: 13px; } /* 在历史视图上面，同 .sftp */
 }
 
 /* 恢复会话提示 */
@@ -805,6 +812,9 @@ body.no-select { user-select: none; -webkit-user-select: none; }
   .ls-body { padding-bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 120px); }
   /* 「已复制」提示挪到按钮上面，别被盖住 */
   .lscroll > .font-toast { right: 28px; bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 52px); }
+  /* 连接状态放在「回到实时画面」(44px) 上面，「已复制」再往上 (同上面电脑的那两条) */
+  .term-box:has(> .lscroll, > .tmux-exit:not(.hidden)) > .reconnect { right: 28px; bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 54px); }
+  .term-box:has(> .reconnect) > .lscroll > .font-toast { bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 102px); }
 }
 /* 提示都在终端正中 (以前 40% 高，手机、电脑上看着都偏上，项目负责人反馈)；锁住的提示也在正中，显示着时挪到它下面 (见上面 .owner-notice 那条)。
    历史视图里的「已复制」照旧在右下角 (见 .lscroll > .font-toast) */
