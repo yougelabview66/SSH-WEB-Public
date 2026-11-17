@@ -44,7 +44,12 @@ function runOne(name) {
     });
     let srvErr = '';
     srv.stderr.on('data', (d) => { srvErr += d; });
-    const done = (res) => { srv.kill(); fs.rmSync(data, { recursive: true, force: true }); resolve(res); };
+    // 等服务退出了再删它的数据目录：服务停止时还会写文件 (开着的标签，见 lib/session/index.js 的 writeTabs)，删到一半写进来会报目录不空
+    const done = (res) => {
+      const rm = () => { clearTimeout(t); try { fs.rmSync(data, { recursive: true, force: true }); } catch {} resolve(res); };
+      const t = setTimeout(rm, 5000);
+      if (srv.exitCode !== null || srv.signalCode !== null) rm(); else { srv.once('exit', rm); srv.kill(); }
+    };
     try { await waitUp(url); } catch (e) { return done({ name, pass: 0, fail: 1, out: e.message + '\n' + srvErr }); }
     const t0 = Date.now();
     const t = spawn(process.execPath, [path.join(__dirname, name + '.test.js')], { cwd: ROOT, env: { ...process.env, SSHWEB_URL: url } });

@@ -25,7 +25,7 @@ const { PORT, HOST, BG_TIMEOUT_HOURS, VERSION } = require('./lib/config');
 const auth = require('./lib/auth');
 const { createApp } = require('./lib/http');
 const { attachWebSocket } = require('./lib/ws');
-const { sessions, setPush } = require('./lib/session');
+const { sessions, setPush, restoreTabs, writeTabs } = require('./lib/session');
 const forward = require('./lib/forward');
 
 let ws = null;
@@ -69,6 +69,9 @@ if (auth.PLACEHOLDER_PASSWORD) {
   process.exit(1);
 }
 
+// 上次开着的主机标签 (NAS 定时关机再开机、更新容器后) 照原样恢复，开始监听之前就建好：网页一连上就接得上 (见 lib/session/index.js 的 restoreTabs)
+restoreTabs();
+
 server.listen(PORT, HOST, () => {
   console.log(`SSH-WEB v${VERSION} 已启动: http://${HOST}:${PORT}`);
   if (!auth.authEnabled) {
@@ -78,12 +81,13 @@ server.listen(PORT, HOST, () => {
   }
 });
 
-// 服务停止 (如更新容器) 时只断开连接，不通知浏览器关闭标签；重新启动后浏览器会提示会话已不存在并可重新连接
+// 服务停止 (NAS 关机、更新容器) 时只断开连接，不通知浏览器关闭标签；开着的标签记在 open-tabs.json，重新启动后照原样恢复、重新连上
 // 意外错误只记录日志，不让进程退出 (否则所有后台会话都会断开)
 process.on('unhandledRejection', (e) => console.error('[未处理的异步错误]', e));
 process.on('uncaughtException', (e) => console.error('[未捕获的异常]', e));
 
 const shutdown = () => {
+  try { writeTabs(); } catch {} // 还没来得及记的变化马上记下 (平时 1 秒内合成一次)
   for (const s of sessions.values()) s.closeConn();
   ws.wss.clients.forEach((c) => c.close());
   server.close(() => process.exit(0));
