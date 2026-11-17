@@ -190,8 +190,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 /* 鼠标移上去：同别的按钮，底下一块背景 (项目负责人「其他的按钮鼠标移到按钮的时候有一个背景框选的效果，但是主机标签的关闭按钮没有」)。
    半透明灰：深色 / 浅色主题、当前标签的淡蓝底上都看得出；只给有鼠标的设备 (手机点过以后 :hover 会一直留着) */
 @media (hover: hover) { .tab .x { border-radius: 4px; } .tab .x:hover { background: rgba(127, 127, 127, .22); } }
-/* 电脑：× 加宽到 22px，背景块宽一点 (项目负责人「宽一点」；原来约 16px 宽)，往标签右边空白多伸 3px，标签只宽一点点 */
-@media (pointer: fine) { .tab .x { min-width: 22px; padding: 0 6px; margin-right: -3px; } }
+/* 电脑：× 加宽到 24px，背景块宽一点 (项目负责人「宽一点」「修改成 24px」；原来约 16px 宽)，往标签右边空白多伸 4px，标签只宽一点点 */
+@media (pointer: fine) { .tab .x { min-width: 24px; padding: 0 6px; margin-right: -4px; } }
 /* 手机 / 平板：× 加宽到手指点得准 (原来只有十几像素宽，点标签时容易点到)；v1.85.36 试过 28px，项目负责人让改回 32px (v1.85.37) */
 @media (pointer: coarse) { .tab .x { padding: 0 10px; min-width: 32px; margin-right: -6px; } }
 /* 标签不超过标签栏本身的宽度 (手机上标签栏只剩 200px 左右，× 加宽后长名字的标签会比它还宽、怎么滚都露不全)：
