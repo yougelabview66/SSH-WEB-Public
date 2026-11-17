@@ -118,7 +118,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await m.locator('.tab').first().tap(); await wait(400);
   ok(await txt() === 'draft', '切回原标签草稿还在');
   const xw = await m.evaluate(() => Math.round(document.querySelector('.tab .x').getBoundingClientRect().width));
-  ok(xw === 28, `手机：标签上的 × 宽 28px (${xw})`);
+  ok(xw === 32, `手机：标签上的 × 宽 32px (${xw})`);
   // 点 × 照样是关闭 (标签文字挂了 click 跟 × 比触摸校正之后，× 本身不受影响)：先问一句，取消就不关
   let asked = '';
   m.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
