@@ -193,7 +193,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 /* 电脑：× 加宽到 24px，背景块宽一点 (项目负责人「宽一点」「修改成 24px」；原来约 16px 宽)，往标签右边空白多伸 4px，标签只宽一点点 */
 @media (pointer: fine) { .tab .x { min-width: 24px; padding: 0 6px; margin-right: -4px; } }
 /* 手机 / 平板：× 加宽到手指点得准 (原来只有十几像素宽，点标签时容易点到)；v1.85.36 试过 28px，项目负责人让改回 32px (v1.85.37) */
-@media (pointer: coarse) { .tab .x { padding: 0 10px; min-width: 32px; margin-right: -6px; } }
+/* v1.85.52：宽度不变，左边空白少 2px (内边距左 8 右 12)，× 离标题近一点 (项目负责人「左边空白减掉 2px 我看一下效果」) */
+@media (pointer: coarse) { .tab .x { padding: 0 12px 0 8px; min-width: 32px; margin-right: -6px; } }
 /* 标签不超过标签栏本身的宽度 (手机上标签栏只剩 200px 左右，× 加宽后长名字的标签会比它还宽、怎么滚都露不全)：
    放不下时标题省略号截短 */
 .tab { max-width: min(220px, 100%); }
