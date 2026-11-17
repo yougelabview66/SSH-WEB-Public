@@ -4,7 +4,8 @@
   //   点文件预览，「⋯」里发路径给 Agent / 复制路径 / 下载 / 看改动；顶部搜索框 = 快速打开 (按文件名模糊搜索，↑↓ 选、回车打开，
   //   最近打开的排前面；电脑上 Ctrl+Shift+P 直接跳到这里)。
   // 「改动」：改了哪些文件 (带增删行数)，点开看红绿对比；点一行写批注 (电脑上 Shift + 点 = 选一段)，「发给 Agent」整理成一段话填进输入框 (不发送)。
-  // 电脑：展开时固定在右边 (终端变窄，左边缘拖动调宽度，拖的时候终端先不重排、松手再排)，最右边的「»」收起成右边缘一列图标 (点哪个展开到哪个)；
+  // 电脑：展开时固定在右边 (终端变窄，左边缘拖动调宽度，拖的时候终端先不重排、松手再排)，最右边的「»」收起成右边缘一列图标 (点哪个展开到哪个)，
+  //   这列图标只在这个标签的项目有改动时显示 (没改动就藏起来，从「⋯ 更多」或 Ctrl+Shift+P 打开)；
   // 手机：全屏，最右边同样是「»」收起 (手机上没有右边缘那列图标，收起就是关掉，从「⋯ 更多」再打开)。
   // Agent 做完时 (状态变成「完成」) 右边栏开着就刷新
   const rightBar = $('#rightBar'), rightRail = $('#rightRail');
@@ -46,10 +47,13 @@
     return Math.max(300, Math.min(Math.round(innerWidth * 0.6), Math.round(innerWidth - sw - 360)));
   }
   function applyRb() {
-    const on = rbState === 'open' && !!active;
+    const on = rbState === 'open' && !!active, n = active?.gitCount || 0;
     rightBar.classList.toggle('hidden', !on);
     rightBar.classList.toggle('mobile', isTouch);
-    rightRail.classList.toggle('hidden', !(rbState === 'collapsed' && active && !isTouch));
+    // 收起时右边缘那列图标只在这个标签的项目有改动时显示 (项目负责人「有改动文件才显示，没有的话不显示」)：
+    // 没改动、不是 git 仓库、还没读到都不显示
+    rightRail.classList.toggle('hidden', !(rbState === 'collapsed' && active && !isTouch && n > 0));
+    rightRail.querySelectorAll('.rb-count').forEach((b) => { b.textContent = n || ''; });
     rightBar.querySelectorAll('.rb-tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === rbTab));
     rightBar.querySelectorAll('.rb-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.tab !== rbTab));
     if (!isTouch && !rbResizing) rightBar.style.width = Math.min(Math.max(+lsGet('sshweb.rbW', 440) || 440, 300), rbMax()) + 'px'; // 拖着的时候不改回去
@@ -74,7 +78,28 @@
     if (rbState === 'closed' || !active) return;
     if (force || rb.s !== active) { rb.s = active; rbDir.value = active.projDir || ''; projLoad(); }
   }
-  setInterval(() => { if (!document.hidden) rbSync(false); }, 500); // 页面在后台不跑 (手机省电)；回到前台下一次就同步上
+  setInterval(() => { if (!document.hidden) { rbSync(false); gitPoll(); } }, 500); // 页面在后台不跑 (手机省电)；回到前台下一次就同步上
+
+  // 改动数记在标签上 (s.gitCount，读到的时间 s.gitAt)，右边缘的图标按正在看的标签的显示，切回来马上就对
+  function setGitCount(s, n) {
+    s.gitAt = Date.now();
+    if (s.gitCount === n) return;
+    s.gitCount = n;
+    if (s === active) applyRb();
+  }
+  // 收起时隔 30 秒查一下正在看的标签有没有改动 (只查改动，不读文件树)：在终端里自己改了、提交了，没等到 Agent 报「完成」，
+  // 右边缘的图标也跟得上 (该出来的出来、该藏的藏起来)。展开时有「⟳」，关着时不查
+  const GIT_POLL_MS = 30000;
+  async function gitPoll() {
+    const s = active;
+    if (rbState !== 'collapsed' || isTouch || !s?.sid || s.gitBusy || Date.now() - (s.gitAt || 0) < GIT_POLL_MS) return;
+    const my = rb.seq;
+    s.gitBusy = true; s.gitAt = Date.now();
+    try {
+      const d = await api('POST', '/api/git/status', { sid: s.sid, dir: s.projDir || '' });
+      if (rb.s !== s || my === rb.seq) setGitCount(s, d.files?.length || 0); // 这期间右边栏自己重新读了这个标签：以那次的为准
+    } catch {} finally { s.gitBusy = false; }
+  }
 
   // Agent 做完了：右边栏开着、是这个标签，就刷新 (改动列表、文件树)
   function gitOnState(s, m) {
@@ -87,6 +112,7 @@
   async function projLoad(keep) {
     const s = rb.s, my = ++rb.seq;
     if (!s?.sid) { pfBody.innerHTML = gpBody.innerHTML = '<div class="gp-msg">这个标签没连上</div>'; return; }
+    s.gitAt = Date.now(); // 正在读：收起时的定时查改动先不查
     if (!keep || !s.proj) { pfBody.innerHTML = gpBody.innerHTML = '<div class="gp-msg">正在读取…</div>'; }
     try {
       const info = await projInfo(s);
@@ -99,11 +125,12 @@
       if (my !== rb.seq || s !== rb.s) return;
       gp.data.root = info.root; // 和文件树用同一种写法 (SFTP 路径)
       rightBar.querySelectorAll('.rb-count').forEach((b) => { b.textContent = gp.data.files?.length || ''; });
-      rightRail.querySelectorAll('.rb-count').forEach((b) => { b.textContent = gp.data.files?.length || ''; });
+      setGitCount(s, gp.data.files?.length || 0); // 右边缘的图标 (见 applyRb)
       if (keep) { await Promise.all([...s.pf.kids.keys()].map((rel) => pfFetch(s, rel).catch(() => s.pf.kids.delete(rel)))); s.allFiles = null; } // 展开过的文件夹一起重新读
       if (gp.file) { const f = gp.data.files?.find((x) => x.path === gp.file.path); if (f) return gpOpenFile(f, true); gp.file = null; }
       pfRender(); gpRender();
     } catch (e) {
+      if (my === rb.seq) setGitCount(s, 0); // 读不出来：右边缘的图标不显示
       if (my === rb.seq) pfBody.innerHTML = gpBody.innerHTML = `<div class="gp-msg err">读取失败：${esc(e.message)}<br><span class="hint">可以在上面填项目目录，回车</span></div>`;
     }
   }

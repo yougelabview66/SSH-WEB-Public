@@ -231,7 +231,8 @@ run(async () => {
   const rail = await p.$$eval('#rightRail button', (xs) => xs.map((x) => [x.dataset.tab, x.textContent.trim()]));
   ok(await p.isHidden(RB) && JSON.stringify(rail) === JSON.stringify([['files', ''], ['git', '5']]) && await termW() > w0 - 100, '「»」收起：右边缘一列两个图标 (改动带数字)，终端恢复宽度: ' + JSON.stringify(rail));
   await p.screenshot({ path: shot('rb-collapsed.png') });
-  await p.reload(); await p.waitForSelector('.tab.active .dot.ok'); await wait(1500);
+  await p.reload(); await p.waitForSelector('.tab.active .dot.ok');
+  await p.waitForSelector('#rightRail:not(.hidden)', { timeout: 8000 }).catch(() => {}); // 读到有改动才显示
   ok(await p.isVisible('#rightRail'), '刷新页面后还是收起的状态');
   await p.click('#rightRail [data-tab=files]'); await p.waitForSelector(`${RB} .pf-row`);
   ok(await p.evaluate(() => document.querySelector('#rightBar .rb-tabs .on').dataset.tab) === 'files' && Math.round((await p.locator(RB).boundingBox()).width) === nw, '点图标：展开到对应的选项卡，宽度还是拖过的');
@@ -312,6 +313,33 @@ run(async () => {
   await m.tap('#btnMore'); await m.tap('#btnProj'); await m.waitForSelector(RB);
   await m.tap(`${RB} [data-a=collapse]`); await wait(400);
   ok(await m.isHidden(RB) && await m.isHidden('#rightRail'), '手机：点「»」收起 = 右边栏关掉 (手机上没有右边缘那列图标)');
+
+  // ======== 电脑：收起时右边缘那列图标只在有改动时显示 (项目负责人「有改动文件才显示，没有的话不显示」)
+  await p.bringToFront();
+  await p.click(`${RB} [data-a=collapse]`);
+  await p.waitForSelector('#rightRail:not(.hidden)', { timeout: 8000 }).catch(() => {});
+  const n0 = await p.textContent('#rightRail [data-tab=git] .rb-count').catch(() => '');
+  ok(await p.isVisible('#rightRail') && /^[1-9]\d*$/.test(n0), '有改动：收起后右边缘显示图标，带改动数: ' + n0);
+  // 收起时 30 秒查一次改动：把网页的时钟往前拨 31 秒
+  await p.evaluate(() => { window.__shift = 0; const real = Date.now; Date.now = () => real() + window.__shift; });
+  g('add', '-A'); g('commit', '-qm', 'clean'); // 在终端里全部提交了：没改动了
+  await p.evaluate(() => { window.__shift += 31000; });
+  await p.waitForSelector('#rightRail.hidden', { state: 'attached', timeout: 8000 }).catch(() => {});
+  ok(await p.isHidden('#rightRail') && await p.isHidden(RB), '全部提交了、没改动：过一会儿右边缘的图标藏起来 (不等 Agent 报「完成」)');
+  await wait(1000);
+  ok(await p.isHidden('#rightRail'), '没改动：图标一直藏着');
+  fs.writeFileSync(path.join(repo, 'after-clean.txt'), 'new\n');
+  await p.evaluate(() => { window.__shift += 31000; });
+  await p.waitForSelector('#rightRail:not(.hidden)', { timeout: 8000 }).catch(() => {});
+  ok(await p.isVisible('#rightRail') && await p.textContent('#rightRail [data-tab=git] .rb-count') === '1', '又有改动了：图标再出来，改动数是 1');
+  // 刷新页面、仓库没改动：收起状态下也不显示；从「⋯ 更多」照样打开
+  g('add', '-A'); g('commit', '-qm', 'clean2');
+  await p.reload(); await p.waitForSelector('.tab.active .dot.ok'); await wait(3000);
+  ok(await p.isHidden('#rightRail') && await p.evaluate(() => localStorage.getItem('sshweb.rbState')) === 'collapsed', '刷新页面、没改动：还是收起的状态，右边缘不显示图标');
+  await p.click('#btnMore'); await p.click('#btnProj'); await p.waitForSelector(`${RB} .pf-row`, { timeout: 8000 }).catch(() => {});
+  ok(await p.isVisible(RB) && await p.isHidden('#rightRail'), '没改动时从「⋯ 更多 → 项目文件」打开右边栏');
+  await p.click(`${RB} [data-a=collapse]`); await wait(800);
+  ok(await p.isHidden(RB) && await p.isHidden('#rightRail'), '没改动时点「»」收起：右边栏收起，右边缘也不显示图标');
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
