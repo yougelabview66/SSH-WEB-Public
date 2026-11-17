@@ -177,9 +177,10 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .tab .dot.ok { background: var(--accent); }
 .tab .dot.bad { background: var(--danger); }
 .tab .title { overflow: hidden; text-overflow: ellipsis; }
-/* 正在干活的标签：标题后面 (铃铛的位置) 画在跑的 Agent 的标志，慢慢一明一暗 (见 17-tabs.js 的 paintTabAgent)；不随标题截短 */
+/* 正在干活的标签：标题后面 (铃铛的位置) 画在跑的 Agent 的标志，慢慢一明一暗 (见 17-tabs.js 的 paintTabAgent)；不随标题截短。
+   16px：画出来约 15px，和铃铛 🔔 一样大 (v1.85.35 是 13px，画出来只有 11px，项目负责人「图标那么大，看来不是很自然」) */
 .tab .tab-agent { display: inline-flex; align-items: center; flex: none; margin-left: -2px; }
-.tab .tab-agent .ag-logo { width: 13px; height: 13px; margin: 0; vertical-align: 0; animation: tab-agent 1.6s ease-in-out infinite; }
+.tab .tab-agent .ag-logo { width: 16px; height: 16px; margin: 0; vertical-align: 0; animation: tab-agent 1.6s ease-in-out infinite; }
 @keyframes tab-agent { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .tab .tab-agent .ag-logo { animation: none; } }
 .tab .x { background: none; border: none; padding: 0 4px; color: var(--muted); }

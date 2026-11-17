@@ -34,7 +34,7 @@ run(async () => {
     return { who: svg?.getAttribute('aria-label') || '', afterTitle: !a || (a.previousElementSibling?.classList.contains('title') && a.nextElementSibling?.classList.contains('x')),
       anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width) };
   }, i);
-  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '13x13' && x.dot === 'dot ok';
+  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '16x16' && x.dot === 'dot ok';
 
   let p = await open();
   await p.locator('.host', { hasText: 'ST' }).click(); await wait(1500);
@@ -47,7 +47,7 @@ run(async () => {
   streams[0].write(claudeScreen('✻ Frosting… (3s · ↓ 1k tokens)')); await wait(1500);
   ok(await chip(p) === '运行中', 'Claude 转圈 → 运行中 (服务端判断后推过来)');
   const i1 = await ic(p);
-  ok(isClaude(i1), 'Claude 运行中：标题后面画 Claude Code 的标志 (✳，13px，一明一暗)，左边的连接圆点不变: ' + JSON.stringify(i1));
+  ok(isClaude(i1), 'Claude 运行中：标题后面画 Claude Code 的标志 (✳，16px 同铃铛大小，一明一暗)，左边的连接圆点不变: ' + JSON.stringify(i1));
 
   // 关掉网页，期间 Claude 做完
   await p.close(); await wait(500);
