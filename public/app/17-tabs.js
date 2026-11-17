@@ -1,4 +1,16 @@
   // ------------------------------------------------------------ 标签：编号、改名、切换、关闭
+  // 标签底边一条色条显示 Agent 状态，颜色同状态卡片 (项目负责人「主机标签上面也能显示到像主机状态卡片一样的颜色状态，
+  // 但是不能够使用现在的连接指示灯」：左边的圆点是连接状态，绿 / 黄 / 红和状态的颜色是同一套，混在一起分不清；
+  // 底边原来是当前标签的蓝条，和淡蓝底重复，项目负责人「把色条搞去显示状态」)。
+  // 运行中黄色闪、完成绿色、待选择 / 报错红色；空闲、未连接不画。状态怎么算同状态卡片 (40-host-status.js 的 renderDeskTabs)
+  function paintTabStates() {
+    for (const s of sessions) {
+      const cls = s.sid && s.srvState ? s.srvState.cls : '';
+      const st = cls === 'run' || cls === 'done' || cls === 'bad' ? cls : '';
+      if ((s.tab.dataset.st || '') === st) continue;
+      if (st) s.tab.dataset.st = st; else delete s.tab.dataset.st;
+    }
+  }
   function setTabNumber(s, n) {
     s.n = n;
     s.title = `${s.baseTitle}-${s.suffix || n}`;

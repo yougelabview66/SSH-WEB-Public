@@ -18,7 +18,6 @@
   --term-fg: #e5e7eb;
   --tab-active-bg: #bfdbfe;
   --tab-active-fg: #1e3a8a;
-  --tab-active-bar: #3b82f6;
   --dir: #93c5fd;
   --warn-box-bg: rgba(239,68,68,.12);
   --warn-box-fg: #fecaca;
@@ -35,7 +34,7 @@
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
     --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
     --term-bg: #ffffff; --term-fg: #1f2328;
-    --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
+    --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
     --dl: #2a78d6; --ul: #eb6834;
     --git-mod: #895503; --git-add: #587c0c; --git-del: #ad0707; --git-ren: #007acc; --git-new: #007100; --git-ign: #8c8c8c;
@@ -48,7 +47,7 @@
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
   --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
   --term-bg: #ffffff; --term-fg: #1f2328;
-  --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
+  --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
   --dl: #2a78d6; --ul: #eb6834;
   --git-mod: #895503; --git-add: #587c0c; --git-del: #ad0707; --git-ren: #007acc; --git-new: #007100; --git-ign: #8c8c8c;
@@ -160,9 +159,9 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
   cursor: pointer; white-space: nowrap; color: var(--muted); max-width: 220px; }
 .tab { position: relative; opacity: .6; }
 .tab:hover { opacity: 1; background: var(--hover); }
-/* 当前标签：淡蓝底 + 深蓝粗体 (与表示连接状态的绿 / 黄 / 红区分开)，其他标签变暗 */
-.tab.active { background: var(--tab-active-bg); color: var(--tab-active-fg); opacity: 1; font-weight: 700;
-  box-shadow: inset 0 -3px 0 var(--tab-active-bar); }
+/* 当前标签：淡蓝底 + 深蓝粗体 (与表示连接状态的绿 / 黄 / 红区分开)，其他标签变暗。
+   以前底下还有一条蓝色粗线，和淡蓝底重复了，v1.85.34 起底边那条改成显示 Agent 状态 (见下面的 .tab[data-st]) */
+.tab.active { background: var(--tab-active-bg); color: var(--tab-active-fg); opacity: 1; font-weight: 700; }
 .tab.active .x { color: var(--tab-active-fg); }
 .tab.active .x:hover { color: var(--danger); }
 /* 状态点在淡蓝底上加深色描边 */
@@ -176,6 +175,14 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 .tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
 .tab .dot.ok { background: var(--accent); }
 .tab .dot.bad { background: var(--danger); }
+/* Agent 状态：标签底边一条色条，颜色同状态卡片 (左边的圆点是连接状态，不拿它表示；见 17-tabs.js 的 paintTabStates)。
+   不占宽度；所有标签都画，当前标签靠淡蓝底认 */
+.tab[data-st]::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; pointer-events: none; }
+.tab[data-st=run]::before { background: var(--warn); animation: dp-blink 1s ease-in-out infinite; }
+.tab[data-st=done]::before { background: var(--accent2); }
+.tab[data-st=bad]::before { background: var(--danger); }
+/* 别的标签整个是 60% 透明，色条跟着变淡 (深色主题下闪到暗的时候不太看得清)：有状态的标签亮一点 */
+.tab[data-st]:not(.active) { opacity: .85; }
 .tab .title { overflow: hidden; text-overflow: ellipsis; }
 .tab .x { background: none; border: none; padding: 0 4px; color: var(--muted); }
 .tab .x:hover { color: var(--danger); }
@@ -541,7 +548,7 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 .pip-app { box-sizing: border-box; min-height: 100vh; border: 1px solid var(--border); }
 .pip-app .hf-head { -webkit-app-region: drag; padding-top: 5px; padding-bottom: 5px; }
 .pip-app .hf-head button { -webkit-app-region: no-drag; }
-@media (prefers-reduced-motion: reduce) { .dp-tab .stt.run { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dp-tab .stt.run, .tab[data-st=run]::before { animation: none; } }
 #deskBar.float { position: absolute; left: 8px; right: 8px; z-index: 4; border: 1px solid var(--border);
   border-radius: 8px; box-shadow: 0 6px 24px var(--shadow); }
 #dGrip { flex-shrink: 0; align-self: stretch; width: 12px; margin-right: -2px; cursor: ns-resize; touch-action: none;
