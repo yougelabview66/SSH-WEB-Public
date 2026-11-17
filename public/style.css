@@ -184,6 +184,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 @keyframes tab-agent { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .tab .tab-agent .ag-logo { animation: none; } }
 .tab .x { background: none; border: none; padding: 0 4px; color: var(--muted); }
+/* 「×」这个字在字体里画得偏下 (比汉字、大写字母的中线低)，看着比标题文字低：往上挪 1px (项目负责人 iPhone、电脑上「× 比文字偏下」) */
+.tab .x { position: relative; top: -1px; }
 .tab .x:hover { color: var(--danger); }
 /* 手机 / 平板：× 加宽到手指点得准 (原来只有十几像素宽，点标签时容易点到)；v1.85.36 试过 28px，项目负责人让改回 32px (v1.85.37) */
 @media (pointer: coarse) { .tab .x { padding: 0 10px; min-width: 32px; margin-right: -6px; } }

@@ -119,6 +119,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(await txt() === 'draft', '切回原标签草稿还在');
   const xw = await m.evaluate(() => Math.round(document.querySelector('.tab .x').getBoundingClientRect().width));
   ok(xw === 32, `手机：标签上的 × 宽 32px (${xw})`);
+  const xdy = await m.evaluate(() => { const c = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }; const t = document.querySelector('.tab'); return c(t.querySelector('.x')) - c(t.querySelector('.title')); });
+  ok(Math.abs(xdy + 1) < 0.01, `手机：× 比标题往上挪 1px (「×」字本身画得偏下) (${xdy})`);
   // 点 × 照样是关闭 (标签文字挂了 click 跟 × 比触摸校正之后，× 本身不受影响)：先问一句，取消就不关
   let asked = '';
   m.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
