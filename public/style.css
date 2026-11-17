@@ -196,7 +196,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
 @media (pointer: fine) { .tab .x { min-width: 24px; padding: 0 6px; margin: 0 -4px 0 -2px; } }
 /* 手机 / 平板：× 加宽到手指点得准 (原来只有十几像素宽，点标签时容易点到)；v1.85.36 试过 28px，项目负责人让改回 32px (v1.85.37) */
 /* 离标题近 2px (项目负责人「左边空白减掉 2px 我看一下效果」)：同电脑，整个按钮往左挪 2px、标签跟着窄 2px，左右内边距一样 */
-@media (pointer: coarse) { .tab .x { padding: 0 10px; min-width: 32px; margin: 0 -6px 0 -2px; } }
+/* v1.85.56：30px 宽、左右内边距 8px (项目负责人「关闭按钮修改到 30px，左右空白 8px」) */
+@media (pointer: coarse) { .tab .x { padding: 0 8px; min-width: 30px; margin: 0 -6px 0 -2px; } }
 /* 标签不超过标签栏本身的宽度 (手机上标签栏只剩 200px 左右，× 加宽后长名字的标签会比它还宽、怎么滚都露不全)：
    放不下时标题省略号截短 */
 .tab { max-width: min(220px, 100%); }
