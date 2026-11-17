@@ -3,8 +3,11 @@
   // 显示工作中的状态，就在主机标签之前显示铃铛图标的地方显示，显示为当前 agent 的图标」)。
   // 哪个 Agent 由服务端随状态一起给 (lib/session/index.js 的 updateState)；不是运行中、认不出是哪个 Agent (普通命令一直在输出)、没连上都不画。
   // 左边的圆点照旧是连接状态。文字、标志、× 都按标签的高度居中 (项目负责人定的，不单独挪)
+  // v1.85.51 起关掉了 (项目负责人「禁用主机标签显示 agent 图标的功能，后面我想恢复就让你恢复」)：改回 true 就恢复，
+  // 别的 (服务端随状态给 agent、样式、标志) 都留着；status 测试里的 TAB_AGENT_ICON 也一起改
+  const TAB_AGENT_ICON = false;
   function paintTabAgent(s) {
-    const id = s.sid && s.srvState?.cls === 'run' ? s.srvState.agent || '' : '';
+    const id = TAB_AGENT_ICON && s.sid && s.srvState?.cls === 'run' ? s.srvState.agent || '' : '';
     const html = id ? agentLogo(id) : '';
     if ((s.tabAgent || '') === html) return;
     s.tabAgent = html;

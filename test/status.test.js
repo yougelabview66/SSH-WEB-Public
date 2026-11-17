@@ -35,6 +35,9 @@ run(async () => {
       anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width),
       dy: r ? +((r.top + r.bottom) / 2 - (t.querySelector('.title').getBoundingClientRect().top + t.querySelector('.title').getBoundingClientRect().bottom) / 2).toFixed(2) : null };
   }, i);
+  // 标签上画 Agent 标志的功能 v1.85.51 起关掉了 (public/app/17-tabs.js 的 TAB_AGENT_ICON)：关着时这几处查的是「不画」，恢复时两边一起改回 true
+  const TAB_AGENT_ICON = false;
+  const iconOk = (x) => (TAB_AGENT_ICON ? isClaude(x) : x.who === '');
   const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '12x12' && x.dot === 'dot ok' && Math.abs(x.dy) < 0.01; // 和标题一样居中
 
   let p = await open();
@@ -48,7 +51,7 @@ run(async () => {
   streams[0].write(claudeScreen('✻ Frosting… (3s · ↓ 1k tokens)')); await wait(1500);
   ok(await chip(p) === '运行中', 'Claude 转圈 → 运行中 (服务端判断后推过来)');
   const i1 = await ic(p);
-  ok(isClaude(i1), 'Claude 运行中：标题后面画 Claude Code 的标志 (✳，12px，一明一暗)，左边的连接圆点不变: ' + JSON.stringify(i1));
+  ok(iconOk(i1), (TAB_AGENT_ICON ? '' : '(功能关着，应该不画) ') + 'Claude 运行中：标题后面画 Claude Code 的标志 (✳，12px，一明一暗)，左边的连接圆点不变: ' + JSON.stringify(i1));
 
   // 关掉网页，期间 Claude 做完
   await p.close(); await wait(500);
@@ -87,7 +90,7 @@ run(async () => {
   const tw0 = (await ic(p, 0)).tw;
   streams[0].write(claudeScreen('✻ Frosting… (4s)')); await wait(1500);
   const is = [await ic(p, 0), await ic(p, 1), await ic(q, 0)];
-  ok(isClaude(is[0]) && is[1].who === '' && isClaude(is[2]) && await p.evaluate(() => !document.querySelectorAll('.tab')[0].classList.contains('active')),
+  ok(iconOk(is[0]) && is[1].who === '' && iconOk(is[2]) && await p.evaluate(() => !document.querySelectorAll('.tab')[0].classList.contains('active')),
     '没在看的标签 Claude 在跑：照样画标志，另一个空闲的标签没有，第二个网页也一样: ' + JSON.stringify(is));
   ok(is[0].tw - tw0 <= 20, `画了标志的标签只宽了一个图标 (${tw0} → ${is[0].tw})`);
   for (const scheme of ['dark', 'light']) {
@@ -98,7 +101,7 @@ run(async () => {
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
   await m.goto(BASE + '/'); await m.waitForSelector('#app:not(.hidden)'); await wait(2000);
   const im = await ic(m, 0);
-  ok(isClaude(im), '手机：标签上也画 Claude Code 的标志: ' + JSON.stringify(im));
+  ok(iconOk(im), (TAB_AGENT_ICON ? '' : '(功能关着，应该不画) ') + '手机：标签上也画 Claude Code 的标志: ' + JSON.stringify(im));
   await m.screenshot({ path: shot('tab-agent-mobile.png'), clip: { x: 0, y: 0, width: 412, height: 60 } });
   streams[0].write(claudeScreen('✻ Worked for 4s')); await wait(1500);
   ok((await ic(p, 0)).who === '' && (await ic(m, 0)).who === '', '做完了：电脑、手机上的标志都去掉');
