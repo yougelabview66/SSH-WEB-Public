@@ -3,6 +3,22 @@
   // 显示工作中的状态，就在主机标签之前显示铃铛图标的地方显示，显示为当前 agent 的图标」)。
   // 哪个 Agent 由服务端随状态一起给 (lib/session/index.js 的 updateState)；不是运行中、认不出是哪个 Agent (普通命令一直在输出)、没连上都不画。
   // 左边的圆点照旧是连接状态
+  // 标志的上下位置：对准标题文字的中间 (基线往上 0.35 个字号：大写字母、汉字的中间)，各设备量一次自己的 (--tab-agent-dy)。
+  // 各设备字体不一样 (iPhone 苹方 / SF、Windows 雅黑 / Segoe、Linux Noto)，字在 21px 行框里的上下位置不一样，固定挪几像素总有设备不对：
+  // 不挪电脑上偏低，挪 1px、0.5px iPhone 上都偏高 (项目负责人)。量法：标题同样的字体放一个 0 高的 inline-block，它的上边就是基线
+  function alignTabAgent() {
+    const t = document.createElement('div');
+    t.className = 'tab';
+    t.style.cssText = 'position: fixed; left: -9999px; top: 0; visibility: hidden';
+    t.innerHTML = '<span class="title">Hg<i style="display: inline-block; width: 0; height: 0"></i></span>';
+    document.body.appendChild(t);
+    const ti = $('.title', t), r = ti.getBoundingClientRect(), base = $('i', t).getBoundingClientRect().top - r.top;
+    const dy = base - 0.35 * parseFloat(getComputedStyle(ti).fontSize) - r.height / 2; // 字的中间 - 行框中间 (负数 = 字在上面)
+    t.remove();
+    if (r.height && Number.isFinite(dy)) document.documentElement.style.setProperty('--tab-agent-dy', `${Math.round(dy * 4) / 4}px`);
+  }
+  alignTabAgent();
+  document.fonts?.ready.then(alignTabAgent); // 字体加载完再量一次
   function paintTabAgent(s) {
     const id = s.sid && s.srvState?.cls === 'run' ? s.srvState.agent || '' : '';
     const html = id ? agentLogo(id) : '';

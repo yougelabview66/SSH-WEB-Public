@@ -33,9 +33,10 @@ run(async () => {
     const t = document.querySelectorAll('.tab')[i], a = t.querySelector('.tab-agent'), svg = a?.querySelector('svg'), r = svg?.getBoundingClientRect();
     return { who: svg?.getAttribute('aria-label') || '', afterTitle: !a || (a.previousElementSibling?.classList.contains('title') && a.nextElementSibling?.classList.contains('x')),
       anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width),
-      dy: r ? +((r.top + r.bottom) / 2 - (t.querySelector('.title').getBoundingClientRect().top + t.querySelector('.title').getBoundingClientRect().bottom) / 2).toFixed(2) : null };
+      dy: r ? +((r.top + r.bottom) / 2 - (t.querySelector('.title').getBoundingClientRect().top + t.querySelector('.title').getBoundingClientRect().bottom) / 2).toFixed(2) : null,
+      want: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tab-agent-dy')) };
   }, i);
-  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '12x12' && x.dot === 'dot ok' && Math.abs(x.dy + 0.5) < 0.01; // 比标题往上 0.5px
+  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '12x12' && x.dot === 'dot ok' && Number.isFinite(x.want) && Math.abs(x.dy - x.want) < 0.01; // 按这台设备量出来的挪 (对准字的中间)
 
   let p = await open();
   await p.locator('.host', { hasText: 'ST' }).click(); await wait(1500);
