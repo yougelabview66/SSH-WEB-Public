@@ -35,7 +35,7 @@ run(async () => {
       anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width),
       dy: r ? +((r.top + r.bottom) / 2 - (t.querySelector('.title').getBoundingClientRect().top + t.querySelector('.title').getBoundingClientRect().bottom) / 2).toFixed(2) : null };
   }, i);
-  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '12x12' && x.dot === 'dot ok' && Math.abs(x.dy + 1) < 0.01; // 比标题往上 1px (同 ×)
+  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '12x12' && x.dot === 'dot ok' && Math.abs(x.dy + 0.5) < 0.01; // 比标题往上 0.5px
 
   let p = await open();
   await p.locator('.host', { hasText: 'ST' }).click(); await wait(1500);

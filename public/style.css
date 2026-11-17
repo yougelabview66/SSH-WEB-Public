@@ -181,8 +181,9 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
    12px (项目负责人定的；v1.85.35 是 13px，画出来只有 11px，嫌比铃铛小；v1.85.38 改成 16px、画出来约 15px，嫌太大；
    v1.85.41 的 14px 还是有点大) */
 .tab .tab-agent { display: inline-flex; align-items: center; flex: none; margin-left: -2px; }
-/* 标题的字在行框里偏上 (底下留着下伸部分的位置)，标志按框居中就比字低：同 × 往上挪 1px (项目负责人「agent 标签也是好像没有跟文字水平居中」) */
-.tab .tab-agent { position: relative; top: -1px; }
+/* 标题的字在行框里偏上 (底下留着下伸部分的位置)，标志按框居中就比字低，往上挪一点 (项目负责人「agent 标签也是好像没有跟文字水平居中」)。
+   v1.85.40 挪 1px，项目负责人 iPhone、电脑上「比文字高了一点点」(真 iPhone 的字体里字差不多在行框正中)，改成 0.5px */
+.tab .tab-agent { position: relative; top: -0.5px; }
 .tab .tab-agent .ag-logo { width: 12px; height: 12px; margin: 0; vertical-align: 0; animation: tab-agent 1.6s ease-in-out infinite; }
 @keyframes tab-agent { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .tab .tab-agent .ag-logo { animation: none; } }
