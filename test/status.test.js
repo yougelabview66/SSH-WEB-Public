@@ -32,9 +32,10 @@ run(async () => {
   const ic = (p, i = 0) => p.evaluate((i) => {
     const t = document.querySelectorAll('.tab')[i], a = t.querySelector('.tab-agent'), svg = a?.querySelector('svg'), r = svg?.getBoundingClientRect();
     return { who: svg?.getAttribute('aria-label') || '', afterTitle: !a || (a.previousElementSibling?.classList.contains('title') && a.nextElementSibling?.classList.contains('x')),
-      anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width) };
+      anim: svg ? getComputedStyle(svg).animationName : '', size: r ? `${Math.round(r.width)}x${Math.round(r.height)}` : '', dot: t.querySelector('.dot').className, tw: Math.round(t.getBoundingClientRect().width),
+      dy: r ? +((r.top + r.bottom) / 2 - (t.querySelector('.title').getBoundingClientRect().top + t.querySelector('.title').getBoundingClientRect().bottom) / 2).toFixed(2) : null };
   }, i);
-  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '16x16' && x.dot === 'dot ok';
+  const isClaude = (x) => x.who === 'Claude Code' && x.afterTitle && x.anim === 'tab-agent' && x.size === '16x16' && x.dot === 'dot ok' && Math.abs(x.dy + 1) < 0.01; // 比标题往上 1px (同 ×)
 
   let p = await open();
   await p.locator('.host', { hasText: 'ST' }).click(); await wait(1500);
