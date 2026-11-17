@@ -160,9 +160,9 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
   cursor: pointer; white-space: nowrap; color: var(--muted); max-width: 220px; }
 .tab { position: relative; opacity: .6; }
 .tab:hover { opacity: 1; background: var(--hover); }
-/* 当前标签：淡蓝底 + 深蓝字 + 底下一条蓝色色条 (与表示连接状态的绿 / 黄 / 红区分开)，其他标签变暗。
-   不加粗 (v1.85.46 起)：粗体字宽，选中 / 没选中时后面的 Agent 标志和 × 会左右挪 (项目负责人「不需要这个变化」) */
-.tab.active { background: var(--tab-active-bg); color: var(--tab-active-fg); opacity: 1;
+/* 当前标签：淡蓝底 + 深蓝粗体 + 底下一条蓝色色条 (与表示连接状态的绿 / 黄 / 红区分开)，其他标签变暗。
+   v1.85.46 试过不加粗 (粗体字宽，选中 / 没选中时后面的 Agent 标志和 × 会左右挪)，项目负责人让改回粗体 (v1.85.47) */
+.tab.active { background: var(--tab-active-bg); color: var(--tab-active-fg); opacity: 1; font-weight: 700;
   box-shadow: inset 0 -3px 0 var(--tab-active-bar); }
 .tab.active .x { color: var(--tab-active-fg); }
 .tab.active .x:hover { color: var(--danger); }
