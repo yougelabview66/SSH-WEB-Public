@@ -42,7 +42,8 @@
     }).join('');
     if (hfSum.innerHTML !== sum) hfSum.innerHTML = sum;
   }
-  setInterval(() => { if (!document.hidden || pipWin) renderDeskTabs(); }, 500); // 页面在后台不跑 (手机省电)；悬浮窗开着照常刷新
+  // 页面在后台不跑 (手机省电)；悬浮窗开着照常刷新。标签上 Agent 的标志也在这里跟上 (断开、新开；见 17-tabs.js 的 paintTabAgent)
+  setInterval(() => { if (!document.hidden) sessions.forEach(paintTabAgent); if (!document.hidden || pipWin) renderDeskTabs(); }, 500);
 
   // 按下就切标签 (每 0.5 秒会重画，不等 click)，不抢走输入框焦点
   function onStatusDown(e) {

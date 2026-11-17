@@ -1,4 +1,18 @@
   // ------------------------------------------------------------ 标签：编号、改名、切换、关闭
+  // 正在干活的标签：标题后面 (有新通知时铃铛 🔔 在的地方) 画在跑的 Agent 的标志，慢慢一明一暗 (项目负责人「只有正在干活的主机标签
+  // 显示工作中的状态，就在主机标签之前显示铃铛图标的地方显示，显示为当前 agent 的图标」)。
+  // 哪个 Agent 由服务端随状态一起给 (lib/session/index.js 的 updateState)；不是运行中、认不出是哪个 Agent (普通命令一直在输出)、没连上都不画。
+  // 左边的圆点照旧是连接状态
+  function paintTabAgent(s) {
+    const id = s.sid && s.srvState?.cls === 'run' ? s.srvState.agent || '' : '';
+    const html = id ? agentLogo(id) : '';
+    if ((s.tabAgent || '') === html) return;
+    s.tabAgent = html;
+    let el = $('.tab-agent', s.tab);
+    if (!html) { el?.remove(); return; }
+    if (!el) { el = document.createElement('span'); el.className = 'tab-agent'; $('.title', s.tab).after(el); }
+    el.innerHTML = html;
+  }
   function setTabNumber(s, n) {
     s.n = n;
     s.title = `${s.baseTitle}-${s.suffix || n}`;

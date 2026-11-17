@@ -376,7 +376,8 @@ run(async () => {
   await J('POST', '/api/push/subscribe', { subscription: { endpoint: `https://127.0.0.1:${pushSrv.address().port}/dev`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: authSecret.toString('base64url') } } });
   const host = (await (await fetch(BASE + '/api/hosts')).json()).find((h) => h.name === 'HK');
   const ws = new WebSocket(BASE.replace('http', 'ws') + '/ws');
-  const states = [], details = []; ws.on('message', (m) => { try { const x = JSON.parse(m); if (x.type === 'state') { states.push(x.label); details.push(x.detail || ''); } } catch {} });
+  const states = [], details = [], agents = []; ws.on('message', (m) => { try { const x = JSON.parse(m); if (x.type === 'state') { states.push(x.label); details.push(x.detail || ''); agents.push(x.agent || ''); } } catch {} });
+  const lastAgent = () => agents[agents.length - 1]; // 运行中的是哪个 Agent (网页在标签上画它的标志)
   const lastDetail = () => details[details.length - 1];
   await new Promise((r) => ws.on('open', r));
   // 第一个标签 (网页关了，会话还在后台) 已经在读这台主机的 hook.log：同一台主机只开一个通道，第二个标签的事件也从这里来
@@ -407,12 +408,14 @@ run(async () => {
 
   emit({ hook_event_name: 'UserPromptSubmit', prompt: '修复登录页的样式问题\n细节……' }); await wait(500);
   ok(lastState() === '运行中' && lastDetail() === '在做：修复登录页的样式问题', '开始干活 (UserPromptSubmit)：运行中，状态带上「在做：…」: ' + lastDetail());
+  ok(lastAgent() === 'claude', '运行中：状态带上是 Claude Code 在跑 (事件里没写是谁的算 Claude Code): ' + lastAgent());
 
   // 要权限 (不在 tmux 里)
   emit({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', command: 'npm test' });
   await until(() => pushed.length >= 1, 5000);
   let pu = lastPush();
   ok(lastState() === '待选择' && pu.title === 'HK2-1 · 待选择' && pu.body === '要执行命令：npm test', '要权限：待选择，推送写出要执行的命令: ' + JSON.stringify(pu));
+  ok(lastAgent() === '', '待选择：不带 Agent (只有运行中才在标签上画标志)');
   ok(Array.isArray(pu.actions) && pu.actions.map((a) => a.action).join() === 'allow,deny' && pu.seq === 1 && pu.sessionId === sid, '推送带「允许 / 拒绝」和这是第几次确认');
   ok(lastDetail() === '要执行命令：npm test', '要权限时状态上写着要执行什么');
   // 紧跟着的 permission_prompt 通知：不再推一次
@@ -528,6 +531,7 @@ run(async () => {
   ws.send(JSON.stringify({ type: 'data', data: 'a' })); await wait(500);
   emit({ agent: 'grok', hook_event_name: 'userPromptSubmit', prompt: '<user_query>修复 Grok 的问题</user_query>' }); await wait(500);
   ok(lastState() === '运行中' && lastDetail() === '在做：修复 Grok 的问题', 'Grok 开始干活：运行中，你说的话去掉 <user_query> 包装: ' + lastDetail());
+  ok(lastAgent() === 'grok', 'Grok 运行中：状态带上是 Grok 在跑: ' + lastAgent());
   emit({ agent: 'grok', hook_event_name: 'PreToolUse', tool_name: 'run_command', command: 'ls' }); await wait(400);
   n0 = pushed.length;
   emit({ agent: 'grok', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'tool permission requested', level: 'info' }); await wait(800);
