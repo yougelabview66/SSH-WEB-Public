@@ -172,6 +172,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - v1.85.57：iPhone 上点输入栏的 📎，📎 那里先闪一块白色再弹「照片图库 / 拍照 / 选取文件」菜单（项目负责人反馈）。原因在 WebKit：选文件的输入框是隐藏的，菜单前的预览按手指下面那个元素的范围画（`WKFileUploadPanel` → `_createTargetedContextMenuHintPreviewIfPossible` → `createFallbackTargetedPreview`，取的是 `_positionInformation.bounds`），原来手指下面是 📎 这个字，就在字的位置画一块白的；范围是空的就不画，图片元素按内容区算（`boundsPositionInformation`）。改成：按钮里铺满一张内容区 0×0、靠 padding 撑成 36×40 的透明图接住点击，📎 画在不接点击的 `::before` 上，边框改成 inset 阴影（点到按钮边上那 1px 也落在图上，落在按钮上会画一整个按钮大小的白块），样子不变（`public/index.html`、`public/style.css`）。attach 加了检查：Pixel 7 和 WebKit 模拟的 iPhone 13 上按钮中间、四边贴边都落在这张图上，iPhone 上点 📎 照样弹出选择文件、传上去、路径填进输入栏。菜单动画模拟不了，白块没了要真机确认。
 - v1.85.58：v1.85.57 把 📎 的边框换成 inset 阴影后，点的时候外框不再像别的按钮那样变亮（项目负责人「点击这个按钮又没有像其他快捷键一样的白色外框了」：别的按钮靠 `button:hover { border-color: var(--muted) }`，手机上点按钮会触发 hover，📎 没边框了就没效果）。加 `.mline #mAttach:hover` 把阴影换成 `--muted`。attach 加了检查：Pixel 7 和 iPhone 13（WebKit）上 hover 📎 时阴影颜色和按键栏按钮 hover 的边框颜色一样。
 - v1.85.59：项目负责人看了 v1.85.58 后说「还是不要白框」「只是上传文件的按钮不要白框」：去掉 `.mline #mAttach:hover`，只有 📎 点的时候外框不变亮，别的按钮照旧靠 `button:hover` 变亮。attach 的检查改成：hover 📎 外框不变、按键栏按钮 hover 边框照旧变色（Pixel 7 和 iPhone 13 WebKit）。
+  - 项目负责人 2026-11-18 更新 v1.85.59 后在 iPhone 上确认「上传文件按钮没问题了」（不再闪白色色块、点的时候外框不变亮）。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
