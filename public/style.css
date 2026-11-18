@@ -471,8 +471,7 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
    范围空的就不画；图片元素按内容区算 (boundsPositionInformation)。所以按钮里铺满一张内容区 0×0、全靠 padding 撑开的透明图接住点击，
    📎 画在不接点击的 ::before 上；边框改成 inset 阴影，点到按钮边上那 1px 也落在图上 (落在按钮上会画一整个按钮大小的白块) */
 .mline #mAttach { position: relative; width: 36px; padding: 0; border: none; box-shadow: inset 0 0 0 1px var(--border); }
-/* 点的时候外框变亮，同别的按钮的 button:hover (手机上点按钮会触发 hover) */
-.mline #mAttach:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+/* 点的时候外框不变亮 (别的按钮靠 button:hover 改边框颜色，这里没边框就不跟着变)：项目负责人试过变亮的 (v1.85.58) 后说「还是不要白框」 */
 .mline #mAttach::before { content: '📎'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   pointer-events: none; }
 .mline #mAttach img { display: block; box-sizing: content-box; width: 0; height: 0; padding: 20px 18px; /* 36×40，同按钮 */
