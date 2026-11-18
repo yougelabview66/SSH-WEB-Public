@@ -467,7 +467,14 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 #mInput.empty::before { content: attr(data-placeholder); position: absolute; left: 10px; right: 10px;
   color: var(--muted); pointer-events: none; }
 .mline button { flex-shrink: 0; width: 48px; height: 40px; font-size: 16px; touch-action: manipulation; }
-.mline #mAttach { width: 36px; padding: 0; }
+/* 📎：iPhone 弹选择菜单前按手指下面那个元素的范围画一块预览 (WebKit 的 createFallbackTargetedPreview，深色主题下是一块白色)，
+   范围空的就不画；图片元素按内容区算 (boundsPositionInformation)。所以按钮里铺满一张内容区 0×0、全靠 padding 撑开的透明图接住点击，
+   📎 画在不接点击的 ::before 上；边框改成 inset 阴影，点到按钮边上那 1px 也落在图上 (落在按钮上会画一整个按钮大小的白块) */
+.mline #mAttach { position: relative; width: 36px; padding: 0; border: none; box-shadow: inset 0 0 0 1px var(--border); }
+.mline #mAttach::before { content: '📎'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  pointer-events: none; }
+.mline #mAttach img { display: block; box-sizing: content-box; width: 0; height: 0; padding: 20px 18px; /* 36×40，同按钮 */
+  -webkit-touch-callout: none; -webkit-user-drag: none; -webkit-user-select: none; user-select: none; }
 /* 拖文件到终端 / 输入框上：发给 Claude (见 62-attach.js) */
 .drop-hint { outline: 2px dashed var(--accent); outline-offset: -4px; }
 

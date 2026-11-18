@@ -112,8 +112,10 @@
           <div id="mInput" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="输入框"
                data-placeholder="输入后点 ↵ 发送，打 / 显示命令列表" autocorrect="off" autocapitalize="off" spellcheck="false"
                enterkeyhint="send" inputmode="text" data-form-type="other" data-1p-ignore data-lpignore="true" data-bwignore></div>
-          <!-- 图片 / 文件发给 Claude：传到目标主机，路径填进输入框 (见 62-attach.js) -->
-          <button type="button" id="mAttach" title="发送图片 / 文件给 Claude">📎</button>
+          <!-- 图片 / 文件发给 Claude：传到目标主机，路径填进输入框 (见 62-attach.js)。
+               📎 画在 ::before 上 (不接点击)，按钮里铺满一张内容区 0×0 的透明图接住点击：iPhone 弹「照片图库 / 拍照 / 选取文件」
+               菜单前，会按手指下面那个元素的范围先画一块预览 (就是点的时候 📎 那里闪的白色色块)，图片按内容区算，0×0 就不画 (见 style.css) -->
+          <button type="button" id="mAttach" title="发送图片 / 文件给 Claude" aria-label="发送图片 / 文件给 Claude"><img alt="" draggable="false" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button>
           <button type="submit" class="primary">↵</button>
         </form>
       </div>

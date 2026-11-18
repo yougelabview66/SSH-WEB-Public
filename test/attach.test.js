@@ -6,7 +6,22 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Server, utils: { sftp: { OPEN_MODE, STATUS_CODE } } } = require('ssh2');
+const { webkit } = require('playwright-core');
 const { BASE, ok, wait, run, launch, shot, hostKey, addHost, devices } = require('./helpers');
+
+// 手机输入栏的 📎：整个按钮 (中间、四边贴边 0.5px) 点下去都落在内容区 0×0 的透明图上，📎 画在 ::before 上。
+// iPhone 弹「照片图库 / 拍照 / 选取文件」菜单前按手指下面那个元素的范围画一块预览 (深色下是白色色块)，图片按内容区算，0×0 就不画；
+// 菜单动画本身模拟不了，这里只看落点
+const attachHits = (p) => p.evaluate(() => {
+  const b = document.getElementById('mAttach'), img = b.querySelector('img'), r = b.getBoundingClientRect(), ir = img.getBoundingClientRect(), cs = getComputedStyle(img);
+  const at = (x, y) => document.elementFromPoint(x, y)?.tagName;
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const pts = [at(cx, cy), at(r.left + 0.5, cy), at(r.right - 0.5, cy), at(cx, r.top + 0.5), at(cx, r.bottom - 0.5)];
+  return { pts, w: Math.round(r.width), h: Math.round(r.height), content: cs.width + ' × ' + cs.height,
+    fill: Math.abs(ir.left - r.left) < 0.5 && Math.abs(ir.top - r.top) < 0.5 && Math.abs(ir.width - r.width) < 0.5 && Math.abs(ir.height - r.height) < 0.5,
+    icon: getComputedStyle(b, '::before').content, ring: /inset/.test(getComputedStyle(b).boxShadow) };
+});
+const attachHitsOk = (g) => g.pts.every((t) => t === 'IMG') && g.fill && g.content === '0px × 0px' && g.icon.includes('📎') && g.w === 36 && g.h === 40 && g.ring;
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sshweb-att-')));
 const upDir = path.join(home, '.cache', 'ssh-web', 'uploads');
@@ -144,6 +159,8 @@ run(async () => {
   await m.goto(BASE + '/'); await m.waitForSelector('#app:not(.hidden)'); await wait(1500);
   await m.evaluate(() => document.querySelector('.term.active .owner-notice button')?.click()); await wait(600); // 电脑在用：先接管
   const mtext = () => m.evaluate(() => document.getElementById('mInput').value.replace(/​/g, ''));
+  const mg = await attachHits(m);
+  ok(attachHitsOk(mg), '手机 📎 按钮 36×40，📎 画在 ::before 上，整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(mg));
   got = '';
   const chooser = m.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
   await m.tap('#mAttach');
@@ -159,6 +176,29 @@ run(async () => {
   const n2 = uploads().length;
   await drop(d, '.term.active .term-box', 'locked.txt', 'L'); await wait(1200);
   ok(uploads().length === n2 && !uploads().some((f) => f.endsWith('-locked.txt')), '别的设备在用 (锁着) 时拖文件不上传');
+
+  // iPhone (WebKit)：同样的落点；点 📎 照样弹出选择文件、传上去、路径填进输入栏
+  const wb = await webkit.launch();
+  const wctx = await wb.newContext({ ...devices['iPhone 13'] });
+  await wctx.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; });
+  const w = await wctx.newPage();
+  w.on('pageerror', (e) => errors.push('iPhone: ' + e.message));
+  await w.goto(BASE + '/'); await w.waitForSelector('#app:not(.hidden)'); await wait(1500);
+  await w.evaluate(() => document.querySelector('.term.active .owner-notice button')?.click()); await wait(600);
+  const wg = await attachHits(w);
+  ok(attachHitsOk(wg), 'iPhone：📎 整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(wg));
+  await w.screenshot({ path: shot('attach-iphone.png') });
+  got = '';
+  const wch = w.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+  await w.tap('#mAttach');
+  const wfc = await wch;
+  ok(!!wfc, 'iPhone 点 📎：弹出选择文件');
+  if (wfc) await wfc.setFiles({ name: 'iphone.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('JPEG') });
+  await wait(1500);
+  const f6 = uploads().find((f) => f.endsWith('-iphone.jpg'));
+  const wtext = await w.evaluate(() => document.getElementById('mInput').value.replace(/​/g, ''));
+  ok(!!f6 && wtext.endsWith(path.join(upDir, f6) + ' ') && got === '', 'iPhone 选的图传上去了，路径填进输入栏，没有发送: ' + JSON.stringify(wtext));
+  await wb.close();
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();

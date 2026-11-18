@@ -3,7 +3,7 @@
 这份文件写给在这个仓库里干活的 AI 编码助手（Claude Code、Codex、OpenCode 等），也方便人快速了解现状。
 功能细节看 [docs/功能详细说明.md](docs/功能详细说明.md)，开发和测试方法看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-更新时间：2026-11-17
+更新时间：2026-11-18
 
 ## 项目是什么
 
@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.56 |
+| SSH-WEB（私有库） | v1.85.57 |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 0.1.9（v1.85.2 加了 macOS 版，Linux、Windows 版功能没变，版本号没升，主机上不用换） |
 | 自动化测试 | 106 组（v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.56）
+## 最近完成（v1.84.37 ~ v1.85.57）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -169,6 +169,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - v1.85.55：标签跟着窄 2px（项目负责人「标签宽度可以也跟着减小」）：× 右边往标签右边空白伸的改回原来的（电脑 -4px、手机 -6px），左边 -2px 不变。样式改动，没跑测试。
 - v1.85.56：手机 / 平板上标签的 × 改成 30px 宽、左右内边距 8px（项目负责人「关闭按钮修改到 30px，左右空白 8px，我看一下效果」；原来 32px、10px），往左挪 2px、往右边空白伸 6px 不变。mob 的检查改成 30px。样式改动，没跑测试。
   - 项目负责人 2026-11-17 说「就保持现在这样」：手机 30px / 左右 8px，电脑 24px / 左右 6px，都往左挪 2px。更新后说「没有问题」。
+- v1.85.57：iPhone 上点输入栏的 📎，📎 那里先闪一块白色再弹「照片图库 / 拍照 / 选取文件」菜单（项目负责人反馈）。原因在 WebKit：选文件的输入框是隐藏的，菜单前的预览按手指下面那个元素的范围画（`WKFileUploadPanel` → `_createTargetedContextMenuHintPreviewIfPossible` → `createFallbackTargetedPreview`，取的是 `_positionInformation.bounds`），原来手指下面是 📎 这个字，就在字的位置画一块白的；范围是空的就不画，图片元素按内容区算（`boundsPositionInformation`）。改成：按钮里铺满一张内容区 0×0、靠 padding 撑成 36×40 的透明图接住点击，📎 画在不接点击的 `::before` 上，边框改成 inset 阴影（点到按钮边上那 1px 也落在图上，落在按钮上会画一整个按钮大小的白块），样子不变（`public/index.html`、`public/style.css`）。attach 加了检查：Pixel 7 和 WebKit 模拟的 iPhone 13 上按钮中间、四边贴边都落在这张图上，iPhone 上点 📎 照样弹出选择文件、传上去、路径填进输入栏。菜单动画模拟不了，白块没了要真机确认。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
