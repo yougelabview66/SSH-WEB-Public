@@ -22,6 +22,16 @@ const attachHits = (p) => p.evaluate(() => {
     icon: getComputedStyle(b, '::before').content, ring: /inset/.test(getComputedStyle(b).boxShadow) };
 });
 const attachHitsOk = (g) => g.pts.every((t) => t === 'IMG') && g.fill && g.content === '0px × 0px' && g.icon.includes('📎') && g.w === 36 && g.h === 40 && g.ring;
+// 点的时候 (手机上点按钮会触发 hover) 📎 的外框和按键栏的按钮一样变亮：边框是 inset 阴影画的，颜色要跟 button:hover 的边框一样
+const attachHover = async (p) => {
+  await p.hover('#mobileBar .mkeys button');
+  const key = await p.evaluate(() => getComputedStyle(document.querySelector('#mobileBar .mkeys button')).borderTopColor);
+  const before = await p.evaluate(() => getComputedStyle(document.getElementById('mAttach')).boxShadow);
+  await p.hover('#mAttach');
+  const after = await p.evaluate(() => getComputedStyle(document.getElementById('mAttach')).boxShadow);
+  await p.mouse.move(1, 1);
+  return { key, before, after, ok: after.includes(key) && /inset/.test(after) && before !== after };
+};
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sshweb-att-')));
 const upDir = path.join(home, '.cache', 'ssh-web', 'uploads');
@@ -161,6 +171,8 @@ run(async () => {
   const mtext = () => m.evaluate(() => document.getElementById('mInput').value.replace(/​/g, ''));
   const mg = await attachHits(m);
   ok(attachHitsOk(mg), '手机 📎 按钮 36×40，📎 画在 ::before 上，整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(mg));
+  const mh = await attachHover(m);
+  ok(mh.ok, '手机：点 📎 时外框和按键栏的按钮一样变亮: ' + JSON.stringify(mh));
   got = '';
   const chooser = m.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
   await m.tap('#mAttach');
@@ -187,6 +199,8 @@ run(async () => {
   await w.evaluate(() => document.querySelector('.term.active .owner-notice button')?.click()); await wait(600);
   const wg = await attachHits(w);
   ok(attachHitsOk(wg), 'iPhone：📎 整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(wg));
+  const wh = await attachHover(w);
+  ok(wh.ok, 'iPhone：点 📎 时外框和按键栏的按钮一样变亮: ' + JSON.stringify(wh));
   await w.screenshot({ path: shot('attach-iphone.png') });
   got = '';
   const wch = w.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
