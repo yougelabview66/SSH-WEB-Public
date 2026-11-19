@@ -89,10 +89,11 @@
   // 以前交给浏览器滑：松手后惯性滚好一阵，滚着的时候点标签，浏览器只拿这一下停住滚动、不算点击 (iPhone、安卓都这样)，
   // 项目负责人「手机上面主机标签太多，滑动主机标签之后里面点击主机标签也是切换不过去的」「可以把惯性结束调快一点」(v1.85.63)。
   // 现在 #tabs 是 touch-action: none (见 style.css)，手指挪过 PAN_SLOP 就由这里改 scrollLeft；松手后自己做一段很短的惯性
-  // (约 0.3~0.5 秒停)，惯性中手指按下马上停住，点标签照常是点击。长按拖起来排序的不管 (见上面的 drag)。
+  // (v1.85.64 起约 0.6~0.9 秒停；1.85.63 是 0.3~0.5 秒，项目负责人「一点惯性都没有，还是想要点惯性」)，惯性中手指按下马上停住，
+  // 点标签照常是点击。长按拖起来排序的不管 (见上面的 drag)。
   // 鼠标不走这里 (滚轮、触控板照旧)
   const PAN_SLOP = 8;   // 挪这么多才算在滑 (同长按前挪动就算滑的 8px)
-  const PAN_DECAY = 0.992; // 惯性每毫秒剩下的速度比例：约 0.12 秒减到三分之一，0.3~0.5 秒停下
+  const PAN_DECAY = 0.995; // 惯性每毫秒剩下的速度比例：约 0.2 秒减到三分之一，快速一划 0.6~0.9 秒停下 (浏览器自己的要 2~3 秒)
   let pan = null, panFling = 0, panAt = 0;
   const stopFling = () => { cancelAnimationFrame(panFling); panFling = 0; };
   // 刚滑过标签栏 (手指抬起后浏览器可能还把这一下当成点了起点的标签 / ×)：这时的 click 不算 (见 10-session.js)。
@@ -102,7 +103,9 @@
     if (e.pointerType === 'mouse' || (pan && pan.id !== e.pointerId)) return; // 第二根手指不管
     panAt = 0;
     stopFling();
-    pan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, s0: tabsEl.scrollLeft, moving: false, pts: [[e.timeStamp, e.clientX]] };
+    // 时间用 performance.now()，不用事件的 timeStamp：有的手机 (iPhone) 上松开 / 挪动事件的 timeStamp 对不上，
+    // 算出来像是手指停了一会儿才抬起，就一点惯性都没有 (1.85.63)
+    pan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, s0: tabsEl.scrollLeft, moving: false, pts: [[performance.now(), e.clientX]] };
   });
   window.addEventListener('pointermove', (e) => {
     if (!pan || e.pointerId !== pan.id) return;
@@ -116,7 +119,7 @@
       return;
     }
     tabsEl.scrollLeft = pan.s0 - dx;
-    pan.pts.push([e.timeStamp, e.clientX]);
+    pan.pts.push([performance.now(), e.clientX]);
     if (pan.pts.length > 8) pan.pts.shift();
   });
   const panEnd = (e) => {
@@ -126,11 +129,13 @@
     if (!p.moving) return;
     panAt = Date.now();
     if (e.type !== 'pointerup') return;
-    // 松手前最后一段的速度 (px/ms，手指往左是负的)，照这个速度接着滑、很快减下来。手指停住了一会儿才抬起 (最后一次挪动在 80ms 以前)：不滑
-    const pts = p.pts.filter(([t]) => e.timeStamp - t < 150);
+    // 松手前最后一段的速度 (px/ms，手指往左是负的)，照这个速度接着滑、慢慢减下来。手指停住了一会儿才抬起 (最后一次挪动在 100ms 以前)：不滑
+    const up = performance.now();
+    let pts = p.pts.filter(([t]) => up - t < 150);
+    if (pts.length < 2) pts = p.pts.slice(-2); // 最后一段只有一次挪动 (很快的一划)：用最后两次算
     if (pts.length < 2) return;
     const [t0, x0] = pts[0], [t1, x1] = pts[pts.length - 1];
-    if (e.timeStamp - t1 > 80) return;
+    if (up - t1 > 100) return;
     let v = (x1 - x0) / Math.max(1, t1 - t0), pos = tabsEl.scrollLeft, last = 0;
     const max = tabsEl.scrollWidth - tabsEl.clientWidth;
     // 位置自己记成小数 (scrollLeft 读回来是取整过的，每帧挪不到 1px 时会以为没动)

@@ -1,6 +1,7 @@
 'use strict';
 // 标签多到放不下：不显示滚动条 (不把标签压矮)、两边渐隐 + ‹ › 箭头、滚轮左右翻、▾ 全部标签
 const { BASE, ok, wait, shot, hostKey, chromium, devices } = require('./helpers');
+const { webkit } = require('playwright-core');
 const { Server } = require('ssh2');
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
@@ -147,8 +148,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     const s0 = await sl();
     const fx0 = Math.round(tb.x + tb.width * 0.08), fx1 = Math.round(tb.x + tb.width * 0.92); // 手机上标签栏只有 200px 左右宽
     await swipe(fx0, fx1, y);
-    const s1 = await sl(); await wait(120); const s2 = await sl(); await wait(650); const s3 = await sl(); await wait(300); const s4 = await sl();
-    ok(s1 < s0 - (fx1 - fx0) / 2 && s2 < s1 && s3 === s4, `手机：手指往右滑 ${fx1 - fx0}px，标签栏跟着往回滚 (${s0} → ${s1})，松手后接着滑一小段 (${s2})，不到 0.8 秒就停住 (${s3} = ${s4})`);
+    const s1 = await sl(); await wait(150); const s2 = await sl(); await wait(1100); const s3 = await sl(); await wait(300); const s4 = await sl();
+    ok(s1 < s0 - (fx1 - fx0) / 2 && s2 < s1 - 10 && s3 < s2 && s3 === s4, `手机：手指往右滑 ${fx1 - fx0}px，标签栏跟着往回滚 (${s0} → ${s1})，松手后接着滑一段 (0.15 秒 ${s2}，停在 ${s3})，1.3 秒内停住 (${s3} = ${s4})`);
     // 惯性中点一个标签：马上停住，切到按下的那个。惯性还在滚，算好点哪里到手指按下去之间标签栏还会挪几十像素，
     // 可能落到 × 上 (弹关闭确认)：这一项里 × 先不接点击 (不改排版)，落在 × 上也算点了那个标签
     await m.addStyleTag({ content: '.tab .x { pointer-events: none !important; }' });
@@ -196,6 +197,35 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
       `手机：长按标签拖到右边：「${o0[lp.i]}」换到后面，当前标签还是 ${a1}`);
   }
   await m.screenshot({ path: shot('tabbar-mobile.png'), clip: { x: 0, y: 0, width: 412, height: 50 } });
+  // iPhone (WebKit)：Playwright 在 WebKit 里发不了手指拖动，在页面里模拟一串触摸的 pointer 事件 (快速往右划)：
+  // 松手后接着滑一段，1.3 秒内停住 (1.85.63 在 iPhone 上一点惯性都没有，见 70-tabs-shortcuts.js 的 pan)
+  {
+    const wk = await webkit.launch();
+    const wctx = await wk.newContext({ ...devices['iPhone 13'] });
+    await wctx.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; });
+    const w = await wctx.newPage();
+    w.on('pageerror', (e) => errors.push('iPhone: ' + e.message));
+    await w.goto(BASE + '/'); await w.waitForSelector('.tab'); await wait(1500);
+    const r = await w.evaluate(async () => {
+      const tabs = document.getElementById('tabs'), b = tabs.getBoundingClientRect(), y = b.top + b.height / 2;
+      tabs.scrollLeft = tabs.scrollWidth; // 从最右边开始往回划
+      await new Promise((ok) => setTimeout(ok, 100));
+      const el = document.elementFromPoint(b.left + 10, y);
+      const ev = (type, x) => (type === 'pointerdown' ? el : window).dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+      const s0 = tabs.scrollLeft;
+      ev('pointerdown', b.left + 10);
+      for (let i = 1; i <= 6; i++) { await new Promise((ok) => setTimeout(ok, 16)); ev('pointermove', b.left + 10 + i * 25); }
+      await new Promise((ok) => setTimeout(ok, 10));
+      ev('pointerup', b.left + 160);
+      const s1 = tabs.scrollLeft;
+      await new Promise((ok) => setTimeout(ok, 150)); const s2 = tabs.scrollLeft;
+      await new Promise((ok) => setTimeout(ok, 1100)); const s3 = tabs.scrollLeft;
+      await new Promise((ok) => setTimeout(ok, 300)); const s4 = tabs.scrollLeft;
+      return { s0: Math.round(s0), s1: Math.round(s1), s2: Math.round(s2), s3: Math.round(s3), s4: Math.round(s4) };
+    });
+    ok(r.s1 < r.s0 - 100 && r.s2 < r.s1 - 10 && r.s3 < r.s2 && r.s3 === r.s4, 'iPhone：快速往右划标签栏：跟手、松手后接着滑一段、1.3 秒内停住 ' + JSON.stringify(r));
+    await wk.close();
+  }
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();
 })().catch((e) => { console.error(e); process.exit(1); });
