@@ -139,7 +139,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: r
   position: sticky; top: 0; z-index: 5;
   container-type: inline-size; overflow: hidden; } /* 按宽度收起按钮上的字 (见 .tbtn)；实在放不下也不压到右边栏上 */
 #btnToggle { border: none; border-radius: 0; background: none; padding: 0 12px; }
-#tabs { display: flex; overflow-x: auto; flex: 1; scrollbar-width: none; }
+#tabs { display: flex; overflow-x: auto; flex: 1; scrollbar-width: none;
+  touch-action: none; } /* 手机上手指滑标签栏由网页自己处理 (惯性很短，滚着时也点得中标签，见 70-tabs-shortcuts.js)；鼠标滚轮、触控板照旧 */
 #tabs::-webkit-scrollbar { display: none; } /* 滚动条会占掉标签的高度；用滚轮 / 两边箭头 / 手指滑动翻 */
 /* 标签放不下时：还有更多的那一边渐隐 */
 #tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }

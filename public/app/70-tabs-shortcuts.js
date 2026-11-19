@@ -85,6 +85,70 @@
   tabsEl.addEventListener('touchmove', (e) => { if (drag && drag.started) e.preventDefault(); }, { passive: false });
   tabsEl.addEventListener('contextmenu', (e) => { if (e.target.closest('.tab')) e.preventDefault(); });
 
+  // ------------------------------------------------------------ 手机 / 平板：标签栏网页自己跟着手指滑
+  // 以前交给浏览器滑：松手后惯性滚好一阵，滚着的时候点标签，浏览器只拿这一下停住滚动、不算点击 (iPhone、安卓都这样)，
+  // 项目负责人「手机上面主机标签太多，滑动主机标签之后里面点击主机标签也是切换不过去的」「可以把惯性结束调快一点」(v1.85.63)。
+  // 现在 #tabs 是 touch-action: none (见 style.css)，手指挪过 PAN_SLOP 就由这里改 scrollLeft；松手后自己做一段很短的惯性
+  // (约 0.3~0.5 秒停)，惯性中手指按下马上停住，点标签照常是点击。长按拖起来排序的不管 (见上面的 drag)。
+  // 鼠标不走这里 (滚轮、触控板照旧)
+  const PAN_SLOP = 8;   // 挪这么多才算在滑 (同长按前挪动就算滑的 8px)
+  const PAN_DECAY = 0.992; // 惯性每毫秒剩下的速度比例：约 0.12 秒减到三分之一，0.3~0.5 秒停下
+  let pan = null, panFling = 0, panAt = 0;
+  const stopFling = () => { cancelAnimationFrame(panFling); panFling = 0; };
+  // 刚滑过标签栏 (手指抬起后浏览器可能还把这一下当成点了起点的标签 / ×)：这时的 click 不算 (见 10-session.js)。
+  // 只管这一划自己补来的 click：手指再按下就是新的一下 (惯性中点标签要算)
+  function tabsJustPanned() { return Date.now() - panAt < 400; }
+  tabsEl.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || (pan && pan.id !== e.pointerId)) return; // 第二根手指不管
+    panAt = 0;
+    stopFling();
+    pan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, s0: tabsEl.scrollLeft, moving: false, pts: [[e.timeStamp, e.clientX]] };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    if (drag?.started) { pan = null; return; } // 长按拖起来了：交给排序
+    const dx = e.clientX - pan.x0;
+    if (!pan.moving) {
+      if (Math.abs(dx) < PAN_SLOP) return;
+      pan.moving = true;
+      pan.x0 = e.clientX; // 从这里开始跟手 (不突然跳过前面那 8px)
+      pan.s0 = tabsEl.scrollLeft;
+      return;
+    }
+    tabsEl.scrollLeft = pan.s0 - dx;
+    pan.pts.push([e.timeStamp, e.clientX]);
+    if (pan.pts.length > 8) pan.pts.shift();
+  });
+  const panEnd = (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const p = pan;
+    pan = null;
+    if (!p.moving) return;
+    panAt = Date.now();
+    if (e.type !== 'pointerup') return;
+    // 松手前最后一段的速度 (px/ms，手指往左是负的)，照这个速度接着滑、很快减下来。手指停住了一会儿才抬起 (最后一次挪动在 80ms 以前)：不滑
+    const pts = p.pts.filter(([t]) => e.timeStamp - t < 150);
+    if (pts.length < 2) return;
+    const [t0, x0] = pts[0], [t1, x1] = pts[pts.length - 1];
+    if (e.timeStamp - t1 > 80) return;
+    let v = (x1 - x0) / Math.max(1, t1 - t0), pos = tabsEl.scrollLeft, last = 0;
+    const max = tabsEl.scrollWidth - tabsEl.clientWidth;
+    // 位置自己记成小数 (scrollLeft 读回来是取整过的，每帧挪不到 1px 时会以为没动)
+    const step = (now) => {
+      const dt = last ? Math.min(32, Math.max(0, now - last)) : 16;
+      last = now;
+      pos = Math.min(max, Math.max(0, pos - v * dt));
+      tabsEl.scrollLeft = pos;
+      v *= Math.pow(PAN_DECAY, dt);
+      // 慢到看不出来、或者滑到头了：停
+      if (Math.abs(v) < 0.05 || pos <= 0 || pos >= max) { panFling = 0; return; }
+      panFling = requestAnimationFrame(step);
+    };
+    panFling = requestAnimationFrame(step);
+  };
+  window.addEventListener('pointerup', panEnd);
+  window.addEventListener('pointercancel', panEnd);
+
   // 按界面上的顺序排列的标签
   const tabOrder = () => [...tabsEl.querySelectorAll('.tab')].map((el) => sessions.find((x) => x.tab === el)).filter(Boolean);
 

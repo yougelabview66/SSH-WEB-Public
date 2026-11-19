@@ -130,6 +130,71 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   const mr = await m.evaluate(() => { const t = document.getElementById('tabs'), a = document.querySelector('.tab.active').getBoundingClientRect(), c = t.getBoundingClientRect();
     return { r: t.classList.contains('more-r'), right: Math.round(c.right - a.right) }; });
   ok(!mr.r && Math.abs(mr.right) <= 1, '手机：标签栏很窄时，新开的最后一个标签也完整露出来 (滚到底、右边不渐隐) ' + JSON.stringify(mr));
+  // 手指滑标签栏：网页自己跟着手指滑，松手后惯性很快停 (v1.85.63)；惯性中点标签照样切过去；从 × 上开始滑不算点 ×；长按拖动照旧排序
+  {
+    const cdp = await m.context().newCDPSession(m);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const swipe = async (x0, x1, y, ms = 120, steps = 4) => { // 发一次触摸事件本身要几十毫秒：步数少一点才像快速一划
+      await touch('touchStart', x0, y);
+      for (let i = 1; i <= steps; i++) { await touch('touchMove', Math.round(x0 + (x1 - x0) * i / steps), y); await wait(ms / steps); }
+      await touch('touchEnd');
+    };
+    let dialogs = 0;
+    m.on('dialog', (d) => { dialogs++; d.dismiss(); });
+    const tb = await m.locator('#tabs').boundingBox(), y = Math.round(tb.y + tb.height / 2);
+    const sl = () => m.evaluate(() => document.getElementById('tabs').scrollLeft);
+    const actM = () => m.evaluate(() => document.querySelector('.tab.active .title').textContent);
+    const s0 = await sl();
+    const fx0 = Math.round(tb.x + tb.width * 0.08), fx1 = Math.round(tb.x + tb.width * 0.92); // 手机上标签栏只有 200px 左右宽
+    await swipe(fx0, fx1, y);
+    const s1 = await sl(); await wait(120); const s2 = await sl(); await wait(650); const s3 = await sl(); await wait(300); const s4 = await sl();
+    ok(s1 < s0 - (fx1 - fx0) / 2 && s2 < s1 && s3 === s4, `手机：手指往右滑 ${fx1 - fx0}px，标签栏跟着往回滚 (${s0} → ${s1})，松手后接着滑一小段 (${s2})，不到 0.8 秒就停住 (${s3} = ${s4})`);
+    // 惯性中点一个标签：马上停住，切到按下的那个。惯性还在滚，算好点哪里到手指按下去之间标签栏还会挪几十像素，
+    // 可能落到 × 上 (弹关闭确认)：这一项里 × 先不接点击 (不改排版)，落在 × 上也算点了那个标签
+    await m.addStyleTag({ content: '.tab .x { pointer-events: none !important; }' });
+    await m.evaluate(() => { window.__down = null; document.getElementById('tabs').addEventListener('pointerdown', (e) => { window.__down = window.__down || e.target.closest('.tab')?.querySelector('.title')?.textContent; }, true); });
+    const a0 = await actM(), d0 = dialogs;
+    await swipe(fx1, fx0, y);
+    await wait(20);
+    // 按在一个不是当前标签的标签正中 (找不到就按标签栏正中)
+    const c = await m.evaluate(([a, y]) => { const t = document.getElementById('tabs').getBoundingClientRect();
+      for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) { const tab = document.elementFromPoint(Math.round(t.left + t.width * f), y)?.closest('.tab');
+        if (tab && tab.querySelector('.title').textContent !== a) { const r = tab.getBoundingClientRect(); return { x: Math.round(Math.min(Math.max(r.left + r.width / 2, t.left + 4), t.right - 4)), y }; } }
+      return { x: Math.round(t.left + t.width / 2), y }; }, [a0, y]);
+    const m1 = await sl(); await wait(16); const m2 = await sl();
+    await touch('touchStart', c.x, c.y); await wait(60); await touch('touchEnd'); await wait(400);
+    const after = await actM(), down = await m.evaluate(() => window.__down), m3 = await sl(); await wait(300);
+    await m.evaluate(() => [...document.querySelectorAll('style')].find((x) => x.textContent.includes('.tab .x { pointer-events'))?.remove());
+    ok(m1 !== m2 && down && down !== a0 && after === down && m3 === await sl() && dialogs === d0,
+      `手机：惯性还在滚时点标签 (滚动 ${m1} → ${m2})：马上停住，切到按下的「${down}」(现在 ${after})`);
+    // 从 × 上开始滑：只是滑，不弹「关闭」确认框，标签一个不少
+    const n0 = await m.locator('.tab').count(), d1 = dialogs;
+    const xb = await m.evaluate(() => { const t = document.getElementById('tabs').getBoundingClientRect();
+      const el = [...document.querySelectorAll('.tab .x')].find((e) => { const r = e.getBoundingClientRect(); return r.left > t.left + 5 && r.right < t.right - 5; });
+      const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
+    const sx0 = await sl();
+    await swipe(xb.x, Math.min(xb.x + 80, Math.round(tb.x + tb.width - 2)), xb.y); await wait(800);
+    ok(dialogs === d1 && await m.locator('.tab').count() === n0 && await sl() < sx0, `手机：从 × 上开始滑：标签栏滚了 (${sx0} → ${await sl()})，没弹「关闭」确认框、标签没少`);
+    // 长按一个标签拖到右边：换了位置，当前标签不变 (手机上标签栏只放得下一个标签：屏幕放宽一点，还是手机的排版)
+    await m.setViewportSize({ width: 740, height: 900 }); await wait(500);
+    await m.evaluate(() => { document.getElementById('tabs').scrollLeft = 0; }); await wait(300);
+    const ord = () => m.evaluate(() => [...document.querySelectorAll('.tab .title')].map((x) => x.textContent));
+    const a1 = await actM(), o0 = await ord(), d2 = dialogs;
+    const lp = await m.evaluate((a) => { const t = document.getElementById('tabs').getBoundingClientRect();
+      const els = [...document.querySelectorAll('.tab')];
+      const i = els.findIndex((e, k) => { const r = e.querySelector('.title').getBoundingClientRect(), n = els[k + 1]?.getBoundingClientRect();
+        return e.querySelector('.title').textContent !== a && n && r.left > t.left + 2 && r.right < t.right - 2 && n.left + n.width / 2 < t.right - 2; });
+      if (i < 0) return null;
+      const r = els[i].querySelector('.title').getBoundingClientRect(), n = els[i + 1].getBoundingClientRect();
+      return { i, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), to: Math.round(Math.min(n.right - 4, t.right - 3)) }; }, a1);
+    if (!lp) throw new Error('手机：找不到两个都露出来的相邻标签 (长按拖动那项)');
+    await touch('touchStart', lp.x, lp.y); await wait(500);
+    for (let k = 1; k <= 8; k++) { await touch('touchMove', Math.round(lp.x + (lp.to - lp.x) * k / 8), lp.y); await wait(30); }
+    await touch('touchEnd'); await wait(500);
+    const o1 = await ord();
+    ok(o1[lp.i + 1] === o0[lp.i] && o1[lp.i] === o0[lp.i + 1] && await actM() === a1 && dialogs === d2,
+      `手机：长按标签拖到右边：「${o0[lp.i]}」换到后面，当前标签还是 ${a1}`);
+  }
   await m.screenshot({ path: shot('tabbar-mobile.png'), clip: { x: 0, y: 0, width: 412, height: 50 } });
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();

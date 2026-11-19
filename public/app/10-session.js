@@ -248,6 +248,7 @@
     $('.title', s.tab).textContent = title;
     s.tab.title = title;
     s.tab.addEventListener('click', (e) => {
+      if (tabsJustPanned()) return; // 手机上刚滑过标签栏：不是点标签 / ×
       if (e.target.classList.contains('x')) askClose(s); // 别的设备在用时先确认 (见 42-owner.js)
       else if (Date.now() - (s.skipClickAt || 0) > 500) activate(s); // 松开时已经切过了 / 刚拖动换了位置不切 (见 70-tabs-shortcuts.js 的 endDrag)
     });
