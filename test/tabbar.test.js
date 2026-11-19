@@ -70,6 +70,27 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   while (await p.locator('.tab').count() > 3) { await p.locator('.tab.active .x').click(); await wait(250); }
   await wait(400); s = await st();
   ok(!s.arrows && !s.list && !s.l && !s.r, '关到放得下时箭头、▾、渐隐都消失');
+  // 按住标签的这一下里标签挪了位置 (左边的标签冒出 🔔 变宽，后面的都往右挪)，松开时鼠标已经在左边那个标签上了：
+  // 浏览器不发 click，以前点了没反应；现在松开时切到按下的那个
+  {
+    const tabs = await p.locator('.tab').all();
+    const left = tabs[1], target = tabs[2];
+    if (await p.evaluate(() => document.querySelector('.tab.active') === document.querySelectorAll('.tab')[2])) { await tabs[0].click(); await wait(300); }
+    const tb2 = await target.boundingBox();
+    const want = (await target.locator('.title').textContent());
+    await p.mouse.move(tb2.x + 4, tb2.y + tb2.height / 2);
+    await p.mouse.down();
+    await left.evaluate((el) => el.classList.add('ring')); await wait(50); // 左边那个冒出 🔔
+    const over = await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.tab')?.querySelector('.title')?.textContent, [tb2.x + 4, tb2.y + tb2.height / 2]);
+    await p.mouse.up(); await wait(300);
+    const now = await p.evaluate(() => document.querySelector('.tab.active .title').textContent);
+    ok(over !== want && now === want, `按住标签时它被挤走了 (松开时鼠标在「${over}」上)：照样切到按下的「${want}」(现在 ${now})`);
+    await left.evaluate((el) => el.classList.remove('ring'));
+    // 普通点一下照常切
+    const n0 = await p.evaluate(() => document.querySelector('.tab:not(.active) .title').textContent);
+    await p.locator('.tab', { hasText: n0 }).click(); await wait(300);
+    ok(await p.evaluate(() => document.querySelector('.tab.active .title').textContent) === n0, '普通点一下照常切过去');
+  }
   // 手机：没有箭头 (手指滑)，有 ▾
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));
   await m.goto(BASE + '/'); await m.waitForSelector('.tab'); await wait(1000);

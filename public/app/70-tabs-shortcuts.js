@@ -25,9 +25,18 @@
     else if (x > r.right - 30) tabsEl.scrollLeft += 12;
   }
 
-  function endDrag() {
+  // e：松开 (pointerup) 时传进来；滑动标签栏、取消 (pointercancel) 时没有或不是 pointerup
+  function endDrag(e) {
     if (!drag) return;
     clearTimeout(drag.timer);
+    // 鼠标按下又松开 (没拖动)：松开时就切到按下的那个标签，不等 click。按住的这一下里标签挪了位置
+    // (左边的标签冒出 / 去掉 🔔、当前标签变粗体变宽，后面的标签都跟着平移)，松开时鼠标已经不在这个标签上，
+    // 浏览器就不发 click 了，点了没反应、要再点一次。click 里看到刚切过就不再切 (见 10-session.js)。
+    // 触屏照旧等 click (手指在标签栏上滑动不能算点了)
+    if (!drag.started && !drag.touch && e?.type === 'pointerup') {
+      activate(drag.s);
+      drag.s.pressedAt = Date.now();
+    }
     if (drag.started) {
       drag.tab.classList.remove('dragging');
       tabsEl.classList.remove('drag-active');
@@ -105,8 +114,9 @@
       if (tab.previousElementSibling) left -= 32;
       if (tab.nextElementSibling) right += 32;
     }
-    if (left < x || right - left > cw) tabsEl.scrollLeft = left;
-    else if (right > x + cw) tabsEl.scrollLeft = right - cw;
+    // 取整：标签的位置带小数，浏览器把 scrollLeft 舍成整数，右边对齐时舍掉的那点会把标签右边缘切掉不到 1px (停在渐隐上)
+    if (left < x || right - left > cw) tabsEl.scrollLeft = Math.floor(left);
+    else if (right > x + cw) tabsEl.scrollLeft = Math.ceil(right - cw);
   }
   const queueOverflow = (reveal) => {
     if (reveal === true) revealPending = true;
