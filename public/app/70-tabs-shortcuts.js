@@ -29,24 +29,28 @@
   function endDrag(e) {
     if (!drag) return;
     clearTimeout(drag.timer);
-    // 鼠标按下又松开 (没拖动)：松开时就切到按下的那个标签，不等 click。按住的这一下里标签挪了位置
-    // (左边的标签冒出 / 去掉 🔔、当前标签变粗体变宽，后面的标签都跟着平移)，松开时鼠标已经不在这个标签上，
-    // 浏览器就不发 click 了，点了没反应、要再点一次。click 里看到刚切过就不再切 (见 10-session.js)。
-    // 触屏照旧等 click (手指在标签栏上滑动不能算点了)
-    if (!drag.started && !drag.touch && e?.type === 'pointerup') {
-      activate(drag.s);
-      drag.s.pressedAt = Date.now();
-    }
-    if (drag.started) {
-      drag.tab.classList.remove('dragging');
-      tabsEl.classList.remove('drag-active');
-      // sessions 顺序与界面保持一致
-      const order = [...tabsEl.children];
-      sessions.sort((a, b) => order.indexOf(a.tab) - order.indexOf(b.tab));
-      activate(drag.s);
-      saveTabOrder();
-    }
+    const d = drag;
     drag = null;
+    if (d.started) {
+      d.tab.classList.remove('dragging');
+      tabsEl.classList.remove('drag-active');
+    }
+    // 拖动换了位置：只是排顺序，不切到拖的这个标签 (项目负责人「我可能只是换标签位置，不是切换标签」，v1.85.61；
+    // 以前拖完会切过去)。松开后浏览器还会补一个 click，也不切 (见 10-session.js 的 skipClickAt)
+    if (d.started && [...tabsEl.children].indexOf(d.tab) !== d.i0) {
+      const order = [...tabsEl.children]; // sessions 顺序与界面保持一致
+      sessions.sort((a, b) => order.indexOf(a.tab) - order.indexOf(b.tab));
+      saveTabOrder();
+      d.s.skipClickAt = Date.now();
+      return;
+    }
+    // 没换位置 (按下又松开，或者手抖挪了几像素又回到原处)：算点了这个标签，松开时就切过去，不等 click。
+    // 按住的这一下里标签被挤走了 (左边的标签冒出 / 去掉 🔔、当前标签变粗体变宽，后面的都跟着平移)，松开时鼠标已经不在它上面，
+    // 浏览器就不发 click，以前点了没反应、要再点一次 (v1.85.60)。触屏没长按拖起来的照旧等 click (手指在标签栏上滑动不能算点了)
+    if (e?.type === 'pointerup' && (d.started || !d.touch)) {
+      activate(d.s);
+      d.s.skipClickAt = Date.now();
+    }
   }
 
   tabsEl.addEventListener('pointerdown', (e) => {
@@ -54,7 +58,7 @@
     if (!tab || e.target.closest('.x') || e.button > 0) return;
     const s = sessions.find((x) => x.tab === tab);
     if (!s) return;
-    drag = { s, tab, startX: e.clientX, startY: e.clientY, started: false, touch: e.pointerType !== 'mouse' };
+    drag = { s, tab, startX: e.clientX, startY: e.clientY, started: false, touch: e.pointerType !== 'mouse', i0: [...tabsEl.children].indexOf(tab) }; // i0：按下时排第几 (松开时看换没换位置)
     if (drag.touch) drag.timer = setTimeout(beginDrag, 350);
   });
   window.addEventListener('pointermove', (e) => {

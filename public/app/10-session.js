@@ -249,7 +249,7 @@
     s.tab.title = title;
     s.tab.addEventListener('click', (e) => {
       if (e.target.classList.contains('x')) askClose(s); // 别的设备在用时先确认 (见 42-owner.js)
-      else if (Date.now() - (s.pressedAt || 0) > 500) activate(s); // 鼠标松开时已经切过了 (见 70-tabs-shortcuts.js 的 endDrag)
+      else if (Date.now() - (s.skipClickAt || 0) > 500) activate(s); // 松开时已经切过了 / 刚拖动换了位置不切 (见 70-tabs-shortcuts.js 的 endDrag)
     });
     // 手机 Chrome 的触摸校正会把点在标签文字上的手指吸到旁边能点的元素上 —— 只认自己挂了 click 的，标签是 × 的祖先、不算，
     // 候选只剩 ×：× 加宽后标签又窄时，点标签就成了点关闭。文字也挂一个 (冒泡给上面的标签处理)，按住哪个算哪个

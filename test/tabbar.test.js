@@ -90,6 +90,22 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     const n0 = await p.evaluate(() => document.querySelector('.tab:not(.active) .title').textContent);
     await p.locator('.tab', { hasText: n0 }).click(); await wait(300);
     ok(await p.evaluate(() => document.querySelector('.tab.active .title').textContent) === n0, '普通点一下照常切过去');
+    // 拖动换位置：只排顺序，不切到拖的那个标签 (v1.85.61)
+    const order = () => p.evaluate(() => [...document.querySelectorAll('.tab .title')].map((x) => x.textContent));
+    const act = () => p.evaluate(() => document.querySelector('.tab.active .title').textContent);
+    await p.locator('.tab').nth(0).click(); await wait(300);
+    const a0 = await act(), o0 = await order();
+    const t1 = await p.locator('.tab').nth(1).boundingBox(), t2 = await p.locator('.tab').nth(2).boundingBox();
+    await p.mouse.move(t1.x + t1.width / 2, t1.y + t1.height / 2); await p.mouse.down();
+    await p.mouse.move(t2.x + t2.width - 5, t1.y + t1.height / 2, { steps: 8 }); await p.mouse.up(); await wait(500);
+    const o1 = await order(), saved = (await (await fetch(BASE + '/api/sessions')).json()).map((x) => `${x.title}-${x.n}`);
+    ok(o1[2] === o0[1] && o1[1] === o0[2] && await act() === a0 && JSON.stringify(saved) === JSON.stringify(o1),
+      `拖动第 2 个标签到最后：换了位置、记到服务端，当前标签还是 ${a0}，不切到拖的那个: ` + JSON.stringify([o0, o1, await act()]));
+    // 手抖：按下后挪了 6px (算拖起来了) 又没换位置，照样算点了这个标签
+    const tb = await p.locator('.tab').nth(2).boundingBox(), want2 = (await order())[2];
+    await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2); await p.mouse.down();
+    await p.mouse.move(tb.x + tb.width / 2 + 6, tb.y + tb.height / 2, { steps: 3 }); await p.mouse.up(); await wait(400);
+    ok(await act() === want2 && JSON.stringify(await order()) === JSON.stringify(o1), `按下后手抖挪了几像素、位置没变：照样切到 ${want2}`);
   }
   // 手机：没有箭头 (手指滑)，有 ▾
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));
