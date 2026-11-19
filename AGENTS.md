@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.64 |
+| SSH-WEB（私有库） | v1.85.65 |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 0.1.9（v1.85.2 加了 macOS 版，Linux、Windows 版功能没变，版本号没升，主机上不用换） |
 | 自动化测试 | 106 组（v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.64）
+## 最近完成（v1.84.37 ~ v1.85.65）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -187,6 +187,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - tabbar 加了手机上的检查（Pixel 7）：手指往右滑标签栏跟手、松手后接着滑一小段、0.8 秒内停住；惯性还在滚时点标签马上停住并切过去（这一项里 × 先不接点击，免得落到 × 上）；从 × 上开始滑不弹确认、标签没少；长按拖到右边换了位置、当前标签不变。tabbar、mob、keytouch、lscroll、lspanel、wakescroll、side、tabsw、tabkey、owner、ownerlock、rename、status、attach、netswitch、copywrap、version 两台测试机全部通过。真手机没实测。
   - 项目负责人更新后说「滑动后的点击主机标签没有问题了」，但「现在一点惯性都没有，还是想要点惯性」。
 - v1.85.64：手机上标签栏的惯性调长、在 iPhone 上也有了。速度改用 `performance.now()` 记的时间算（1.85.63 用事件的 timeStamp，iPhone 上松开 / 挪动事件的 timeStamp 可能对不上，算出来像是手指停了一会儿才抬起，就不滑）；最后 150ms 里只有一次挪动时用最后两次算；手指停住 100ms 以上再抬起才不滑。衰减从每毫秒 0.992 改成 0.995（约 0.2 秒减到三分之一，快速一划 0.6~0.9 秒停，浏览器自己的要 2~3 秒）。tabbar 的手机检查改成松手后接着滑一段、1.3 秒内停住；加了 iPhone（WebKit）上的检查（WebKit 里发不了真的手指拖动，在页面里发一串触摸的 pointer 事件）。tabbar、mob、keytouch、side、tabsw、tabkey、lspanel、version 两台测试机全部通过。
+- v1.85.65：手机上标签栏的滚动回到 1.85.63 之前的样子（浏览器自己滑、带浏览器的惯性），项目负责人在 iPhone（添加到主屏幕）上用 1.85.64 说「没有那种滑动一下自己滚动的惯性效果」「没有我让你修改手机点击标签不切换之前的那种滚动的效果」。去掉 1.85.63~64 的网页自己滑（`pan`、`#tabs` 的 `touch-action: none`），换成：手机上抬起手指就切到点的标签（`endDrag` 触屏也在 pointerup 时切，同电脑的 1.85.60），不等 click —— 惯性还在滚时点标签，浏览器只拿这一下停住滚动、不发 click，以前切不过去。iPhone 惯性中可能只报 touch 事件、不报 pointer 事件：`#tabs` 上 touchstart / touchmove / touchend / touchcancel 也认（挪过 8px 算在滑；pointer 事件先到就不重复）。这一下补来的 click 不再管（`skipClickAt` 挪到最前面：手机 Chrome 的触摸校正可能把它挪到 × 上，不能当成点了关闭）。tabbar 手机的检查改成：标签栏 touch-action 是 auto、浏览器自己滑得动，滑完马上点标签能切；只发 touch 事件也能切；从 × 上开始滑不弹关闭确认；长按拖动照旧。tabbar、mob、keytouch、lscroll、lspanel、wakescroll、side、tabsw、tabkey、owner、ownerlock、rename、status、attach、netswitch、copywrap、desk、version 两台测试机全部通过。真 iPhone 上惯性中点标签能不能切没实测（要看 iPhone 惯性中给不给网页报触摸事件）。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

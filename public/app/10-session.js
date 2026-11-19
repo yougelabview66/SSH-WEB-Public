@@ -248,9 +248,11 @@
     $('.title', s.tab).textContent = title;
     s.tab.title = title;
     s.tab.addEventListener('click', (e) => {
-      if (tabsJustPanned()) return; // 手机上刚滑过标签栏：不是点标签 / ×
+      // 松开 / 手指抬起时已经切过了、刚拖动换了位置不切 (见 70-tabs-shortcuts.js 的 endDrag)：这一下补来的 click 不再管
+      // (手机 Chrome 的触摸校正可能把它挪到旁边的 × 上，不能当成点了关闭)
+      if (Date.now() - (s.skipClickAt || 0) < 500) return;
       if (e.target.classList.contains('x')) askClose(s); // 别的设备在用时先确认 (见 42-owner.js)
-      else if (Date.now() - (s.skipClickAt || 0) > 500) activate(s); // 松开时已经切过了 / 刚拖动换了位置不切 (见 70-tabs-shortcuts.js 的 endDrag)
+      else activate(s);
     });
     // 手机 Chrome 的触摸校正会把点在标签文字上的手指吸到旁边能点的元素上 —— 只认自己挂了 click 的，标签是 × 的祖先、不算，
     // 候选只剩 ×：× 加宽后标签又窄时，点标签就成了点关闭。文字也挂一个 (冒泡给上面的标签处理)，按住哪个算哪个
