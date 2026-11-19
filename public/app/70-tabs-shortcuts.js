@@ -61,6 +61,11 @@
     drag = { s, tab, startX: e.clientX, startY: e.clientY, started: false, touch: e.pointerType !== 'mouse', i0: [...tabsEl.children].indexOf(tab) }; // i0：按下时排第几 (松开时看换没换位置)
     if (drag.touch) drag.timer = setTimeout(beginDrag, 350);
   });
+  // 电脑上按下标签时焦点不离开输入框 / 终端 (同 ‹ › ▾ 按钮)，切过去以后焦点照旧放到新标签的输入框 (见 17-tabs.js 的 activate)。
+  // 以前按下的那一刻焦点先离开输入框：Windows 桌面端 (Electron) 上打完字点标签偶尔第一下没反应 (Edge 里没遇到)，
+  // 怀疑是焦点离开正在用中文输入法的输入框时，输入法收尾把这一下点击干扰了 (v1.85.62，没确认)。
+  // 手机不管：点标签时收起键盘照旧
+  tabsEl.addEventListener('mousedown', (e) => { if (!isTouch && e.button === 0 && e.target.closest('.tab')) e.preventDefault(); });
   window.addEventListener('pointermove', (e) => {
     if (!drag) return;
     if (!drag.started) {

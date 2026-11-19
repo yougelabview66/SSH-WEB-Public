@@ -106,6 +106,18 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     await p.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2); await p.mouse.down();
     await p.mouse.move(tb.x + tb.width / 2 + 6, tb.y + tb.height / 2, { steps: 3 }); await p.mouse.up(); await wait(400);
     ok(await act() === want2 && JSON.stringify(await order()) === JSON.stringify(o1), `按下后手抖挪了几像素、位置没变：照样切到 ${want2}`);
+    // 在下方输入框打着字去点标签：按下时焦点不离开输入框 (不触发 blur)，切过去后焦点还在输入框，打的字还在 (v1.85.62)
+    await p.click('#dInput'); await p.keyboard.type('abc');
+    await p.evaluate(() => { window.__blurs = 0; document.getElementById('dInput').addEventListener('blur', () => { window.__blurs++; }); });
+    const to3 = (await order()).find((x) => x !== want2);
+    const tb3 = await p.locator('.tab', { hasText: to3 }).boundingBox();
+    await p.mouse.move(tb3.x + tb3.width / 2, tb3.y + tb3.height / 2); await p.mouse.down();
+    const midFocus = await p.evaluate(() => document.activeElement.id);
+    await p.mouse.up(); await wait(400);
+    const f3 = await p.evaluate(() => ({ blurs: window.__blurs, focus: document.activeElement.id, text: document.getElementById('dInput').value }));
+    ok(await act() === to3 && midFocus === 'dInput' && f3.blurs === 0 && f3.focus === 'dInput',
+      `打着字去点标签：按下时焦点还在输入框、一次都没离开，切到 ${to3} 后焦点在输入框: ` + JSON.stringify({ midFocus, ...f3 }));
+    await p.evaluate(() => { document.getElementById('dInput').value = ''; });
   }
   // 手机：没有箭头 (手指滑)，有 ▾
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));
