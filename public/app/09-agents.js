@@ -12,8 +12,9 @@
   //    Grok 的全屏 (填充) 界面把对话放在自己的界面里滚动，终端历史里只有每次重画留下的一屏
   //  - noFocusReport：不把终端「获得 / 失去焦点」的通知 (ESC [I / ESC [O) 转给它 —— Grok 一收到就清屏、整屏重画，
   //    刚拖出来的选区立刻被冲掉 (实测 Grok 1.0.70；Hermes 的网页终端也是这样，见 hermes-inputbar 的 patch18)
+  //  - ownCursor：它自己在输入框里画光标 (反色格子)，终端光标一直藏着。Windows 主机上它在跑时不画终端光标 (见 syncOwnCursor)
   const AGENTS = {
-    claude: { sendNow: true },
+    claude: { sendNow: true, ownCursor: true },
     grok: { dragSelect: true, keepSelOnHover: true, noFocusReport: true, ownHistory: true, promptLine: /^(\s*[│┃|]?\s*)[>❯›]/, screen: /Ctrl\+x:shortcuts/ },
     // 全屏界面 (没有关掉的设置)：历史视图从它的数据库读完整对话 (lib/agents/opencode.js 的 history)。
     // 屏幕最下面一直有「ctrl+p commands」：还没跟它说话 (插件没报过事件) 也认得出
@@ -41,6 +42,28 @@
     return AGENTS[id]?.altScreen && s.altSeen && b && b.type !== 'alternate' ? null : id;
   }
   const agentDoes = (s, what) => !!AGENTS[agentIdOf(s)]?.[what];
+
+  // 自己画光标的 Agent (ownCursor，Claude Code) 在 Windows 主机上跑着时，终端光标不画。
+  // Windows 主机隔着 ConPTY：缩放后 ConPTY 整屏重画时把它藏起来的终端光标又显示出来 (Linux 主机没有这一层，不会这样)，
+  // 网页里多出一个跟着它画到哪就跳到哪的绿框 —— 焦点在下方输入框时是空心框，关了输入框、在终端里打字时是实心块
+  // (项目负责人 2026-11-19「调整窗体大小的时候，win 主机的标签里面就老是出现这个绿框」「发送消息的时候这个绿框还会乱飞」)。
+  // 只改 xterm 画光标时读的「光标藏着没有」：程序发来的显示 / 藏起照常记下，它退出后照记下的画 (退出时它自己会显示光标)。
+  // 中文输入法的候选框照旧跟着真实的光标位置；程序问「光标藏着没有」(DECRQM 25) 时这期间回答藏着
+  function watchOwnCursor(s) {
+    const cs = s.term._core?.coreService;
+    if (!cs || typeof cs.isCursorHidden !== 'boolean') return;
+    let hidden = cs.isCursorHidden;
+    try {
+      Object.defineProperty(cs, 'isCursorHidden', { configurable: true, get: () => hidden || !!s.ownCursor, set: (v) => { hidden = v; } });
+    } catch {}
+  }
+  // 换了 Agent (钩子报的，见 10-session.js 的 'agent')、认出是 Windows 主机时调用
+  function syncOwnCursor(s) {
+    const on = !!s.winHost && agentDoes(s, 'ownCursor');
+    if (on === !!s.ownCursor) return;
+    s.ownCursor = on;
+    s.term.refresh(0, s.term.rows - 1);
+  }
   // Agent 的标志 (常驻会话选择框里名字前面画，服务端告诉是哪个 Agent，见 lib/agents/index.js 的 agentLabel)。
   // 都取自 LobeHub 图标库 (@lobehub/icons-static-svg 的同名 svg；Pi 的和 pi.dev 官网标志同一个图形)；颜色跟着文字走
   // Claude Code 的是它自己在终端标题、转圈里用的「✳」(画成 SVG：直接写字符 iPhone 上会显示成绿底的 emoji)，用 Claude 的橙色。

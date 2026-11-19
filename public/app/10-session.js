@@ -92,6 +92,7 @@
     s.term.open(s.box);
     fixViewportSync(s.term);
     agentMouse(s); // 各 Agent 的鼠标处理 (见 09-agents.js)
+    watchOwnCursor(s); // Windows 主机上 Claude Code 跑着时不画终端光标 (见 09-agents.js)
     // 程序退出时的终端型号询问 (DA，ESC [ c) 不回答：Codex 退出时先弹出键盘增强设置 (ESC [ < u，只有退出时才发)、关掉括号粘贴等，
     // 接着问一次终端型号就退出了，不等回答 (实测 Codex 0.166)。回答 (ESC [ ? 1 ; 2 c) 晚到一点就落进 shell：
     // 提示符后面多出「1;2c」，紧接着打的命令被拼坏 (「1;2cclear」)。弹出键盘设置后 300 毫秒内的这种询问算退出时的，不回答
@@ -515,6 +516,7 @@
         s.term.options.windowsPty = m.on ? { backend: 'conpty' } : undefined;
         s.winHost = !!m.on;
         s.el.dataset.winpty = m.on ? '1' : '';
+        syncOwnCursor(s);
       } else if (m.type === 'status') {
         s.sid = m.status === 'connected' ? m.sid : null;
         setStatus(s, m.status === 'connected' ? 'ok' : m.status === 'connecting' ? 'wait' : 'bad');
@@ -572,6 +574,7 @@
         if (active === s && s.mine === false && s.box.clientWidth && !s.scrollView) s.fit.fit();
       } else if (m.type === 'agent') {
         s.agent = { id: m.agent, name: m.name }; // 钩子报的这个标签里在跑的 Agent (按键栏「立即发送」用，见 30-mobile-input.js)
+        syncOwnCursor(s);
       } else if (m.type === 'cli') {
         s.cli.set(m); // 服务器算的终端输入框内容 (包括别的设备上打的字)
       } else if (m.type === 'state') {
