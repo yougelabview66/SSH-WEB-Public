@@ -21,10 +21,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.66 |
+| SSH-WEB（私有库） | v1.85.67 |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 0.1.9（v1.85.2 加了 macOS 版，Linux、Windows 版功能没变，版本号没升，主机上不用换） |
-| 自动化测试 | 107 组（v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
+| 自动化测试 | 108 组（v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
 
 ## 目录结构
 
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.66）
+## 最近完成（v1.84.37 ~ v1.85.67）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -190,7 +190,8 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - v1.85.65：手机上标签栏的滚动回到 1.85.63 之前的样子（浏览器自己滑、带浏览器的惯性），项目负责人在 iPhone（添加到主屏幕）上用 1.85.64 说「没有那种滑动一下自己滚动的惯性效果」「没有我让你修改手机点击标签不切换之前的那种滚动的效果」。去掉 1.85.63~64 的网页自己滑（`pan`、`#tabs` 的 `touch-action: none`），换成：手机上抬起手指就切到点的标签（`endDrag` 触屏也在 pointerup 时切，同电脑的 1.85.60），不等 click —— 惯性还在滚时点标签，浏览器只拿这一下停住滚动、不发 click，以前切不过去。iPhone 惯性中可能只报 touch 事件、不报 pointer 事件：`#tabs` 上 touchstart / touchmove / touchend / touchcancel 也认（挪过 8px 算在滑；pointer 事件先到就不重复）。这一下补来的 click 不再管（`skipClickAt` 挪到最前面：手机 Chrome 的触摸校正可能把它挪到 × 上，不能当成点了关闭）。tabbar 手机的检查改成：标签栏 touch-action 是 auto、浏览器自己滑得动，滑完马上点标签能切；只发 touch 事件也能切；从 × 上开始滑不弹关闭确认；长按拖动照旧。tabbar、mob、keytouch、lscroll、lspanel、wakescroll、side、tabsw、tabkey、owner、ownerlock、rename、status、attach、netswitch、copywrap、desk、version 两台测试机全部通过。真 iPhone 上惯性中点标签能不能切没实测（要看 iPhone 惯性中给不给网页报触摸事件）。
   - 项目负责人 2026-11-19 更新 v1.85.65 后在 iPhone 上确认「滑动惯性效果恢复了，滑动完成里面点击切换标签页没有问题了」。
 - v1.85.66：Windows 主机上 Claude Code 跑着时不画终端光标（项目负责人「调整窗体大小的时候，win 主机的标签里面就老是出现这个绿框，其他的 linux 主机没有出现过」「我发送消息的时候这个绿框还会乱飞，我重新刷新网页就没有出现了」）。绿框是终端自己的光标（主题的光标色 #22c55e；焦点在下方输入框时画成空心框）：Claude Code 自己在输入框里画光标、把终端光标藏着（ESC [?25l），Windows 主机隔着 ConPTY，缩放后 ConPTY 整屏重画时把它又显示出来（Windows Terminal 里也有人报过缩放让藏起的光标出来）。刷新后不见是因为 xterm 新开的终端要等被点过 / 打过字才开始画光标（`isCursorInitialized`），不说明服务端那份记的是藏着。做法：`public/app/09-agents.js` 给 Claude Code 加 `ownCursor`，`watchOwnCursor` 把 xterm 的 `coreService.isCursorHidden` 换成「程序设置的 || 这个标签要藏」（只影响画，程序发来的显示 / 藏起照记），`syncOwnCursor` 在钩子报了 Agent、认出 Windows 主机时更新（只管 Windows 主机，`s.winHost`）。项目负责人选的这个方案；考虑过的：换新版 ConPTY（sshwebd 加载 conpty.dll + OpenConsole.exe，只管得了常驻会话、要真 Windows 实测）、缩放后 1 秒内不理「显示光标」、Windows 标签一律不画空心光标。已知限制：Claude Code 没报退出事件就没了（被强行关掉）时，这个标签之后也不画终端光标，直到下一个 Agent 报事件或刷新页面；程序问「光标藏着没有」（DECRQM 25）时这期间回答藏着。新加测试 owncursor（按截图里光标那一格有没有光标色判断：下方输入框模式、关了输入框在终端里打字、ConPTY 重画后、光标跳到别处、退出后照程序的设置、Linux 主机照常），在旧代码上失败 3 项（绿点 44 / 65）。owncursor、agentmouse、agentwin、hookswin、winresize、winhist、predict、termreply、claude、sendnow、desk、grokscreen、daemonwin、version 两台测试机全部通过。真 Windows 主机没实测。
-  - 项目负责人 2026-11-20 更新 v1.85.66 后在 Windows 主机上看了，说「win主机暂时没有出现绿框的问题了」。
+  - 项目负责人 2026-11-20 更新 v1.85.66 后在 Windows 主机上看了，说「win主机暂时没有出现绿框的问题了的」；之后又在一个常驻会话的标签里看到（服务重启后还没发过消息，发过就没了），v1.85.67 修了。
+- v1.85.67：常驻会话里在跑的 Agent 记在会话信息里，服务重启后接回、新标签从选择框接上时照记着的还原，不等它再报事件（项目负责人更新 v1.85.66 后「还是有出现的」：Windows 主机的常驻会话、Claude Code 开着、更新 NAS 后没发过消息，发过就没了）。原因：v1.85.66 靠钩子报的 Agent（`hookAgent`）知道标签里是 Claude Code，服务重启后这个是空的，常驻会话里的 Claude Code 还在跑、要等它报下一个事件；以前只记在内存的 `agentInfo` 里，重启就没了。做法：`lib/session/hooks.js` 的 `setHookAgent` 每次变了都 `noteDaemonAgent({ run })`，`lib/session/daemon.js` 把 `run` 写进常驻会话的信息（`tab-names.json` 的 daemon 表，`lib/store.js` 只有 `run` 也留着这条）；接上常驻会话时 `hookAgent` 还是空的就 `restoreAgent`：等补发的输出处理完，光标不在 shell 提示符上（`atShellPrompt`）才照记着的报给网页 —— 服务停着时 Agent 退出了（退出事件没人读到，记着的还是它）补发的画面里光标停在提示符上，不还原。普通 SSH 连接的标签服务重启后 Agent 跟着没了，不用管。新加测试 daemonagent（自己起服务、真的 sshwebd：三个常驻会话，A 像 Claude Code 开着 → 重启后不等事件就报 claude、关标签后新标签从选择框接上也是；B 服务停着时退出、光标在提示符上 → 不还原；C 重启前报过退出 → 不还原），在旧代码上失败 3 项。daemonagent、tabrestore、daemontabname、daemonlinux、daemonwin、daemonname、hooks、hookswin、agentswitch、owncursor 两台测试机全部通过。真 Windows 主机没实测。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
