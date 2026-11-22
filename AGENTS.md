@@ -201,6 +201,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - Agent 对话：`attached` 带 `restored` 时 `resumeRestored`（`daemon.js` → `agent-sessions.js`）：清掉重启前的状态和记着的 `run`，等补发处理完、shell 显示提示符（最多 45 秒），用 `resumeInTerminal` 在原来的目录执行继续命令；重启前 Agent 已退出的不继续。
   - 换新版 sshwebd：1.0.0 起的旧版存好再退出，新版接着恢复；0.1.9 那一次照旧结束会话（弹窗文字按旧版是不是 1.0.0 起的说）。
   - 测试：sshwebd 的 Go 测试加了 persist_test.go（SIGKILL 守护进程后恢复：目录、创建时间、标签标记、只补说明、第二个客户端全补、epoch 对上不重复补 / 对不上从说明补；kill 存着的、新建不占存着的号、`quit -f` 带不带 keep、SIGTERM 写完再退出、自己退出的正常退出后删掉；存的格式分几次追加、超过缓冲重写、读回来一样），测试机上也用 -race 编的守护进程跑过；新加 daemonrestore（真的 sshwebd + 假的 claude：开着的标签主机「断电」后自动恢复、在原来的目录 `claude --resume <对话>`、不重复补；保留在后台的在选择框里写着电脑重启前的、恢复后输出和目录对；结束会话的马上删；服务和主机一起重启又恢复、又继续）；tabrestore 的 NAS 关机改成恢复原来的会话号（以前是新开）。真 Windows 主机重启没实测。
+  - 项目负责人 2026-11-22 更新后重启 NAS，说「NAS 的标签恢复了」（Linux 主机）。Windows 主机重启还没试。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
