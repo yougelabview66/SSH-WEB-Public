@@ -222,6 +222,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 21:21:58 SSH 连上，21:22:04 恢复、发出继续命令，Claude Code 21:22:12 报 SessionStart(resume)，21:22:14 这条 SSH 断了（网页挂上来时 `probeSsh` 8 秒没回话 —— 机器刚开机，Claude Code 正读 363MB 的程序和 28MB 的对话记录 —— 好好的连接被当成断了），重连又排在开机时失败过的几次后面（连上没满 60 秒又断的接着上一轮的次数排），21:22:47 才连上，读钩子事件的 tail 21:22:50 才重开，SessionStart 没读到。`autoContinue` 在断开时就放弃了，就算没放弃也等不到 `hookAgent`（重连接回时 `hookAgent` 是 ''，不走 `restoreAgent`）。Claude 起来后光标在空的「❯」上停了 49 秒，下面是它的状态行。
   - 修法：`autoContinue` 断开时不放弃，重连上接着等（标签关了、换了会话、有人打了字、3 分钟到了才不等）；认它起来了也看光标下面是不是它的状态行（`agent-sessions.js` 新导出 `agentScreenBelow`，AGENT_SCREEN_RE）。`probeSsh`：恢复了会话的 90 秒内（`restoredAt`）等 20 秒，别的照旧 8 秒（daemonauto 要刚重连上的连接悄悄断了几秒内认出来）。
   - 测试：daemonrestore 的假 claude 输入框下面画一行「? for shortcuts」、2.5 秒后才画；第 4 步灰字出来以后、它画出来之前断开 SSH，不报 SessionStart，要重连上以后照样自动发「继续」（在 v1.85.74 上失败）。daemonrestore、daemonauto、connlost、netswitch、weaknet、daemonagent、tabrestore、hooks、agentswitch、daemonlinux、version 两台测试机通过。
+  - 项目负责人 2026-11-22 更新后又让重启云主机（Claude Code 正在跑命令时重启）：21:49:44 sshwebd 存好退出，开机后 21:51:11 SSH 连上（这次没断），21:51:20 恢复、读钩子事件的通道同时开了，21:51:38 Claude Code 报 SessionStart，21:52:19 自动发出的「继续刚才没做完的事……」被它收到（UserPromptSubmit），不用自己打字。从报 SessionStart 到发出用了 41 秒：刚开机负载 7，Claude Code 画完长对话、输出停下来才发。Windows 主机重启还没试。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
