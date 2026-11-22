@@ -204,6 +204,9 @@ run(async () => {
   await wait(2000);
   ok(rb.agent() == null, 'B：光标停在 shell 提示符上 (服务停着时退出了)，不还原: ' + JSON.stringify(rb.msgs.filter((m) => m.type === 'agent')));
   ok(rc.agent() == null, 'C：重启前报过退出，不还原: ' + JSON.stringify(rc.msgs.filter((m) => m.type === 'agent')));
+  // B 记着的「在跑」也清掉 (不然之后电脑重启了，恢复的会话里还会去继续它)
+  const runNow = (did) => Object.entries(JSON.parse(fs.readFileSync(path.join(data, 'tab-names.json'), 'utf8')).daemon || {}).find(([k]) => k.split('#')[1] === String(did))?.[1]?.run;
+  ok(await until(() => runNow(dids.b) === '', 5000) && runNow(dids.a) === 'claude', 'B：记着的「在跑」也清掉了，A 的还在: ' + JSON.stringify([runNow(dids.a), runNow(dids.b)]));
 
   // ---- 4. 关掉 A 的标签 (会话留着)，新标签从选择框接上它：也知道里面是 Claude Code
   await api('DELETE', '/api/sessions/' + ids.a);

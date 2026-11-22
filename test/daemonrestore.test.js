@@ -111,7 +111,7 @@ async function start() {
   srvOut = '';
   srv = spawn(process.execPath, ['server.js'], {
     cwd: ROOT,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: data, HOSTKEY_POLICY: 'off', AUTH_PASSWORD: '', SSHWEBD_DIR: BIN_DIR },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: data, HOSTKEY_POLICY: 'off', AUTH_PASSWORD: '', SSHWEBD_DIR: BIN_DIR, SSHWEB_KILLED_KEEP: '4000' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   srv.stdout.on('data', (d) => { srvOut += d; });
@@ -205,7 +205,13 @@ run(async () => {
   await wait(1500); // 每秒存一次
   const markA = count(a.out, 'mark-2a');
 
-  // ---- 4. 主机「断电」重启：A 的标签自动重连，恢复会话，在 projA 继续对话
+  // ---- 4. 主机「断电」重启：A 的标签自动重连，恢复会话，在 projA 继续对话。
+  // 关机时 Claude Code 先被系统结束 (SessionEnd 的 reason 是 other)，这个退出事件还送到了服务端，接着主机才停：
+  // 记着的「在跑」不能马上清 (项目负责人 2026-11-22 重启 NAS 时，恢复了会话却没继续对话)
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'other', cwd: projA });
+  ok(await until(() => a.agent() === '', 5000), 'A：关机时 Claude Code 被结束，服务端收到了退出事件');
+  await wait(500);
+  ok(infoOf(dids.a).run === 'claude', 'A：被系统结束的，记着的「在跑」先留着: ' + JSON.stringify(infoOf(dids.a)));
   powerOff(home);
   ok(await until(() => /恢复常驻会话 \d/.test(a.out) && a.up(), 30000), 'A 自动重连、恢复了常驻会话: ' + JSON.stringify(a.out.slice(-300)));
   ok(a.did() === dids.a, 'A 还是原来的会话号');
@@ -228,7 +234,8 @@ run(async () => {
   ok(await until(() => d.out.includes(projB + '\r\n'), 5000), 'B 在原来的目录: ' + JSON.stringify(d.out.slice(-200)));
   ok(!d.out.includes('FAKE-CLAUDE'), 'B 里原来没有 Agent：不自动继续');
 
-  ok(infoOf(dids.a).run === '', '继续以前清掉了记着的「在跑」(继续起来的 Agent 自己再报): ' + JSON.stringify(infoOf(dids.a)));
+  ok(infoOf(dids.a).run === '', '继续命令发出去以后清掉了记着的「在跑」(继续起来的 Agent 自己再报): ' + JSON.stringify(infoOf(dids.a)));
+  ok(await until(() => !a.out.slice(a.out.lastIndexOf('恢复了这个常驻会话')).includes('没能自动继续'), 100), 'A：没有报没能继续');
 
   // ---- 6. 服务和主机一起重启 (NAS 每天关机)：恢复的两个标签照样接回、再恢复一次；A 里又报过 Claude Code，再继续一次
   for (let i = 0; i < 8 && infoOf(dids.a).run !== 'claude'; i++) {
@@ -238,6 +245,10 @@ run(async () => {
   ok(infoOf(dids.a).run === 'claude', '继续起来的 A 里又报了 Claude Code');
   await wait(1500);
   const ids = { a: a.sid(), d: d.sid() };
+  // NAS 关机：Claude Code 先被结束、退出事件送到了服务端，然后服务和主机一起停
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'other', cwd: projA });
+  await until(() => a.agent() === '', 5000);
+  await wait(500);
   for (const t of [a, d]) t.ws.close();
   await stop();
   powerOff(home);
@@ -247,6 +258,25 @@ run(async () => {
   ok(await until(() => count(ra.out, 'FAKE-CLAUDE --resume') >= 2 && count(ra.out, '恢复了这个常驻会话') >= 2, 15000),
     'A 又恢复了一次、又继续了对话 (之前的输出也补上了): ' + JSON.stringify(ra.out.slice(-300)));
   ok(rd.out.includes('mark-4b') && count(rd.out, '恢复了这个常驻会话') >= 2 && !rd.out.includes('FAKE-CLAUDE'), 'B 也恢复了 (没有 Agent，不继续)');
+
+  // ---- 7. 主机没关机时：自己退出 (/exit 等) 马上清掉记着的；被结束的，连接一直没断，过一会儿 (测试里 4 秒) 也清掉
+  const setRun = async () => {
+    for (let i = 0; i < 8 && infoOf(dids.a).run !== 'claude'; i++) {
+      hook(dids.a, { hook_event_name: 'UserPromptSubmit', prompt: '接着来', cwd: projA });
+      await until(() => infoOf(dids.a).run === 'claude', 2000);
+    }
+    await until(() => ra.agent() === 'claude', 3000);
+    return infoOf(dids.a).run === 'claude';
+  };
+  ok(await setRun(), 'A 里又报了 Claude Code');
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'prompt_input_exit', cwd: projA });
+  ok(await until(() => ra.agent() === '' && infoOf(dids.a).run === '', 3000), '自己退出的：马上清掉记着的「在跑」: ' + JSON.stringify(infoOf(dids.a)));
+  ok(await setRun(), 'A 里再开 Claude Code');
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'other', cwd: projA });
+  await until(() => ra.agent() === '', 3000);
+  await wait(1500);
+  const kept = infoOf(dids.a).run;
+  ok(kept === 'claude' && await until(() => infoOf(dids.a).run === '', 6000), '被结束的、连接一直没断：先留着，过一会儿清掉: ' + JSON.stringify([kept, infoOf(dids.a).run]));
   ok(!/Error|TypeError/.test(srvOut), '服务端没有报错' + (/Error/.test(srvOut) ? ': ' + srvOut.slice(-400) : ''));
 
   for (const t of [ra, rd]) t.ws.close();

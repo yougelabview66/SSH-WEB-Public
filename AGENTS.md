@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.68 |
+| SSH-WEB（私有库） | v1.85.70（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.0（v1.85.68：会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始。之后按 1.0.x 往上升） |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.68）
+## 最近完成（v1.84.37 ~ v1.85.70）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -202,6 +202,11 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 换新版 sshwebd：1.0.0 起的旧版存好再退出，新版接着恢复；0.1.9 那一次照旧结束会话（弹窗文字按旧版是不是 1.0.0 起的说）。
   - 测试：sshwebd 的 Go 测试加了 persist_test.go（SIGKILL 守护进程后恢复：目录、创建时间、标签标记、只补说明、第二个客户端全补、epoch 对上不重复补 / 对不上从说明补；kill 存着的、新建不占存着的号、`quit -f` 带不带 keep、SIGTERM 写完再退出、自己退出的正常退出后删掉；存的格式分几次追加、超过缓冲重写、读回来一样），测试机上也用 -race 编的守护进程跑过；新加 daemonrestore（真的 sshwebd + 假的 claude：开着的标签主机「断电」后自动恢复、在原来的目录 `claude --resume <对话>`、不重复补；保留在后台的在选择框里写着电脑重启前的、恢复后输出和目录对；结束会话的马上删；服务和主机一起重启又恢复、又继续）；tabrestore 的 NAS 关机改成恢复原来的会话号（以前是新开）。真 Windows 主机重启没实测。
   - 项目负责人 2026-11-22 更新后重启 NAS，说「NAS 的标签恢复了」（Linux 主机），里面开着的 Claude Code「也重新进会话了」（自动继续了原来的对话）。Windows 主机重启还没试。
+- v1.85.70（跳过 1.85.69）：关机时 Claude Code 被系统结束、退出事件先送到了服务端，重启后恢复了会话却没继续对话（项目负责人 2026-11-22 14:41 又重启 NAS：「恢复了这个常驻会话」的说明有了，「聊天记录没有恢复，还得自己手动恢复」；第一次重启时是好的）。
+  - 原因：关机时系统给 Claude Code 发 SIGTERM / SIGHUP，它照样跑 SessionEnd 钩子。这条退出事件赶在主机和服务停下之前被服务端读到的话，`setHookAgent('')` 马上把常驻会话信息里的 `run` 清掉，重启后 `resumeRestored` 看到 `run` 是空的就当成重启前已经退出、不继续。赶没赶上看关机时谁先停，所以有时好有时不好。测试机上用真的 Claude Code 2.1.319 试过：SIGTERM、SIGHUP、pty 关掉、同时结束 shell 和 Claude，SessionEnd 的 reason 都是 `other`；`/exit`、Ctrl+C 两下、Ctrl+D 两下都是 `prompt_input_exit`。
+  - 修法（`lib/session/hooks.js`）：SessionEnd 的 reason 是 `other` 时，标签上照常算退出，记着的 `run` 先不清（`setHookAgent` 的 `keep = 'killed'`），同一条连接一直连着 2 分钟（`KILLED_KEEP`，断网心跳 30~40 秒才发现；`SSHWEB_KILLED_KEEP` 给测试改短）才清；连接先断了、服务先停了就留着。自己退出的照旧马上清。
+  - `lib/session/daemon.js`：`resumeRestored` 等继续命令发出去了才清 `run`（以前一开始就清：关机途中服务重连上、恢复了一次还没等到提示符主机就停了，下次就不继续了）；等不到提示符报错时清。`restoreAgent`（服务重启后接回、不是恢复的）光标停在 shell 提示符上时把记着的 `run` 清掉，免得以后电脑重启了去继续一个已经没在跑的。
+  - 测试：daemonrestore 加了主机「断电」前先报 reason=other 的退出（服务开着、主机断电，像 Windows 电脑关机；服务和主机一起停，像 NAS 关机），重启后都照样继续对话；主机没关机时 `prompt_input_exit` 马上清、`other` 过一会儿清。daemonagent 加了服务停着时退出的 B 接回后 `run` 被清掉。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
