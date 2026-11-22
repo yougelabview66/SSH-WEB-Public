@@ -219,6 +219,14 @@ run(async () => {
   ok(await until(() => a.out.includes(`FAKE-CLAUDE --resume conv-${dids.a} @ ${projA}`), 15000), 'A 在原来的目录继续了 Claude Code 的对话: ' + JSON.stringify(a.out.slice(-400)));
   ok(count(a.out, 'mark-2a') === markA, '重启前已经收到过的输出没有再补一遍');
 
+  // ---- 4b. 关机途中服务又连上主机、恢复了一次、继续命令发出去了，Agent 还没起来 (没报事件) 主机就停了 → 下次恢复照样继续
+  // (v1.85.70~71 继续命令一发出去就清掉记着的「在跑」，开机后就不继续了)
+  const lastOf = (t) => t.out.slice(t.out.lastIndexOf('恢复了这个常驻会话'));
+  const banners = count(a.out, '恢复了这个常驻会话');
+  powerOff(home);
+  ok(await until(() => count(a.out, '恢复了这个常驻会话') > banners && lastOf(a).includes(`FAKE-CLAUDE --resume conv-${dids.a} @ ${projA}`), 30000),
+    '刚发出继续命令主机又停了：再恢复时照样继续: ' + JSON.stringify(lastOf(a).slice(-300)));
+
   // ---- 5. 新开标签：选择框里有存着的 B (写着电脑重启前的)，没有 C；选 B 恢复
   const d = tab({ type: 'connect', hostId: h.id, title: 'RS' });
   await until(() => d.picks.length, 15000);
@@ -234,7 +242,7 @@ run(async () => {
   ok(await until(() => d.out.includes(projB + '\r\n'), 5000), 'B 在原来的目录: ' + JSON.stringify(d.out.slice(-200)));
   ok(!d.out.includes('FAKE-CLAUDE'), 'B 里原来没有 Agent：不自动继续');
 
-  ok(infoOf(dids.a).run === '', '继续命令发出去以后清掉了记着的「在跑」(继续起来的 Agent 自己再报): ' + JSON.stringify(infoOf(dids.a)));
+  ok(infoOf(dids.a).run === 'claude', '继续命令发出去以后记着的「在跑」还留着 (继续起来的 Agent 自己再报；这时又关机了下次照样继续): ' + JSON.stringify(infoOf(dids.a)));
   ok(await until(() => !a.out.slice(a.out.lastIndexOf('恢复了这个常驻会话')).includes('没能自动继续'), 100), 'A：没有报没能继续');
 
   // ---- 6. 服务和主机一起重启 (NAS 每天关机)：恢复的两个标签照样接回、再恢复一次；A 里又报过 Claude Code，再继续一次
@@ -255,7 +263,7 @@ run(async () => {
   await start();
   const ra = tab({ type: 'attach', id: ids.a }), rd = tab({ type: 'attach', id: ids.d });
   ok(await until(() => [ra, rd].every((t) => t.up()) && ra.did() === dids.a && rd.did() === dids.b, 30000), '服务和主机一起重启后，两个标签都接回原来的会话号');
-  ok(await until(() => count(ra.out, 'FAKE-CLAUDE --resume') >= 2 && count(ra.out, '恢复了这个常驻会话') >= 2, 15000),
+  ok(await until(() => count(ra.out, '恢复了这个常驻会话') >= 3 && lastOf(ra).includes('FAKE-CLAUDE --resume'), 15000),
     'A 又恢复了一次、又继续了对话 (之前的输出也补上了): ' + JSON.stringify(ra.out.slice(-300)));
   ok(rd.out.includes('mark-4b') && count(rd.out, '恢复了这个常驻会话') >= 2 && !rd.out.includes('FAKE-CLAUDE'), 'B 也恢复了 (没有 Agent，不继续)');
 
@@ -284,6 +292,16 @@ run(async () => {
   await wait(1500);
   const kept2 = infoOf(dids.a).run;
   ok(kept2 === 'claude' && await until(() => infoOf(dids.a).run === '', 6000), '退出不带原因的：也先留着，过一会儿清掉: ' + JSON.stringify([kept2, infoOf(dids.a).run]));
+
+  // ---- 8. 自己退出以后关机：不继续，恢复后终端里说一句为什么
+  ok(await setRun(), 'A 里再开 Claude Code');
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'prompt_input_exit', cwd: projA });
+  await until(() => infoOf(dids.a).run === '', 3000);
+  const b8 = count(ra.out, '恢复了这个常驻会话');
+  powerOff(home);
+  ok(await until(() => count(ra.out, '恢复了这个常驻会话') > b8 && /已经退出了 \(不到 1 分钟前：Claude[^)]*prompt_input_exit\)，不自动继续/.test(lastOf(ra)), 30000),
+    '自己退出以后关机：恢复后说了为什么不继续: ' + JSON.stringify(lastOf(ra).slice(-300)));
+  ok(!lastOf(ra).includes('FAKE-CLAUDE'), '自己退出以后关机：没有继续');
   ok(!/Error|TypeError/.test(srvOut), '服务端没有报错' + (/Error/.test(srvOut) ? ': ' + srvOut.slice(-400) : ''));
 
   for (const t of [ra, rd]) t.ws.close();
