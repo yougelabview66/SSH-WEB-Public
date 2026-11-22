@@ -156,7 +156,8 @@ run(async () => {
   fs.writeFileSync(path.join(home, '.profile'), "PS1='$ '\n");
   fs.mkdirSync(path.dirname(hookLog), { recursive: true });
   fs.mkdirSync(path.join(home, 'bin'));
-  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\necho "FAKE-CLAUDE $* @ $(pwd)"\nexec sleep 600\n', { mode: 0o755 });
+  // 假的 claude：像真的一样过一会儿才画出东西 (home/fast 在的时候马上画：快的机器)；画完光标停在字后面 (真的停在它的输入框里)
+  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\n[ -e "$HOME/fast" ] || sleep 1.5\nprintf "FAKE-CLAUDE %s @ %s" "$*" "$(pwd)"\nexec sleep 600\n', { mode: 0o755 });
   const projA = path.join(home, 'projA'), projB = path.join(home, 'projB');
   fs.mkdirSync(projA); fs.mkdirSync(projB);
   const savedIds = () => { try { return fs.readdirSync(path.join(home, '.ssh-web', 'sessions')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(home, '.ssh-web', 'sessions', f), 'utf8')).id).sort(); } catch { return []; } };
@@ -218,6 +219,10 @@ run(async () => {
   ok(await until(() => a.out.includes('恢复了这个常驻会话'), 5000), 'A 里有 sshwebd 补的说明');
   ok(await until(() => a.out.includes(`FAKE-CLAUDE --resume conv-${dids.a} @ ${projA}`), 15000), 'A 在原来的目录继续了 Claude Code 的对话: ' + JSON.stringify(a.out.slice(-400)));
   ok(count(a.out, 'mark-2a') === markA, '重启前已经收到过的输出没有再补一遍');
+  {
+    const t = a.out.slice(a.out.lastIndexOf('恢复了这个常驻会话')), i = t.indexOf('正在继续电脑重启前的对话：Claude Code 启动');
+    ok(i > t.indexOf(`--resume conv-${dids.a}`) && i < t.indexOf('FAKE-CLAUDE --resume'), '继续命令发出去后、Agent 画出来之前，灰字说了正在继续: ' + JSON.stringify(t.slice(-400)));
+  }
 
   // ---- 4b. 关机途中服务又连上主机、恢复了一次、继续命令发出去了，Agent 还没起来 (没报事件) 主机就停了 → 下次恢复照样继续
   // (v1.85.70~71 继续命令一发出去就清掉记着的「在跑」，开机后就不继续了)
@@ -253,6 +258,7 @@ run(async () => {
   ok(infoOf(dids.a).run === 'claude', '继续起来的 A 里又报了 Claude Code');
   await wait(1500);
   const ids = { a: a.sid(), d: d.sid() };
+  fs.writeFileSync(path.join(home, 'fast'), ''); // 这次 Agent 马上就画出来 (快的机器)：不夹灰字进它的界面
   // NAS 关机：Claude Code 先被结束、退出事件送到了服务端，然后服务和主机一起停
   hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'other', cwd: projA });
   await until(() => a.agent() === '', 5000);
@@ -266,6 +272,9 @@ run(async () => {
   ok(await until(() => count(ra.out, '恢复了这个常驻会话') >= 3 && lastOf(ra).includes('FAKE-CLAUDE --resume'), 15000),
     'A 又恢复了一次、又继续了对话 (之前的输出也补上了): ' + JSON.stringify(ra.out.slice(-300)));
   ok(rd.out.includes('mark-4b') && count(rd.out, '恢复了这个常驻会话') >= 2 && !rd.out.includes('FAKE-CLAUDE'), 'B 也恢复了 (没有 Agent，不继续)');
+  await wait(3500);
+  ok(!lastOf(ra).includes('正在继续电脑重启前的对话'), 'Agent 马上就画出来了：不说「正在继续」: ' + JSON.stringify(lastOf(ra).slice(-300)));
+  fs.rmSync(path.join(home, 'fast'));
 
   // ---- 7. 主机没关机时：自己退出 (/exit 等) 马上清掉记着的；被结束的，连接一直没断，过一会儿 (测试里 4 秒) 也清掉
   const setRun = async () => {
