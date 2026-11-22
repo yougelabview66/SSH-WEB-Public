@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.74（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.75（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.74）
+## 最近完成（v1.84.37 ~ v1.85.75）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -218,6 +218,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 1. 主机正在关机时不恢复：云主机重启的日志里登录会话 20:30:26 开始结束、sshd 20:30:28 才停，SSH-WEB 断线 1 秒后重连，NAS 上连自己很快能赶上，又起一个 sshwebd 把会话恢复一次、发出继续命令。sshwebd 1.0.1（`sshwebd/stopping.go`）：`attach` 不是还开着的会话时先看主机在不在关机（Linux：`systemctl is-system-running` = stopping，没有 systemd 看 `runlevel` 0 / 6，一秒内只问一次；macOS、Windows 认不出），在关机回 `error` + `stopping: true`。SSH-WEB（`daemon.js`）：请求被拒带上 `stopping`，`openDaemonRetry` 里说「主机正在关机，开机后自动接回常驻会话」然后 `ended()`（照常自动重连），不降级成普通终端、不修 sshwebd。
   - 2. 关机前 Agent 正在干活的，继续起来以后自动发一句「继续」：钩子的状态每次变都记 `busy`（运行中 = true，`hooks.js` 的 `set`；退出事件不改）；`resumeRestored` 发出继续命令后 `info.busy` 就 `autoContinue`：等 `hookAgent` 是它、输出停 1.5 秒、`agentAtCursor`、光标那行不是编号选项、下面没有「enter to confirm / esc to cancel」，用 `write(text, {echo})` + `write('\r', {gap})` 发 `AUTO_CONTINUE`；之后有人往标签里写过字、2 分钟还没好就不发。灰字「正在继续…」后面加「关机前它正在干活，起来以后自动发一句「继续」让它接着做」。测试机上用真的 Claude Code 2.1.319 试过：`--resume` 后报 SessionStart(resume)、2.4 秒后光标停在空的「❯ 」，这时先写字、0.3 秒后回车，UserPromptSubmit 收到了这句话。
   - 测试：sshwebd 的 Go 测试加 TestPersistStopping（关机时还开着的照常接，存着的、新开的都回 stopping，列表里还存着，开机后恢复）；daemonrestore 的假 claude 改成画「❯ 」输入框、收到一行回 FAKE-GOT，加了：关机前在干活 → 自动发「继续」、灰字里说了；做完了（Stop）再关机 → 照样继续对话但不发；关机途中重连上来 → 说了主机正在关机、没恢复、没降级、会话还存着，开机后自动接回恢复。sshwebd、daemonrestore、daemonagent、tabrestore、hooks、daemonlinux、daemonwin、daemontabname、agentswitch、opencode2、owncursor、sendnow、hookswin、version 两台测试机通过。gofmt 报 proto.go、persist_test.go 对齐不对，是以前就有的，没动。
+- v1.85.75：项目负责人更新 v1.85.74 后让重启云主机（1G 内存）测，Claude Code 开着、正在跑命令时重启，恢复了对话但没自动发「继续」，自己打了「继续」。查到（主机上的 sshd 日志、sshwebd 存的输出重放、hook.log、tail 进程的启动时间）：
+  - 21:21:58 SSH 连上，21:22:04 恢复、发出继续命令，Claude Code 21:22:12 报 SessionStart(resume)，21:22:14 这条 SSH 断了（网页挂上来时 `probeSsh` 8 秒没回话 —— 机器刚开机，Claude Code 正读 363MB 的程序和 28MB 的对话记录 —— 好好的连接被当成断了），重连又排在开机时失败过的几次后面（连上没满 60 秒又断的接着上一轮的次数排），21:22:47 才连上，读钩子事件的 tail 21:22:50 才重开，SessionStart 没读到。`autoContinue` 在断开时就放弃了，就算没放弃也等不到 `hookAgent`（重连接回时 `hookAgent` 是 ''，不走 `restoreAgent`）。Claude 起来后光标在空的「❯」上停了 49 秒，下面是它的状态行。
+  - 修法：`autoContinue` 断开时不放弃，重连上接着等（标签关了、换了会话、有人打了字、3 分钟到了才不等）；认它起来了也看光标下面是不是它的状态行（`agent-sessions.js` 新导出 `agentScreenBelow`，AGENT_SCREEN_RE）。`probeSsh`：恢复了会话的 90 秒内（`restoredAt`）等 20 秒，别的照旧 8 秒（daemonauto 要刚重连上的连接悄悄断了几秒内认出来）。
+  - 测试：daemonrestore 的假 claude 输入框下面画一行「? for shortcuts」、2.5 秒后才画；第 4 步灰字出来以后、它画出来之前断开 SSH，不报 SessionStart，要重连上以后照样自动发「继续」（在 v1.85.74 上失败）。daemonrestore、daemonauto、connlost、netswitch、weaknet、daemonagent、tabrestore、hooks、agentswitch、daemonlinux、version 两台测试机通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

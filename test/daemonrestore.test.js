@@ -91,7 +91,8 @@ function host(port) {
       });
     }));
   }).listen(port, '127.0.0.1');
-  return { close: () => { srv.close(); for (const c of conns) c.end(); } };
+  // drop：断开连着的 SSH (主机还在：模拟刚开机的机器忙、探测没回话被当成断了)
+  return { close: () => { srv.close(); for (const c of conns) c.end(); }, drop: () => { for (const c of conns) c.end(); } };
 }
 
 // 结束 home 下跑着的程序 (sshwebd 和会话里的 shell)
@@ -158,15 +159,16 @@ run(async () => {
   fs.mkdirSync(path.dirname(hookLog), { recursive: true });
   fs.mkdirSync(path.join(home, 'bin'));
   // 假的 claude：像真的一样过一会儿才画出东西 (home/fast 在的时候马上画：快的机器)，画完光标停在它的输入框「❯ 」里，
-  // 收到一行就回一句 FAKE-GOT (自动发的「继续」)
-  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\n[ -e "$HOME/fast" ] || sleep 1.5\nprintf "FAKE-CLAUDE %s @ %s\\r\\n\u276f " "$*" "$(pwd)"\nwhile read -r l; do printf "FAKE-GOT %s\\r\\n\u276f " "$l"; done\n', { mode: 0o755 });
+  // 下面一行是它的状态行 (同真的 Claude Code 的「? for shortcuts」)；收到一行就回一句 FAKE-GOT (自动发的「继续」)
+  const ui = '\\r\\n\u276f \\r\\n  ? for shortcuts\\033[1A\\r\\033[2C';
+  fs.writeFileSync(path.join(home, 'bin', 'claude'), `#!/bin/sh\n[ -e "$HOME/fast" ] || sleep 2.5\nprintf "FAKE-CLAUDE %s @ %s${ui}" "$*" "$(pwd)"\nwhile read -r l; do printf "FAKE-GOT %s${ui}" "$l"; done\n`, { mode: 0o755 });
   const projA = path.join(home, 'projA'), projB = path.join(home, 'projB');
   fs.mkdirSync(projA); fs.mkdirSync(projB);
   const savedIds = () => { try { return fs.readdirSync(path.join(home, '.ssh-web', 'sessions')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(home, '.ssh-web', 'sessions', f), 'utf8')).id).sort(); } catch { return []; } };
   const count = (s, w) => s.split(w).length - 1;
   // 服务端记着的这个常驻会话的信息 (tab-names.json 的 daemon 表，键是「主机#会话号#创建时间」)
   const infoOf = (did) => { try { return Object.entries(JSON.parse(fs.readFileSync(path.join(data, 'tab-names.json'), 'utf8')).daemon || {}).find(([k]) => k.split('#')[1] === String(did))?.[1] || {}; } catch { return {}; } };
-  host(2402);
+  const hs = host(2402);
   port = await freePort(); base = `http://127.0.0.1:${port}`;
   await start();
   const h = await api('POST', '/api/hosts', { name: 'RS', host: '127.0.0.1', port: 2402, username: 'u', password: 'x', winDaemon: true });
@@ -218,6 +220,9 @@ run(async () => {
   ok(infoOf(dids.a).run === 'claude', 'A：被系统结束的，记着的「在跑」先留着: ' + JSON.stringify(infoOf(dids.a)));
   powerOff(home);
   ok(await until(() => /恢复常驻会话 \d/.test(a.out) && a.up(), 30000), 'A 自动重连、恢复了常驻会话: ' + JSON.stringify(a.out.slice(-300)));
+  // 继续命令发出去、灰字说了正在继续以后，Agent 还没画出来 SSH 就断了 (刚开机的机器忙，探测没回话被当成断了)：重连上接着等
+  ok(await until(() => a.out.slice(a.out.lastIndexOf('恢复了这个常驻会话')).includes('正在继续电脑重启前的对话'), 15000), 'A：灰字说了正在继续');
+  hs.drop();
   ok(a.did() === dids.a, 'A 还是原来的会话号');
   ok(await until(() => a.out.includes('恢复了这个常驻会话'), 5000), 'A 里有 sshwebd 补的说明');
   ok(await until(() => a.out.includes(`FAKE-CLAUDE --resume conv-${dids.a} @ ${projA}`), 15000), 'A 在原来的目录继续了 Claude Code 的对话: ' + JSON.stringify(a.out.slice(-400)));
@@ -227,9 +232,10 @@ run(async () => {
     ok(i > t.indexOf(`--resume conv-${dids.a}`) && i < t.indexOf('FAKE-CLAUDE --resume'), '继续命令发出去后、Agent 画出来之前，灰字说了正在继续: ' + JSON.stringify(t.slice(-400)));
     ok(t.includes('关机前它正在干活，起来以后自动发一句「继续」'), '关机前在干活：灰字里说了会自动发「继续」');
   }
-  // 关机前它正在干活 (报过开始干活、没报做完)：继续起来报了事件、停在输入框里以后，自动发一句「继续」
-  hook(dids.a, { hook_event_name: 'SessionStart', source: 'resume', cwd: projA });
-  ok(await until(() => lastOf(a).includes('FAKE-GOT 继续刚才没做完的事（电脑重启过'), 10000), '关机前在干活的：继续起来以后自动发了「继续」: ' + JSON.stringify(lastOf(a).slice(-300)));
+  // 关机前它正在干活 (报过开始干活、没报做完)：继续起来、停在输入框里以后，自动发一句「继续」。
+  // 中间断过一次、重连上的；它继续起来报的 SessionStart 没读到 (读钩子事件的通道跟着断了)，靠屏幕上它的状态行认出它起来了
+  ok(await until(() => lastOf(a).includes('FAKE-GOT 继续刚才没做完的事（电脑重启过'), 20000) && /自动重新连接/.test(lastOf(a)),
+    '关机前在干活的：中间断过一次、没读到它的事件，照样自动发了「继续」: ' + JSON.stringify(lastOf(a).slice(-400)));
 
   // ---- 4b. 关机途中服务又连上主机、恢复了一次、继续命令发出去了，Agent 还没起来 (没报事件) 主机就停了 → 下次恢复照样继续
   // (v1.85.70~71 继续命令一发出去就清掉记着的「在跑」，开机后就不继续了)
