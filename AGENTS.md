@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.70（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.71（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.0（v1.85.68：会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始。之后按 1.0.x 往上升） |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.70）
+## 最近完成（v1.84.37 ~ v1.85.71）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -207,6 +207,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 修法（`lib/session/hooks.js`）：SessionEnd 的 reason 是 `other` 时，标签上照常算退出，记着的 `run` 先不清（`setHookAgent` 的 `keep = 'killed'`），同一条连接一直连着 2 分钟（`KILLED_KEEP`，断网心跳 30~40 秒才发现；`SSHWEB_KILLED_KEEP` 给测试改短）才清；连接先断了、服务先停了就留着。自己退出的照旧马上清。
   - `lib/session/daemon.js`：`resumeRestored` 等继续命令发出去了才清 `run`（以前一开始就清：关机途中服务重连上、恢复了一次还没等到提示符主机就停了，下次就不继续了）；等不到提示符报错时清。`restoreAgent`（服务重启后接回、不是恢复的）光标停在 shell 提示符上时把记着的 `run` 清掉，免得以后电脑重启了去继续一个已经没在跑的。
   - 测试：daemonrestore 加了主机「断电」前先报 reason=other 的退出（服务开着、主机断电，像 Windows 电脑关机；服务和主机一起停，像 NAS 关机），重启后都照样继续对话；主机没关机时 `prompt_input_exit` 马上清、`other` 过一会儿清。daemonagent 加了服务停着时退出的 B 接回后 `run` 被清掉。
+- v1.85.71：别的 Agent 关机时被结束也不清记着的「在跑」（项目负责人「我要求就是系统重启之后，我这边打开网页能够重新恢复 agent 聊天界面」）。v1.85.70 只认 Claude Code 的 reason=other；pi、OpenCode 报退出不带原因，Codex 等不报退出、看屏幕回到提示符才算退出（`checkAgentGone` / `onShellPrompt`），关机时被认出来同样会马上清掉。现在只有退出事件带着不是 `other` 的原因（Agent 说了是自己退出的）才马上清，别的都走 `KILLED_KEEP`（同一条连接 2 分钟没断才清）。代价：自己退出这些 Agent 后 2 分钟内电脑就重启了，重启后也会继续它。daemonrestore 加了退出不带原因的先留着、过一会儿清。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

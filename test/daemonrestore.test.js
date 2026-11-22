@@ -277,6 +277,13 @@ run(async () => {
   await wait(1500);
   const kept = infoOf(dids.a).run;
   ok(kept === 'claude' && await until(() => infoOf(dids.a).run === '', 6000), '被结束的、连接一直没断：先留着，过一会儿清掉: ' + JSON.stringify([kept, infoOf(dids.a).run]));
+  // 退出不带原因 (pi、OpenCode 报的就这样)：分不出是不是自己退出的，同被结束的
+  ok(await setRun(), 'A 里再开一次');
+  hook(dids.a, { hook_event_name: 'SessionEnd', cwd: projA });
+  await until(() => ra.agent() === '', 3000);
+  await wait(1500);
+  const kept2 = infoOf(dids.a).run;
+  ok(kept2 === 'claude' && await until(() => infoOf(dids.a).run === '', 6000), '退出不带原因的：也先留着，过一会儿清掉: ' + JSON.stringify([kept2, infoOf(dids.a).run]));
   ok(!/Error|TypeError/.test(srvOut), '服务端没有报错' + (/Error/.test(srvOut) ? ': ' + srvOut.slice(-400) : ''));
 
   for (const t of [ra, rd]) t.ws.close();
