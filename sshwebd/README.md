@@ -26,11 +26,31 @@ SSH-WEB ──SSH exec 通道 (不要终端)── sshwebd bridge ──命名�
   - 会话里的程序都放在一个作业对象里，会话结束时连同子进程一起结束。
   - 会话里按 Ctrl+C 能打断程序（`ping -t` 等）。0.1.9 起守护进程启动时不再带 `CREATE_NEW_PROCESS_GROUP`，还主动恢复处理 Ctrl+C：之前这个「忽略 Ctrl+C」的设置会一路传给会话里的 shell 和程序，Ctrl+C 停不下。
   - 新开的 cmd / PowerShell 先把代码页切到 UTF-8（`chcp 65001`），直接写 UTF-8 的程序中文才不乱。
+  - 1.0.0 起会话存到硬盘，电脑重启后有人接时在原来的目录重新打开（见下面「电脑重启后恢复」）。
 - **bridge**：
   - 守护进程没在跑就先启动它。
   - 输出一行 `SSHWEBD READY <版本>`，之后两个方向都是一行一段 base64。原因是 sshd 的默认 shell 是 PowerShell 时，会把程序的输出当文字按代码页重新解码，原始字节会被改坏。
 - **命名管道**：只有自己这个用户能连。管道带一个中等完整性标签：管理员账号通过 SSH 启动的守护进程是高权限的，不加这个标签，桌面上普通权限的终端连不上。
 - **不用 `powershell -EncodedCommand`**：它是 Windows Defender 的报警项。SSH-WEB 直接执行 `sshwebd-v<版本>.exe bridge`。
+
+## 电脑重启后恢复（1.0.0 起）
+
+电脑关机、重启，或者守护进程被结束（升级、崩溃）以后，会话里的程序都没了。以前会话也跟着没了；现在守护进程把会话存到硬盘，下次有人接这个会话时在原来的目录重新打开它。原来运行的程序回不来，进程没法存；SSH-WEB 接上时会按它记着的继续 Agent 的对话。
+
+- **存什么**：每个会话两个文件，在 `~/.ssh-web/sessions/`（Windows 是 `%USERPROFILE%\.ssh-web\sessions\`）下，文件名是会话的创建时间（毫秒），只有自己能读。
+  - `<创建时间>.json`：会话号、新建时要的 shell 和环境变量、当前目录、终端大小。变了才写，先写 `.tmp` 再改名。当前目录在 Linux 上读 shell 进程自己的（/proc），Windows 用 PowerShell / cmd 报的（OSC 9;9），macOS 用 shell 报的（OSC 7）。
+  - `<创建时间>.out`：最近的输出，连同当时的终端大小变化。格式同通信的帧：开头一帧 `B`（这段输出从第几个字节开始），之后 `O` = 输出、`Z` = 大小变了。每秒把新的追加进去，超过两倍缓冲（2 MB）时按内存里的缓冲重写一遍。
+- **什么时候删**：
+  - 被结束（`kill`：SSH-WEB 关标签时选了结束会话、选择框里删除）、`quit -f`：马上删。
+  - 会话自己结束（`exit`）：过一分钟再删。关机时系统会先结束会话里的 shell，那不是你自己退出的；守护进程正常退出（没事做了、`quit`）前把这些删掉。
+  - 收到 SIGTERM / SIGHUP（Linux / macOS 关机、注销）：先把没写的写完再退出，一个都不删。Windows 上守护进程没有控制台，关机时直接被结束，靠每秒写一次，最多丢最后一秒的输出。
+  - SSH-WEB 换新版时发 `quit` 带 `force` + `keep`：会话存好、不删，新版守护进程接着恢复。
+- **怎么恢复**：守护进程启动时读这些文件，不马上开。`list` 的回复里单独列在 `saved` 里；`attach` 它的会话号就恢复：同样的会话号、创建时间（`SSHWEBD_STARTED` 也一样）、shell，在原来的目录（没了用主目录）重新开。之前的输出放回缓冲，后面接一段：
+  - 先把终端恢复成普通状态：退出备用屏幕、恢复滚动区域、显示光标、关掉鼠标 / 粘贴 / 焦点模式等。
+  - 在最底下另起一行黄字说明。
+  - Windows 上再把整屏推进滚动历史：ConPTY 开起来会先清屏。
+  - 只有恢复它的那个客户端在 `attached` 里收到 `restored: true`；所有客户端都收到 `epoch`（这次恢复的时间）。客户端带着 `since` 再接时一起带上 `epoch`；对不上（是恢复以前收到的位置，最后一点输出可能没存上）就从那段说明接着补发。
+- `sshwebd ls` 也列出存着的会话；`sshwebd attach` 不写会话时存着的也算在里面；`sshwebd kill 会话` 删掉存着的。
 
 ## 和 SSH-WEB 一起用
 
@@ -46,9 +66,9 @@ SSH-WEB ──SSH exec 通道 (不要终端)── sshwebd bridge ──命名�
 sshwebd attach [会话]   接上一个会话（不写：只有一个就接它，没有就新建，多个让你选）；Ctrl+] 离开（会话继续跑）
     -shell 名字         新建时用的 shell：powershell（默认）/ cmd / pwsh，或者整条命令行
 sshwebd new [会话]      新建一个会话并接上
-sshwebd ls              列出会话
-sshwebd kill 会话       结束一个会话 (-t 标记：别的标记的客户端还接着就不结束)
-sshwebd quit [-f]       结束守护进程（还有会话时要加 -f，会话全部结束）
+sshwebd ls              列出会话（电脑重启前存着的也列出来）
+sshwebd kill 会话       结束一个会话，存着的就删掉 (-t 标记：别的标记的客户端还接着就不结束)
+sshwebd quit [-f]       结束守护进程（还有会话时要加 -f，会话全部结束，存的也删掉）
 sshwebd bridge          给 SSH-WEB 用
 sshwebd serve           运行守护进程（一般不用手动运行，上面的命令会自动启动）
 ```
@@ -63,7 +83,7 @@ sshwebd serve           运行守护进程（一般不用手动运行，上面�
 
 ```
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o sshwebd.exe .
-go test ./...        # 在 Linux 上真跑一遍（守护进程、bridge、断开重连、补发、几个客户端、退出码、空闲退出）
+go test ./...        # 在 Linux 上真跑一遍（守护进程、bridge、断开重连、补发、几个客户端、退出码、空闲退出、存到硬盘后杀掉守护进程再恢复）
 ```
 
 SSH-WEB 的 `node test/run.js sshwebd` 会跑 go vet 和这些测试；`daemonwin` 测试用这里的源码编出 Linux 版，接到 SSH-WEB 上真跑。

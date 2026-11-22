@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-var version = "0.1.9"
+var version = "1.0.0"
 
 const usage = `sshwebd %s：SSH-WEB 的终端守护程序
 
@@ -31,7 +31,7 @@ const usage = `sshwebd %s：SSH-WEB 的终端守护程序
   sshwebd attach [会话]   接上一个会话 (不写：只有一个就接它，没有就新建，多个让你选)；Ctrl+] 离开 (会话继续跑)
       -shell 名字         新建时用的 shell：Windows 是 powershell (默认) / cmd / pwsh，Linux 空着用登录 shell；也可以是整条命令行
   sshwebd new [会话]      新建一个会话并接上
-  sshwebd ls              列出会话
+  sshwebd ls              列出会话 (电脑重启前存着的也列出来，attach 接上时在原来的目录重新打开)
   sshwebd kill 会话       结束一个会话 (-t 标记：别的标记的客户端还接着就不结束)
   sshwebd quit            结束守护进程 (还有会话时要加 -f，会话全部结束)
   sshwebd bridge          给 SSH-WEB 用：把标准输入输出 (每行一段 base64) 接到守护进程
@@ -107,6 +107,8 @@ func runServe(args []string) int {
 		return 1
 	}
 	d := newDaemon(ln, *idle, *buf)
+	d.loadSaved() // 电脑重启、守护进程被结束前存着的会话 (见 persist.go)
+	onShutdown(d)
 	// 脱离了没有：带着脱离启动成功的就算 (之后还可能在别的作业里)；直接运行的看在不在作业里
 	d.detached = *spawn == "breakaway" || (*spawn == "" && !inJob())
 	log.Printf("sshwebd %s 启动 (pid %d，启动方式：%s，脱离 SSH 会话：%v，在作业里：%v)", version, os.Getpid(), map[string]string{"breakaway": "脱离作业", "plain": "没能脱离", "": "直接运行"}[*spawn], d.detached, inJob())
@@ -212,7 +214,22 @@ func runList() int {
 		return 1
 	}
 	printSessions(m.Sessions)
+	printSaved(m.Saved)
 	return 0
+}
+
+// 硬盘上存着、还没恢复的会话 (见 persist.go)
+func printSaved(ss []SessionInfo) {
+	if len(ss) == 0 {
+		return
+	}
+	fmt.Println("\n电脑重启前存着的会话 (attach 接上时在原来的目录重新打开，里面原来运行的程序已经结束)：")
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "会话\t程序\t目录\t最近输出\t开始于")
+	for _, s := range ss {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID, s.Shell, s.Cwd, ago(s.LastOutput), time.UnixMilli(s.Created).Format("01-02 15:04"))
+	}
+	w.Flush()
 }
 
 func ago(ms int64) string {
@@ -304,12 +321,14 @@ func runAttach(args []string, fresh bool) int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		switch len(m.Sessions) {
+		all := append(append([]SessionInfo(nil), m.Sessions...), m.Saved...) // 存着的 (电脑重启前的) 也能接，接上时恢复
+		switch len(all) {
 		case 0:
 		case 1:
-			id = m.Sessions[0].ID
+			id = all[0].ID
 		default:
 			printSessions(m.Sessions)
+			printSaved(m.Saved)
 			fmt.Print("接上哪个 (输入会话，直接回车新建)：")
 			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			id = strings.TrimSpace(line)
@@ -317,7 +336,7 @@ func runAttach(args []string, fresh bool) int {
 	}
 	if fresh && id != "" {
 		m, _ := request(c, Request{Op: "list"})
-		for _, s := range m.Sessions {
+		for _, s := range append(m.Sessions, m.Saved...) {
 			if s.ID == id {
 				fmt.Fprintln(os.Stderr, "已经有这个会话了：", id)
 				return 1

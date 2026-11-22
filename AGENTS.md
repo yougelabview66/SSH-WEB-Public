@@ -3,7 +3,7 @@
 这份文件写给在这个仓库里干活的 AI 编码助手（Claude Code、Codex、OpenCode 等），也方便人快速了解现状。
 功能细节看 [docs/功能详细说明.md](docs/功能详细说明.md)，开发和测试方法看 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-更新时间：2026-11-19
+更新时间：2026-11-22
 
 ## 项目是什么
 
@@ -21,10 +21,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.67 |
+| SSH-WEB（私有库） | v1.85.68 |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
-| sshwebd | 0.1.9（v1.85.2 加了 macOS 版，Linux、Windows 版功能没变，版本号没升，主机上不用换） |
-| 自动化测试 | 108 组（v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
+| sshwebd | 1.0.0（v1.85.68：会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始。之后按 1.0.x 往上升） |
+| 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
 
 ## 目录结构
 
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.67）
+## 最近完成（v1.84.37 ~ v1.85.68）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -193,6 +193,14 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 项目负责人 2026-11-20 更新 v1.85.66 后在 Windows 主机上看了，说「win主机暂时没有出现绿框的问题了的」；之后又在一个常驻会话的标签里看到（服务重启后还没发过消息，发过就没了），v1.85.67 修了。
 - v1.85.67：常驻会话里在跑的 Agent 记在会话信息里，服务重启后接回、新标签从选择框接上时照记着的还原，不等它再报事件（项目负责人更新 v1.85.66 后「还是有出现的」：Windows 主机的常驻会话、Claude Code 开着、更新 NAS 后没发过消息，发过就没了）。原因：v1.85.66 靠钩子报的 Agent（`hookAgent`）知道标签里是 Claude Code，服务重启后这个是空的，常驻会话里的 Claude Code 还在跑、要等它报下一个事件；以前只记在内存的 `agentInfo` 里，重启就没了。做法：`lib/session/hooks.js` 的 `setHookAgent` 每次变了都 `noteDaemonAgent({ run })`，`lib/session/daemon.js` 把 `run` 写进常驻会话的信息（`tab-names.json` 的 daemon 表，`lib/store.js` 只有 `run` 也留着这条）；接上常驻会话时 `hookAgent` 还是空的就 `restoreAgent`：等补发的输出处理完，光标不在 shell 提示符上（`atShellPrompt`）才照记着的报给网页 —— 服务停着时 Agent 退出了（退出事件没人读到，记着的还是它）补发的画面里光标停在提示符上，不还原。普通 SSH 连接的标签服务重启后 Agent 跟着没了，不用管。新加测试 daemonagent（自己起服务、真的 sshwebd：三个常驻会话，A 像 Claude Code 开着 → 重启后不等事件就报 claude、关标签后新标签从选择框接上也是；B 服务停着时退出、光标在提示符上 → 不还原；C 重启前报过退出 → 不还原），在旧代码上失败 3 项。daemonagent、tabrestore、daemontabname、daemonlinux、daemonwin、daemonname、hooks、hookswin、agentswitch、owncursor 两台测试机全部通过。真 Windows 主机没实测。
   - 项目负责人 2026-11-20 更新 v1.85.67 后说「现在暂时没有出现绿框的问题」。
+- v1.85.68（sshwebd 1.0.0）：电脑重启后恢复常驻会话（项目负责人「电脑关机是没有了的……我想把 sshwebd 也改成可以保存常驻会话的，就算电脑重启也是恢复会话的」「sshwebd 版本号从 1.0 开始」「关闭主机的标签的时候就删除掉」「保留的时候得保存呢」「你自己决定 sshwebd 跟服务器这两边保存的主机的相关信息，要求好用，不可多保存，不可少保存，关机重启都能恢复」；Agent 对话选了自动继续）。
+  - 进程没法存：恢复 = 同样的会话号、创建时间、shell 在原来的目录重新开，补上之前的输出，SSH-WEB 再继续里面 Agent 的对话。
+  - 两边各存什么：主机上 sshwebd 存会话号、shell、目录、大小、最近 1MB 输出（`sshwebd/persist.go`，`~/.ssh-web/sessions/<创建时间>.json / .out`，每秒追加）；服务端不多存，用本来就记着的 `open-tabs.json`（标签 ↔ 会话号 + 创建时间）和 `tab-names.json` 的 daemon 表（`run` / `sid` / `cwd`）。
+  - 存哪些、什么时候删：会话没结束就存（开着的、关标签时保留在后台的、`sshwebd attach` 开的）；`kill`、`quit -f` 马上删；自己 `exit` 的过一分钟删（关机时 shell 先被系统结束，不能当成自己退出），守护进程正常退出前删；SIGTERM / SIGHUP 时写完不删；换新版时 `quit` 带 `keep` 不删。
+  - 恢复：重启后用到哪个恢复哪个（`list` 的 `saved`，`attach` 那个会话号就恢复）。开着的标签重连时自动认领自己的（`lib/session/daemon.js` 的 `prev` 也在 `saved` 里找），关标签时保留的出现在选择框里写「电脑重启前的」、按钮「恢复」。之前的输出后面先复位终端模式再写一行说明（`restoreBanner`），Windows 上整屏推进滚动历史。`epoch`：恢复以前收到的位置从说明那里补，不丢说明、不重复。
+  - Agent 对话：`attached` 带 `restored` 时 `resumeRestored`（`daemon.js` → `agent-sessions.js`）：清掉重启前的状态和记着的 `run`，等补发处理完、shell 显示提示符（最多 45 秒），用 `resumeInTerminal` 在原来的目录执行继续命令；重启前 Agent 已退出的不继续。
+  - 换新版 sshwebd：1.0.0 起的旧版存好再退出，新版接着恢复；0.1.9 那一次照旧结束会话（弹窗文字按旧版是不是 1.0.0 起的说）。
+  - 测试：sshwebd 的 Go 测试加了 persist_test.go（SIGKILL 守护进程后恢复：目录、创建时间、标签标记、只补说明、第二个客户端全补、epoch 对上不重复补 / 对不上从说明补；kill 存着的、新建不占存着的号、`quit -f` 带不带 keep、SIGTERM 写完再退出、自己退出的正常退出后删掉；存的格式分几次追加、超过缓冲重写、读回来一样），测试机上也用 -race 编的守护进程跑过；新加 daemonrestore（真的 sshwebd + 假的 claude：开着的标签主机「断电」后自动恢复、在原来的目录 `claude --resume <对话>`、不重复补；保留在后台的在选择框里写着电脑重启前的、恢复后输出和目录对；结束会话的马上删；服务和主机一起重启又恢复、又继续）；tabrestore 的 NAS 关机改成恢复原来的会话号（以前是新开）。真 Windows 主机重启没实测。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

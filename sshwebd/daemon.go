@@ -1,7 +1,8 @@
 package main
 
 // 守护进程：保管终端会话 (Windows 用 ConPTY)，SSH 断开、客户端都走了会话也继续跑；
-// 没有会话、也没有客户端连着超过 idle 就自己退出 (不常驻占资源)
+// 没有会话、也没有客户端连着超过 idle 就自己退出 (不常驻占资源)。
+// 会话同时存到硬盘，电脑重启后有人接时在原来的目录重新打开 (1.0.0 起，见 persist.go)
 
 import (
 	"encoding/json"
@@ -38,6 +39,11 @@ type daemon struct {
 	ln       net.Listener
 	quit     chan struct{}
 	quitOnce sync.Once
+	// 存到硬盘的 (见 persist.go)：启动时读到的、还没恢复的会话；自己结束了、过一会儿再删的；
+	// 关机 / 升级时会话结束了也不删
+	saved      map[string]*savedMeta
+	pendingDel map[string]*time.Timer
+	noDelete   bool
 }
 
 type session struct {
@@ -56,6 +62,15 @@ type session struct {
 	lastIn     time.Time
 	inMu       sync.Mutex
 	exited     bool
+	// 存到硬盘 (见 persist.go)：新建时要的 shell 和环境变量 (恢复时照着再开)、有没写的输出 (在 mu 下改)、
+	// 是不是被 kill 的 (马上删存的)；从硬盘恢复的：恢复的时间 (也当 epoch 回给客户端) 和那段说明从输出的第几个字节开始
+	reqShell    string
+	reqEnv      map[string]string
+	st          *sessStore
+	unsaved     bool
+	killed      bool
+	restoredAt  int64
+	restoredPos int64
 }
 
 type client struct {
@@ -68,11 +83,13 @@ type client struct {
 }
 
 func newDaemon(ln net.Listener, idle time.Duration, bufSize int) *daemon {
-	return &daemon{sessions: map[string]*session{}, lastBusy: time.Now(), idle: idle, bufSize: bufSize, ln: ln, quit: make(chan struct{}), detached: !inJob()}
+	return &daemon{sessions: map[string]*session{}, lastBusy: time.Now(), idle: idle, bufSize: bufSize, ln: ln, quit: make(chan struct{}), detached: !inJob(),
+		saved: map[string]*savedMeta{}, pendingDel: map[string]*time.Timer{}}
 }
 
 func (d *daemon) serve() {
 	go d.idleLoop()
+	go d.saveLoop()
 	for {
 		c, err := d.ln.Accept()
 		if err != nil {
@@ -110,6 +127,7 @@ func (d *daemon) idleLoop() {
 		d.mu.Unlock()
 		if idle {
 			log.Printf("没有会话了，退出")
+			d.dropPending()
 			d.stop()
 			return
 		}
@@ -148,6 +166,9 @@ func (d *daemon) handle(c net.Conn) {
 		case "list":
 			m := d.hello("list")
 			m.Sessions = d.list()
+			d.mu.Lock()
+			m.Saved = d.savedList()
+			d.mu.Unlock()
 			writeJSON(c, fMsg, m)
 		case "kill":
 			if err := d.kill(req.ID, req.Tag); err != nil {
@@ -165,8 +186,7 @@ func (d *daemon) handle(c net.Conn) {
 			}
 			writeJSON(c, fMsg, Msg{Type: "ok"})
 			c.Close()
-			d.killAll()
-			d.stop()
+			d.quitAll(req.Force, req.Keep)
 			return
 		case "attach":
 			d.attach(c, req)
@@ -215,6 +235,13 @@ func (s *session) info() SessionInfo {
 func (d *daemon) kill(id, tag string) error {
 	d.mu.Lock()
 	s := d.sessions[id]
+	if m := d.saved[id]; s == nil && m != nil { // 硬盘上存着、还没恢复的：删掉存的
+		delete(d.saved, id)
+		d.mu.Unlock()
+		d.newStore(m.Created).remove()
+		log.Printf("删除存着的会话 %s", id)
+		return nil
+	}
 	d.mu.Unlock()
 	if s == nil {
 		return errors.New("没有这个会话：" + id)
@@ -231,43 +258,78 @@ func (d *daemon) kill(id, tag string) error {
 		}
 	}
 	log.Printf("结束会话 %s", id)
+	s.mu.Lock()
+	s.killed = true // 存的马上删 (不等，见 persist.go)
+	s.mu.Unlock()
 	return s.p.Kill()
 }
 
-func (d *daemon) killAll() {
-	d.mu.Lock()
-	ss := make([]*session, 0, len(d.sessions))
-	for _, s := range d.sessions {
-		ss = append(ss, s)
+// quit：结束守护进程。force：会话全部结束；keep (SSH-WEB 换新版时)：会话存好、不删，新版接上时恢复。
+// 不带 keep 的 -f 存的全删；不带 -f (没有会话时才走到这里) 存着还没恢复的留着
+func (d *daemon) quitAll(force, keep bool) {
+	ss := d.live()
+	if keep {
+		for _, s := range ss {
+			s.flush()
+		}
+		d.mu.Lock()
+		d.noDelete = true
+		d.mu.Unlock()
+	} else if force {
+		d.mu.Lock()
+		saved := d.saved
+		d.saved = map[string]*savedMeta{}
+		d.mu.Unlock()
+		for _, s := range ss {
+			if s.st != nil {
+				s.st.remove()
+			}
+		}
+		for _, m := range saved {
+			d.newStore(m.Created).remove()
+		}
 	}
-	d.mu.Unlock()
+	if !keep {
+		d.dropPending()
+	}
 	for _, s := range ss {
 		s.p.Kill()
 	}
+	d.stop()
 }
 
-// 找到要接上的会话，没有就新建
-func (d *daemon) getOrCreate(req Request) (*session, bool, error) {
+// 找到要接上的会话，没有就新建；硬盘上存着的 (电脑重启前的) 就恢复它。返回 会话、是不是新建的、是不是恢复的
+func (d *daemon) getOrCreate(req Request) (*session, bool, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if req.ID != "" {
 		if s := d.sessions[req.ID]; s != nil {
-			return s, false, nil
+			return s, false, false, nil
+		}
+		if m := d.saved[req.ID]; m != nil {
+			if len(d.sessions) >= maxSessions {
+				return nil, false, false, errors.New("会话太多了 (最多 " + strconv.Itoa(maxSessions) + " 个)")
+			}
+			s, err := d.restore(m, req)
+			if err != nil {
+				return nil, false, false, errors.New("恢复会话失败：" + err.Error())
+			}
+			return s, true, true, nil
 		}
 		if req.NoCreate {
-			return nil, false, errors.New("会话不存在了：" + req.ID)
+			return nil, false, false, errors.New("会话不存在了：" + req.ID)
 		}
 		if len(req.ID) > 64 {
-			return nil, false, errors.New("会话 id 太长")
+			return nil, false, false, errors.New("会话 id 太长")
 		}
 	}
 	if len(d.sessions) >= maxSessions {
-		return nil, false, errors.New("会话太多了 (最多 " + strconv.Itoa(maxSessions) + " 个)")
+		return nil, false, false, errors.New("会话太多了 (最多 " + strconv.Itoa(maxSessions) + " 个)")
 	}
 	id := req.ID
-	for n := 1; id == ""; n++ {
-		if d.sessions[strconv.Itoa(n)] == nil {
-			id = strconv.Itoa(n)
+	for n := 1; id == ""; n++ { // 存着还没恢复的会话号也不用 (它们恢复时还是这个号)
+		if k := strconv.Itoa(n); d.sessions[k] == nil && d.saved[k] == nil {
+			id = k
 		}
 	}
 	cols, rows := req.Cols, req.Rows
@@ -278,30 +340,36 @@ func (d *daemon) getOrCreate(req Request) (*session, bool, error) {
 	if cwd == "" {
 		cwd = homeDir()
 	}
-	env := map[string]string{}
+	env, reqEnv := map[string]string{}, map[string]string{}
 	for k, v := range req.Env {
 		env[k] = v
+		reqEnv[k] = v
 	}
 	env["SSHWEBD_SESSION"] = id
 	// 会话号会重复用 (守护进程重启后又从 1 开始)：再带上创建时间，SSH-WEB 在 /proc 里认这个会话的进程时两个都对上才算
 	// (免得认到以前同号会话留下的后台进程)
+	// 创建时间也是存到硬盘的文件名 (见 persist.go)：同一毫秒开了两个的往后挪一毫秒
 	now := time.Now()
+	for d.createdUsed(now.UnixMilli()) {
+		now = now.Add(time.Millisecond)
+	}
 	env["SSHWEBD_STARTED"] = strconv.FormatInt(now.UnixMilli(), 10)
 	p, shell, err := startPty(req.Shell, cwd, env, cols, rows)
 	if err != nil {
-		return nil, false, errors.New("启动终端失败：" + err.Error())
+		return nil, false, false, errors.New("启动终端失败：" + err.Error())
 	}
 	s := &session{d: d, id: id, shell: shell, cwd: cwd, created: now, p: p, ring: newRing(d.bufSize),
-		clients: map[*client]struct{}{}, cols: cols, rows: rows}
+		clients: map[*client]struct{}{}, cols: cols, rows: rows, reqShell: req.Shell, reqEnv: reqEnv,
+		st: d.newStore(now.UnixMilli()), unsaved: true}
 	s.ring.mark(cols, rows) // 一开始的大小 (补发从头开始时按它重放)
 	d.sessions[id] = s
 	log.Printf("新建会话 %s：%s (pid %d，%dx%d)", id, shell, p.Pid(), cols, rows)
 	go s.run()
-	return s, true, nil
+	return s, true, false, nil
 }
 
 func (d *daemon) attach(c net.Conn, req Request) {
-	s, created, err := d.getOrCreate(req)
+	s, created, restored, err := d.getOrCreate(req)
 	if err != nil {
 		writeJSON(c, fMsg, Msg{Type: "error", Error: err.Error()})
 		c.Close()
@@ -325,28 +393,25 @@ func (d *daemon) attach(c net.Conn, req Request) {
 		}
 	}
 	// 补发和登记在同一把锁里：之后的输出一个字节不漏、不重复
-	start, data := s.ring.since(req.Since)
+	since := req.Since
+	// 恢复过的会话：客户端上次收到的位置是恢复以前的 (带的 epoch 不是这次恢复的)，那时的最后一点输出可能没来得及存，
+	// 它的位置比存下来的还靠后 —— 从恢复时补的那段说明接着发，不然说明和新 shell 开头的输出它都收不到
+	if s.restoredAt != 0 && since != nil && req.Epoch != nil && *req.Epoch != s.restoredAt && *since > s.restoredPos {
+		p := s.restoredPos
+		since = &p
+	}
+	start, data := s.ring.since(since)
 	m := d.hello("attached")
 	m.ID, m.Created, m.At, m.Start, m.End = s.id, created, s.created.UnixMilli(), start, s.ring.total
+	m.Restored, m.Epoch = restored, s.restoredAt
 	cl.out <- jsonFrame(fMsg, m)
 	// 要大小的客户端：在每次大小变化的位置插一个 Z，补完发 replayed (它据此把自己的终端改回自己的大小)
 	var marks []sizeMark
 	if cl.sizes {
 		marks = s.ring.marksFrom(start)
 	}
-	pos := start
-	for len(data) > 0 || len(marks) > 0 {
-		if len(marks) > 0 && marks[0].at <= pos {
-			cl.out <- sizeFrame(marks[0].cols, marks[0].rows)
-			marks = marks[1:]
-			continue
-		}
-		n := min(len(data), replayChunk)
-		if len(marks) > 0 {
-			n = min(n, int(marks[0].at-pos))
-		}
-		cl.out <- frame(fOutput, data[:n])
-		data, pos = data[n:], pos+int64(n)
+	for _, f := range replayFrames(start, data, marks, replayChunk) {
+		cl.out <- f
 	}
 	if cl.sizes {
 		cl.out <- jsonFrame(fMsg, Msg{Type: "replayed", ID: s.id})
@@ -440,6 +505,7 @@ func (s *session) resize(cols, rows int, from *client) {
 	}
 	s.cols, s.rows = cols, rows
 	s.ring.mark(cols, rows)
+	s.unsaved = true
 	f := sizeFrame(cols, rows)
 	for cl := range s.clients {
 		if cl != from && cl.sizes {
@@ -466,6 +532,7 @@ func (s *session) run() {
 			f := frame(fOutput, chunk)
 			s.mu.Lock()
 			s.ring.write(chunk)
+			s.unsaved = true
 			s.lastOut = time.Now()
 			s.scanOsc(chunk)
 			for cl := range s.clients {
@@ -491,6 +558,8 @@ func (s *session) run() {
 		s.dropClient(cl)
 	}
 	s.mu.Unlock()
+	s.flush() // 最后一点输出也写上 (过一会儿才删：这期间关了机，恢复时有)
+	s.d.ended(s)
 }
 
 // 从输出里记下终端标题 (OSC 0 / 2：ESC ] 0 ; 标题 BEL) 和当前目录 (OSC 9;9：ESC ] 9 ; 9 ; 路径 BEL，Windows Terminal 的写法，

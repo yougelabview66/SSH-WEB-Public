@@ -104,9 +104,11 @@
           ${x.msg && (x.name || x.title) ? `<div class="as-prompt">${esc(x.msg)}</div>` : ''}
           ${(x.name || x.title || x.msg) && x.cwd ? `<div class="as-prompt">${esc(x.cwd)}</div>` : ''}<div class="as-meta dp-when"><span class="dp-when-t">${esc(x.when)}</span>${cap(x) ? `<span class="dp-name" title="${esc(cap(x))}">${esc(cap(x))}</span>` : ''}</div>
           ${x.busy ? `<div class="dp-used">正在${esc(x.busy)}里使用中</div>` : ''}</div>
-        <div class="as-btns"><button type="button" data-a="pick" class="primary">接上</button><button type="button" data-a="kill">删除</button></div></div>`).join('');
+        <div class="as-btns"><button type="button" data-a="pick" class="primary">${x.saved ? '恢复' : '接上'}</button><button type="button" data-a="kill">删除</button></div></div>`).join('');
+      // 电脑重启前存着的 (sshwebd 1.0.0 起)：「恢复」在原来的目录重新打开，补上之前的输出，Claude Code 等的对话自动继续
+      const savedNote = list.some((x) => x.saved) ? '<p class="muted dp-saved-note">写着「电脑重启前的」是电脑重启前开着的会话：点「恢复」在原来的目录重新打开、补上之前的输出，里面的 Agent 对话自动继续（原来运行的程序已经结束）。</p>' : '';
       return (cur.note ? `<p class="dp-note">${esc(cur.note)}</p>` : '')
-        + (rows ? '<p class="muted">这台主机上有还在运行的常驻会话，点一个接上，或者新建一个：</p>'
+        + (rows ? '<p class="muted">这台主机上有还在运行的常驻会话，点一个接上，或者新建一个：</p>' + savedNote
           : '<p class="muted">这台主机上没有别的常驻会话了：点「新建会话」开一个，或者「退出」关掉这个标签。</p>')
         + `<div class="as-list dp-list">${rows}</div>`;
     };

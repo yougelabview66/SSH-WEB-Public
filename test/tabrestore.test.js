@@ -1,7 +1,8 @@
 'use strict';
 // 服务重启后恢复主机标签 (v1.85.32，项目负责人「nas 设置了每天定时关机，早上开机的时候 sshweb 打开里面的项目会没有」)：
 // 开着的标签记在数据目录的 open-tabs.json，服务启动时用原来的 id 恢复、重新连上 (见 lib/session/index.js 的 restoreTabs)
-// - 「NAS」：主机跟着关机，常驻会话都没了 → 两个标签都直接新开，不弹选择框
+// - 「NAS」：主机跟着关机，常驻会话里的程序都没了 → sshwebd 1.0.0 起会话存着 (见 sshwebd/persist.go)，两个标签都恢复原来的会话号，不弹选择框
+//   (v1.85.67 以前是直接新开；恢复的细节见 daemonrestore)
 // - 「别的主机」：常驻会话还在 → 接回原来那个，之前的输出补回来
 // - 普通终端 → 新开；主机一开始连不上 → 自动重试，连上了
 // - 改的名字、标签顺序、序号照旧；文件里没有密码
@@ -244,15 +245,15 @@ run(async () => {
   ok(rp?.suffix === '名字' && rp.n === before.n && rp.order === before.order, '改的名字、序号、顺序照旧: ' + JSON.stringify(rp));
   ok(/恢复了 5 个标签 \(1 个没恢复/.test(srvOut), '主机删掉了的不恢复，日志里记了恢复了几个: ' + JSON.stringify(srvOut.slice(0, 200)));
 
-  // ---- 4. 没人打开也自己连上：NAS 的两个直接新开 (不弹选择框)，OT 接回原来的会话
+  // ---- 4. 没人打开也自己连上：NAS 的两个恢复存着的会话 (不弹选择框)，OT 接回原来的会话
   const a1 = tab({ type: 'attach', id: n1.sid() }), a2 = tab({ type: 'attach', id: n2.sid() }), ao = tab({ type: 'attach', id: o.sid() });
   const ap = tab({ type: 'attach', id: p.sid() }), al = tab({ type: 'attach', id: l.sid() });
   await until(() => [a1, a2, ao, ap].every((t) => t.up()), 20000);
   for (const [t, did] of [[a1, nasDid[0]], [a2, nasDid[1]]]) {
-    ok(t.up() && t.out.includes(`之前接着的常驻会话 ${did} 已经不在了`) && /新建常驻会话 \d/.test(t.out) && !t.picks.length,
-      `NAS 关过机、常驻会话 ${did} 没了：直接新开一个，不弹选择框: ` + JSON.stringify(t.out.slice(-200)));
+    ok(t.up() && t.out.includes(`恢复常驻会话 ${did}`) && t.out.includes('恢复了这个常驻会话') && !t.out.includes('已经不在了') && !t.picks.length,
+      `NAS 关过机、常驻会话 ${did} 存着：恢复了，不弹选择框: ` + JSON.stringify(t.out.slice(-200)));
   }
-  ok(new Set([a1, a2].map((t) => t.last('params')?.params?.daemonId)).size === 2, 'NAS 的两个标签各开了一个新的常驻会话');
+  ok(JSON.stringify([a1, a2].map((t) => String(t.last('params')?.params?.daemonId))) === JSON.stringify(nasDid.map(String)), 'NAS 的两个标签恢复的还是原来的会话号');
   ok(ao.up() && ao.out.includes(`接上常驻会话 ${oDid}`) && /^mark-42\r?$/m.test(ao.out) && !ao.picks.length,
     'OT 的常驻会话还在：接回原来那个，之前的输出补回来了: ' + JSON.stringify(ao.out.slice(-200)));
   ok(ap.up() && ap.out.includes('pl$ '), '普通终端：新开一个');

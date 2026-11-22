@@ -39,6 +39,11 @@ type Request struct {
 	// SSH-WEB 据此分清会话是被自己还是被别的标签接着
 	Tag   string `json:"tag,omitempty"`
 	Force bool   `json:"force,omitempty"` // quit：还有会话也退出 (会话全部结束)
+	// quit 带 force 时：存到硬盘的会话不删 (1.0.0 起，见 persist.go)，下次 (新版的) 守护进程有人接时恢复。SSH-WEB 换新版时用
+	Keep bool `json:"keep,omitempty"`
+	// attach 带 since 时：since 是这个会话哪一次恢复以后的位置 (attached 里回的 epoch，没恢复过是 0)。
+	// 和现在的对不上 = 是恢复以前收到的，从恢复时补的那段说明接着补发 (见 daemon.attach)。不带 = 旧的客户端，照旧
+	Epoch *int64 `json:"epoch,omitempty"`
 	// attach：要不要收终端大小的变化 (Z 帧)：补发的输出里夹着当时的大小变化，补完发一条 replayed；之后别的客户端
 	// 改了大小也告诉它。SSH-WEB 据此按当时的大小重放 (服务重启后接上，历史不乱)。旧的客户端不要，不会收到不认识的帧
 	Sizes bool `json:"sizes,omitempty"`
@@ -67,8 +72,12 @@ type Msg struct {
 	PID      int           `json:"pid,omitempty"`
 	Detached bool          `json:"detached,omitempty"` // 守护进程不在 SSH 会话的作业里 (SSH 断了会话还在)
 	Sessions []SessionInfo `json:"sessions,omitempty"`
+	// list：硬盘上存着、还没恢复的会话 (电脑重启、守护进程被结束前开着的，1.0.0 起)。attach 它的 id 就在原来的目录重新打开
+	Saved []SessionInfo `json:"saved,omitempty"`
 	ID       string        `json:"id,omitempty"`
-	Created  bool          `json:"created,omitempty"` // attach：这个会话是刚新建的
+	Created  bool          `json:"created,omitempty"` // attach：这个会话是刚新建的 (恢复的也算)
+	Restored bool          `json:"restored,omitempty"` // attach：这次接上时从硬盘恢复了它 (只有恢复它的那个客户端收到)
+	Epoch    int64         `json:"epoch,omitempty"`    // attach：这个会话最近一次恢复的时间 (毫秒，没恢复过不带)：下次带 since 时一起带回来
 	At       int64         `json:"at,omitempty"`      // attach：这个会话是什么时候开的 (毫秒时间戳，同列表里的 created)
 	Start    int64         `json:"start"`             // attach：补发的输出从第几个字节开始
 	End      int64         `json:"end"`               // attach：补发到第几个字节 (之后实时发)

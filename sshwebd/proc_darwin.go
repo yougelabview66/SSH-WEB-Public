@@ -32,3 +32,6 @@ func fixLocale(m map[string]string) {
 		m["LC_CTYPE"] = "UTF-8"
 	}
 }
+
+// macOS 没有 /proc：存会话时用 shell 报的目录 (OSC 7，见 daemon.scanOsc)
+func procCwd(int) string { return "" }

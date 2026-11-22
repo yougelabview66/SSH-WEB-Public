@@ -52,8 +52,11 @@ type bridge struct {
 	events []string
 }
 
+// testEnv：个别测试要给守护进程多加的环境变量 (测试是一个个跑的，用完清掉)
+var testEnv []string
+
 func env(home string) []string {
-	return append(os.Environ(), "SSHWEBD_HOME="+home, "SSHWEBD_IDLE=1s", "PS1=$ ", "ENV=")
+	return append(append(os.Environ(), "SSHWEBD_HOME="+home, "SSHWEBD_IDLE=1s", "PS1=$ ", "ENV="), testEnv...)
 }
 
 func startBridge(t *testing.T, home string) *bridge {

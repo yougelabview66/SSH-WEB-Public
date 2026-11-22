@@ -228,3 +228,6 @@ func (p *winPty) Close() error {
 	})
 	return nil
 }
+
+// Windows：存会话时用 shell 报的目录 (OSC 9;9，见 psInit)
+func procCwd(int) string { return "" }

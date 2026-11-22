@@ -34,3 +34,12 @@ func sessionPids(sid int) []int {
 
 // Linux 上 SSH 登录一般已经带着语言环境 (pam_env 读 /etc/default/locale 等)：不动
 func fixLocale(map[string]string) {}
+
+// shell 进程现在的目录 (存会话时用，见 persist.go)：shell 不一定报目录 (OSC 7)，/proc 里的最准。目录被删了的不算
+func procCwd(pid int) string {
+	p, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd")
+	if err != nil || strings.HasSuffix(p, " (deleted)") {
+		return ""
+	}
+	return p
+}
