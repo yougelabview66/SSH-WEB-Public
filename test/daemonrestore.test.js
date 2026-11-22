@@ -35,7 +35,8 @@ function buildBin() {
 
 // 模拟的主机：命令在 home 里真的执行 (常驻会话、读钩子事件的 tail)，传 sshwebd 用 SFTP (同 tabrestore)
 function host(port) {
-  const env = { HOME: home, PATH: `${home}/bin:${process.env.PATH}`, SHELL: '/bin/sh', SSHWEBD_IDLE: '60s', LANG: 'C.UTF-8' };
+  // SSHWEBD_STOPPING：这个文件在 = 主机正在关机 (sshwebd 1.0.1 起这时不恢复、不新开，见 sshwebd/stopping.go)
+  const env = { HOME: home, PATH: `${home}/bin:${process.env.PATH}`, SHELL: '/bin/sh', SSHWEBD_IDLE: '60s', LANG: 'C.UTF-8', SSHWEBD_STOPPING: path.join(home, 'stopping') };
   const conns = new Set();
   const srv = new Server({ hostKeys: [hostKey()] }, (c) => {
     conns.add(c); c.on('close', () => conns.delete(c));
@@ -156,8 +157,9 @@ run(async () => {
   fs.writeFileSync(path.join(home, '.profile'), "PS1='$ '\n");
   fs.mkdirSync(path.dirname(hookLog), { recursive: true });
   fs.mkdirSync(path.join(home, 'bin'));
-  // 假的 claude：像真的一样过一会儿才画出东西 (home/fast 在的时候马上画：快的机器)；画完光标停在字后面 (真的停在它的输入框里)
-  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\n[ -e "$HOME/fast" ] || sleep 1.5\nprintf "FAKE-CLAUDE %s @ %s" "$*" "$(pwd)"\nexec sleep 600\n', { mode: 0o755 });
+  // 假的 claude：像真的一样过一会儿才画出东西 (home/fast 在的时候马上画：快的机器)，画完光标停在它的输入框「❯ 」里，
+  // 收到一行就回一句 FAKE-GOT (自动发的「继续」)
+  fs.writeFileSync(path.join(home, 'bin', 'claude'), '#!/bin/sh\n[ -e "$HOME/fast" ] || sleep 1.5\nprintf "FAKE-CLAUDE %s @ %s\\r\\n\u276f " "$*" "$(pwd)"\nwhile read -r l; do printf "FAKE-GOT %s\\r\\n\u276f " "$l"; done\n', { mode: 0o755 });
   const projA = path.join(home, 'projA'), projB = path.join(home, 'projB');
   fs.mkdirSync(projA); fs.mkdirSync(projB);
   const savedIds = () => { try { return fs.readdirSync(path.join(home, '.ssh-web', 'sessions')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(home, '.ssh-web', 'sessions', f), 'utf8')).id).sort(); } catch { return []; } };
@@ -205,6 +207,7 @@ run(async () => {
     '主机上存着 A、B (C 结束了马上删): ' + JSON.stringify(savedIds()));
   await wait(1500); // 每秒存一次
   const markA = count(a.out, 'mark-2a');
+  const lastOf = (t) => t.out.slice(t.out.lastIndexOf('恢复了这个常驻会话')); // 最后一次恢复以后的输出
 
   // ---- 4. 主机「断电」重启：A 的标签自动重连，恢复会话，在 projA 继续对话。
   // 关机时 Claude Code 先被系统结束 (SessionEnd 的 reason 是 other)，这个退出事件还送到了服务端，接着主机才停：
@@ -222,11 +225,14 @@ run(async () => {
   {
     const t = a.out.slice(a.out.lastIndexOf('恢复了这个常驻会话')), i = t.indexOf('正在继续电脑重启前的对话：Claude Code 启动');
     ok(i > t.indexOf(`--resume conv-${dids.a}`) && i < t.indexOf('FAKE-CLAUDE --resume'), '继续命令发出去后、Agent 画出来之前，灰字说了正在继续: ' + JSON.stringify(t.slice(-400)));
+    ok(t.includes('关机前它正在干活，起来以后自动发一句「继续」'), '关机前在干活：灰字里说了会自动发「继续」');
   }
+  // 关机前它正在干活 (报过开始干活、没报做完)：继续起来报了事件、停在输入框里以后，自动发一句「继续」
+  hook(dids.a, { hook_event_name: 'SessionStart', source: 'resume', cwd: projA });
+  ok(await until(() => lastOf(a).includes('FAKE-GOT 继续刚才没做完的事（电脑重启过'), 10000), '关机前在干活的：继续起来以后自动发了「继续」: ' + JSON.stringify(lastOf(a).slice(-300)));
 
   // ---- 4b. 关机途中服务又连上主机、恢复了一次、继续命令发出去了，Agent 还没起来 (没报事件) 主机就停了 → 下次恢复照样继续
   // (v1.85.70~71 继续命令一发出去就清掉记着的「在跑」，开机后就不继续了)
-  const lastOf = (t) => t.out.slice(t.out.lastIndexOf('恢复了这个常驻会话'));
   const banners = count(a.out, '恢复了这个常驻会话');
   powerOff(home);
   ok(await until(() => count(a.out, '恢复了这个常驻会话') > banners && lastOf(a).includes(`FAKE-CLAUDE --resume conv-${dids.a} @ ${projA}`), 30000),
@@ -311,6 +317,31 @@ run(async () => {
   ok(await until(() => count(ra.out, '恢复了这个常驻会话') > b8 && /已经退出了 \(不到 1 分钟前：Claude[^)]*prompt_input_exit\)，不自动继续/.test(lastOf(ra)), 30000),
     '自己退出以后关机：恢复后说了为什么不继续: ' + JSON.stringify(lastOf(ra).slice(-300)));
   ok(!lastOf(ra).includes('FAKE-CLAUDE'), '自己退出以后关机：没有继续');
+
+  // ---- 9. 关机前它已经做完了 (报了 Stop)、被关机结束：照样继续对话，但不自动发「继续」
+  ok(await setRun(), 'A 里再开 Claude Code');
+  hook(dids.a, { hook_event_name: 'Stop', last_assistant_message: '整理好了', cwd: projA });
+  ok(await until(() => infoOf(dids.a).busy === false, 3000), '做完了：记着的不在干活: ' + JSON.stringify(infoOf(dids.a)));
+  hook(dids.a, { hook_event_name: 'SessionEnd', reason: 'other', cwd: projA });
+  await until(() => ra.agent() === '', 3000);
+  await wait(500);
+  const b9 = count(ra.out, '恢复了这个常驻会话');
+  powerOff(home);
+  ok(await until(() => count(ra.out, '恢复了这个常驻会话') > b9 && lastOf(ra).includes('FAKE-CLAUDE --resume'), 30000), '做完了再关机：照样继续对话: ' + JSON.stringify(lastOf(ra).slice(-300)));
+  hook(dids.a, { hook_event_name: 'SessionStart', source: 'resume', cwd: projA });
+  await wait(4000);
+  ok(!lastOf(ra).includes('FAKE-GOT') && !lastOf(ra).includes('自动发一句'), '做完了再关机：不自动发「继续」: ' + JSON.stringify(lastOf(ra).slice(-300)));
+
+  // ---- 10. 关机途中服务重连上来 (sshwebd 1.0.1)：主机正在关机，不恢复、不降级成普通终端；开机后自动接回、恢复
+  fs.writeFileSync(path.join(home, 'stopping'), '');
+  const b10 = count(ra.out, '恢复了这个常驻会话'), o10 = ra.out.length;
+  powerOff(home);
+  ok(await until(() => ra.out.slice(o10).includes('主机正在关机，开机后自动接回常驻会话'), 20000), '关机途中重连上来：说了主机正在关机: ' + JSON.stringify(ra.out.slice(o10).slice(-300)));
+  await wait(1000);
+  ok(count(ra.out, '恢复了这个常驻会话') === b10 && !/改用普通终端|修复 sshwebd/.test(ra.out.slice(o10)) && JSON.stringify(savedIds()).includes(`"${dids.a}"`),
+    '关机途中：没恢复、没降级成普通终端，会话还存着: ' + JSON.stringify([ra.out.slice(o10).slice(-300), savedIds()]));
+  fs.rmSync(path.join(home, 'stopping'));
+  ok(await until(() => count(ra.out, '恢复了这个常驻会话') > b10 && ra.up() && ra.did() === dids.a, 40000), '开机后：自动接回、恢复了原来的会话: ' + JSON.stringify(ra.out.slice(-300)));
   ok(!/Error|TypeError/.test(srvOut), '服务端没有报错' + (/Error/.test(srvOut) ? ': ' + srvOut.slice(-400) : ''));
 
   for (const t of [ra, rd]) t.ws.close();

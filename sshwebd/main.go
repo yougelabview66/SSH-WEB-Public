@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-var version = "1.0.0"
+var version = "1.0.1"
 
 const usage = `sshwebd %s：SSH-WEB 的终端守护程序
 

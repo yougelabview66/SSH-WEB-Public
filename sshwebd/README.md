@@ -50,6 +50,7 @@ SSH-WEB ──SSH exec 通道 (不要终端)── sshwebd bridge ──命名�
   - 在最底下另起一行黄字说明。
   - Windows 上再把整屏推进滚动历史：ConPTY 开起来会先清屏。
   - 只有恢复它的那个客户端在 `attached` 里收到 `restored: true`；所有客户端都收到 `epoch`（这次恢复的时间）。客户端带着 `since` 再接时一起带上 `epoch`；对不上（是恢复以前收到的位置，最后一点输出可能没存上）就从那段说明接着补发。
+- **主机正在关机时不恢复、不新开（1.0.1 起）**：关机时系统先结束各个登录会话（守护进程存好退出），过一两秒 sshd 才停，这中间 SSH-WEB 重连上来又会起一个守护进程。这时 `attach` 存着的、或者要新开的，回 `error` 带 `stopping: true`，不恢复，开机后再来接；还开着的会话照常接。Linux 上看 `systemctl is-system-running` 是不是 `stopping`，没有 systemd 的看 `runlevel` 是不是 0 / 6；macOS、Windows 认不出，照旧。环境变量 `SSHWEBD_STOPPING`（测试用）：设了就看这个文件在不在。
 - `sshwebd ls` 也列出存着的会话；`sshwebd attach` 不写会话时存着的也算在里面；`sshwebd kill 会话` 删掉存着的。
 
 ## 和 SSH-WEB 一起用

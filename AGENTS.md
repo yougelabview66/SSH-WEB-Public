@@ -21,9 +21,9 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.73（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.74（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
-| sshwebd | 1.0.0（v1.85.68：会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始。之后按 1.0.x 往上升） |
+| sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
 
 ## 目录结构
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.73）
+## 最近完成（v1.84.37 ~ v1.85.74）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -214,6 +214,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 测试：daemonrestore 加了 4b（继续命令刚发出去、Agent 没报事件主机又断电 → 再恢复照样继续）、8（自己退出后断电 → 不继续、灰字里有 prompt_input_exit）；6 改成看最后一次恢复后有没有继续。4b、8 和「发出去以后还留着」在 v1.85.71 上失败。测试机1 连不上，相关 13 组在测试机2 上通过。
   - 项目负责人 2026-11-22 更新 v1.85.72 后重启 NAS，说「可以了」（恢复后自动继续了原来的对话）。同一天又让重启了一台云上的 Linux 开发机（里面开着 Claude Code，没关就重启）：sshwebd 收到 SIGTERM 存好退出，开机后恢复会话 1、补回约 790KB 之前的输出，Claude Code 自动继续了原来的对话，项目负责人说「恢复了」。Windows 主机重启还没试。
 - v1.85.73：继续命令发出去后、Agent 画出来之前，终端里灰字「正在继续电脑重启前的对话：Claude Code 启动、读对话记录要一会儿…」（项目负责人「在终端出现恢复会话指令到完全恢复会话好像时间挺久的」，问了以后说加上）。那台云主机上量过：恢复 20:32:05、Claude Code 报 SessionStart(resume) 20:32:21，时间花在 Claude Code 自己启动（程序 363MB 冷读 6.4 秒、28MB 对话记录解析 2.5 秒、刚开机负载 4），SSH-WEB 等提示符只占一两秒。`daemon.js` 的 `resumingHint`：等命令回显完、输出停 0.5 秒、服务端终端的光标停在空行开头才写，Agent 已经开始画了（快的机器）就不写，3 秒没等到也不写。daemonrestore：假的 claude 改成 1.5 秒后才画、画完光标停在字后面；查灰字在命令和 Agent 输出之间，马上就画出来的那次不写。两台测试机各跑 2 次 daemonrestore 都通过，daemonagent、tabrestore、hooks、version 通过。
+- v1.85.74（sshwebd 1.0.1）：项目负责人让看「重启后恢复会话」还有什么能优化，列了 6 条，选了 1、2：
+  - 1. 主机正在关机时不恢复：云主机重启的日志里登录会话 20:30:26 开始结束、sshd 20:30:28 才停，SSH-WEB 断线 1 秒后重连，NAS 上连自己很快能赶上，又起一个 sshwebd 把会话恢复一次、发出继续命令。sshwebd 1.0.1（`sshwebd/stopping.go`）：`attach` 不是还开着的会话时先看主机在不在关机（Linux：`systemctl is-system-running` = stopping，没有 systemd 看 `runlevel` 0 / 6，一秒内只问一次；macOS、Windows 认不出），在关机回 `error` + `stopping: true`。SSH-WEB（`daemon.js`）：请求被拒带上 `stopping`，`openDaemonRetry` 里说「主机正在关机，开机后自动接回常驻会话」然后 `ended()`（照常自动重连），不降级成普通终端、不修 sshwebd。
+  - 2. 关机前 Agent 正在干活的，继续起来以后自动发一句「继续」：钩子的状态每次变都记 `busy`（运行中 = true，`hooks.js` 的 `set`；退出事件不改）；`resumeRestored` 发出继续命令后 `info.busy` 就 `autoContinue`：等 `hookAgent` 是它、输出停 1.5 秒、`agentAtCursor`、光标那行不是编号选项、下面没有「enter to confirm / esc to cancel」，用 `write(text, {echo})` + `write('\r', {gap})` 发 `AUTO_CONTINUE`；之后有人往标签里写过字、2 分钟还没好就不发。灰字「正在继续…」后面加「关机前它正在干活，起来以后自动发一句「继续」让它接着做」。测试机上用真的 Claude Code 2.1.319 试过：`--resume` 后报 SessionStart(resume)、2.4 秒后光标停在空的「❯ 」，这时先写字、0.3 秒后回车，UserPromptSubmit 收到了这句话。
+  - 测试：sshwebd 的 Go 测试加 TestPersistStopping（关机时还开着的照常接，存着的、新开的都回 stopping，列表里还存着，开机后恢复）；daemonrestore 的假 claude 改成画「❯ 」输入框、收到一行回 FAKE-GOT，加了：关机前在干活 → 自动发「继续」、灰字里说了；做完了（Stop）再关机 → 照样继续对话但不发；关机途中重连上来 → 说了主机正在关机、没恢复、没降级、会话还存着，开机后自动接回恢复。sshwebd、daemonrestore、daemonagent、tabrestore、hooks、daemonlinux、daemonwin、daemontabname、agentswitch、opencode2、owncursor、sendnow、hookswin、version 两台测试机通过。gofmt 报 proto.go、persist_test.go 对齐不对，是以前就有的，没动。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

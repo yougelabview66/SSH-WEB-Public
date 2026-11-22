@@ -281,3 +281,51 @@ func TestPersistFormat(t *testing.T) {
 		t.Fatalf("文件没有按缓冲重写：%d 字节", st.Size())
 	}
 }
+
+// 1.0.1：主机正在关机时不恢复存着的会话、也不新开 (关机途中 SSH-WEB 重连上来，见 stopping.go)；开机后照常恢复
+func TestPersistStopping(t *testing.T) {
+	home := t.TempDir()
+	flag := filepath.Join(t.TempDir(), "stopping")
+	testEnv = []string{"SSHWEBD_STOPPING=" + flag}
+	defer func() { testEnv = nil }()
+	b := startBridge(t, home)
+	b.req(Request{Op: "attach", Shell: "/bin/sh", Cols: 80, Rows: 24})
+	waitFor(t, "attached", func() bool { return b.lastMsg("attached") != nil })
+	b.typ("echo kept-$((4*4))\r")
+	waitFor(t, "输出", func() bool { return strings.Contains(b.text(), "kept-16") })
+	// 关机：先结束守护进程，接着系统还在关
+	os.WriteFile(flag, nil, 0o600)
+	b2 := startBridge(t, home)
+	b2.req(Request{Op: "attach", ID: "1", NoCreate: true, Cols: 80, Rows: 24})
+	time.Sleep(300 * time.Millisecond)
+	if b2.lastMsg("attached") == nil {
+		t.Fatal("还开着的会话关机时也要能接上")
+	}
+	b2.close()
+	killDaemon(t, home, syscall.SIGTERM)
+	<-b.done
+	b.close()
+	for _, req := range []Request{{Op: "attach", ID: "1", Cols: 80, Rows: 24}, {Op: "attach", Shell: "/bin/sh", Cols: 80, Rows: 24}} {
+		r := startBridge(t, home)
+		r.req(req)
+		waitFor(t, "关机时报错", func() bool { return r.lastMsg("error") != nil })
+		if m := r.lastMsg("error"); !m.Stopping || r.lastMsg("attached") != nil {
+			t.Fatalf("关机时 %+v：%+v", req, m)
+		}
+		r.close()
+	}
+	if l := listOf(t, home); len(l.Sessions) != 0 || len(l.Saved) != 1 {
+		t.Fatalf("关机时没恢复也没新开：在跑的 %+v，存着的 %+v", l.Sessions, l.Saved)
+	}
+	// 开机后：照常恢复
+	os.Remove(flag)
+	r := startBridge(t, home)
+	defer r.close()
+	r.req(Request{Op: "attach", ID: "1", Cols: 80, Rows: 24})
+	waitFor(t, "开机后恢复", func() bool { return strings.Contains(r.text(), "kept-16") && strings.Contains(r.text(), "恢复了这个常驻会话") })
+	if !r.lastMsg("attached").Restored {
+		t.Fatal("开机后应该是恢复的")
+	}
+	r.typ("exit\r")
+	waitFor(t, "退出", func() bool { return r.lastMsg("exit") != nil })
+}

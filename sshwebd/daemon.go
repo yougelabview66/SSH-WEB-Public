@@ -369,6 +369,16 @@ func (d *daemon) getOrCreate(req Request) (*session, bool, bool, error) {
 }
 
 func (d *daemon) attach(c net.Conn, req Request) {
+	// 主机正在关机：存着的不恢复、也不新开，告诉 SSH-WEB 等开机后再来接 (见 stopping.go)；还开着的会话照常接
+	d.mu.Lock()
+	live := req.ID != "" && d.sessions[req.ID] != nil
+	d.mu.Unlock()
+	if !live && systemStopping() {
+		log.Printf("主机正在关机，不恢复 / 新开会话 %s", req.ID)
+		writeJSON(c, fMsg, Msg{Type: "error", Error: "主机正在关机，开机后再接", Stopping: true})
+		c.Close()
+		return
+	}
 	s, created, restored, err := d.getOrCreate(req)
 	if err != nil {
 		writeJSON(c, fMsg, Msg{Type: "error", Error: err.Error()})

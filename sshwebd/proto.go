@@ -83,6 +83,7 @@ type Msg struct {
 	End      int64         `json:"end"`               // attach：补发到第几个字节 (之后实时发)
 	Code     int           `json:"code"`              // exit：退出码
 	Error    string        `json:"error,omitempty"`
+	Stopping bool          `json:"stopping,omitempty"` // error：主机正在关机，没恢复 / 新开 (1.0.1 起，见 stopping.go)
 }
 
 func frame(t byte, p []byte) []byte {
