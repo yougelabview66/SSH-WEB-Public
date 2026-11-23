@@ -228,7 +228,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 手机上侧边栏打开时 z-index 55，连接表单 (`#modal`) 是 50，表单被挡在下面。现在 `openModal` 一开始就 `closeSidebarOnMobile()`，点主机的 ✎ 编辑也一样（以前同样被挡）。
   - `90-sidebar-init.js` 初始化时给 `#app` 加 `side-closed`（只在电脑宽度生效，手机本来就收起）；没有标签时的提示改成「点左上角 ☰ 打开主机列表选择主机，或者」+「+ 新建连接」按钮 (`#btnNewEmpty`)。
   - 老测试直接点侧边栏里的主机、终端列数也按侧边栏开着算：页面认 localStorage 的 `sshweb.sideOpenAtStart = '1'` 照旧展开，`test/helpers.js` 的 `launch()` 开的浏览器自动写上（`keepSide`），自己 `chromium.launch` 的 rename、tabbar、lsgrid 套了 `keepSide`；side 测试不套，测默认收起。
-  - 测试 side 加了：电脑打开时收起、提示里的按钮打开表单、☰ 打开后点主机、开着侧边栏刷新后还是收起；手机（Pixel 7）侧边栏开着点「新建连接」/ ✎ 编辑后侧边栏收起、表单在最上面（`elementFromPoint`）、能直接填。
+  - 测试 side 加了：电脑打开时收起、提示里的按钮打开表单、☰ 打开后点主机、开着侧边栏刷新后还是收起；手机（Pixel 7）侧边栏开着点「新建连接」/ ✎ 编辑后侧边栏收起、表单在最上面（`elementFromPoint`）、能直接填。这些在 v1.85.75 的网页上失败。两台测试机一起跑全套 110 组：109 组通过，sendgap 回车 46~47ms 后写（限 40ms，机器时序，同以前），两台都没过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
