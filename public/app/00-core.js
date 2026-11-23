@@ -246,6 +246,7 @@
   });
 
   function openModal(h, editOnly) {
+    closeSidebarOnMobile(); // 手机上侧边栏是盖在上面的抽屉 (z-index 55)，比表单 (50) 高，不收起来就挡着填不了
     editing = h || null;
     form.reset();
     F.id.value = h ? h.id : '';

@@ -1,6 +1,6 @@
 'use strict';
 // 标签多到放不下：不显示滚动条 (不把标签压矮)、两边渐隐 + ‹ › 箭头、滚轮左右翻、▾ 全部标签
-const { BASE, ok, wait, shot, hostKey, chromium, devices } = require('./helpers');
+const { BASE, ok, wait, shot, hostKey, chromium, devices, keepSide } = require('./helpers');
 const { Server } = require('ssh2');
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
@@ -10,7 +10,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
 (async () => {
   await fetch(BASE + '/api/hosts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '家里的NAS服务器', host: '127.0.0.1', port: 2252, username: 'u', password: 'x' }) });
   // 像 Windows 电脑一样显示占地方的滚动条 (无头浏览器默认藏起来，复现不出标签被压矮)
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] });
+  const browser = keepSide(await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] }));
   const errors = [];
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 600 } })).newPage(); p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)');

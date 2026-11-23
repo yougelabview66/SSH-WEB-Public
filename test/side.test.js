@@ -1,5 +1,5 @@
 'use strict';
-const { BASE, ok, wait, shot, launch, post, addHost, devices, hostKey } = require('./helpers');
+const { BASE, ok, wait, shot, chromium, devices, hostKey } = require('./helpers');
 const { Server, utils } = require('ssh2');
 let cols = 0;
 new Server({ hostKeys: [hostKey()] }, (c) => {
@@ -9,10 +9,18 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
 }).listen(2227, '127.0.0.1');
 (async () => {
   await fetch(BASE + '/api/hosts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'S', host: '127.0.0.1', port: 2227, username: 'u', password: 'x' }) });
-  const browser = await launch();
+  // 不用 helpers 的 launch()：它让页面打开时照旧展开侧边栏 (给老测试用)，这里要测默认收起
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
   const errors = [];
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)');
+  await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)'); await p.waitForSelector('#emptyIdle:not(.hidden)');
+  ok(await p.isHidden('#sidebar'), '电脑：打开网页时侧边栏默认收起');
+  ok(await p.isVisible('#btnNewEmpty'), '没有标签时，提示里直接有「新建连接」按钮');
+  await p.click('#btnNewEmpty'); await wait(300);
+  ok(await p.isVisible('#modal') && (await p.textContent('#modalTitle')) === '新建连接', '点提示里的「新建连接」打开连接表单');
+  await p.click('#btnCancel'); await wait(200);
+  await p.click('#btnToggle'); await wait(300);
+  ok(await p.isVisible('#sidebar'), '电脑：☰ 打开侧边栏');
   await p.locator('.host', { hasText: 'S' }).click(); await wait(1200);
   ok(await p.isVisible('#btnSideClose'), '电脑：侧边栏顶部有关闭按钮');
   await p.screenshot({ path: shot('side-desk-open.png') });
@@ -24,6 +32,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok(await p.isVisible('#sidebar') && cols === c0, '☰ 重新打开');
   await p.click('#btnToggle'); await wait(300); ok(await p.isHidden('#sidebar'), '☰ 仍可切换收起');
   await p.click('#btnToggle'); await wait(300);
+  await p.reload(); await p.waitForSelector('.tab.active'); await wait(1500);
+  ok(await p.isHidden('#sidebar') && cols > c0, `关前侧边栏开着，刷新网页后还是默认收起 (不记上次)，标签照常恢复，终端 ${cols} 列`);
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));
   await m.goto(BASE + '/'); await m.waitForSelector('.tab'); await wait(1000);
   const shown = () => m.evaluate(() => { const r = document.getElementById('sidebar').getBoundingClientRect(); return r.right > 5; });
@@ -34,6 +44,21 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await m.tap('#btnSideClose'); await wait(400);
   ok(!(await shown()), '手机：点 ✕ 关闭侧边栏');
   await m.tap('#btnToggle'); await wait(400); ok(await shown(), '手机：再次 ☰ 打开');
+  // 手机上侧边栏是盖在上面的抽屉 (z-index 55)，比连接表单 (50) 高：以前点了「新建连接」表单被挡在后面，得先关侧边栏才能填
+  const onTop = (sel) => m.evaluate((sel) => {
+    const el = document.querySelector(sel), r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+  }, sel);
+  await m.tap('#btnNew'); await wait(400);
+  ok(!(await shown()) && await m.isVisible('#modal') && await onTop('#modal [name=host]'), '手机：点「新建连接」侧边栏自动收起，表单在最上面');
+  await m.tap('#modal [name=host]'); await m.keyboard.type('10.0.0.9');
+  ok(await m.inputValue('#modal [name=host]') === '10.0.0.9', '手机：直接就能填主机地址');
+  await m.screenshot({ path: shot('side-mobile-new.png') });
+  await m.tap('#btnCancel'); await wait(300);
+  await m.tap('#btnToggle'); await wait(400);
+  await m.locator('.host', { hasText: 'S' }).locator('[data-op=edit]').tap(); await wait(400);
+  ok(!(await shown()) && (await m.textContent('#modalTitle')) === '编辑主机' && await onTop('#modal [name=name]'), '手机：点主机的 ✎ 编辑，侧边栏也自动收起');
+  await m.tap('#btnCancel'); await wait(300);
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close(); process.exit();
 })().catch((e) => { console.error(e); process.exit(1); });

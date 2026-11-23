@@ -1,7 +1,7 @@
 'use strict';
 // 命名标签：「⋯ 更多 → ✏️ 命名标签」给「主机名-」后面换一个名字 (主机名称保留，清空恢复按序号)；
 // 刷新页面后名字还在 (服务端记着)；别的标签不受影响；HTTP 兜底接口也能改并广播到页面
-const { BASE, ok, wait, shot, hostKey, chromium, run } = require('./helpers');
+const { BASE, ok, wait, shot, hostKey, chromium, run, keepSide } = require('./helpers');
 const { Server } = require('ssh2');
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
@@ -10,7 +10,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
 }).listen(2287, '127.0.0.1');
 run(async () => {
   await fetch(BASE + '/api/hosts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '重命名测试机', host: '127.0.0.1', port: 2287, username: 'u', password: 'x' }) });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
+  const browser = keepSide(await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] }));
   const errors = [];
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 600 } })).newPage(); p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)');

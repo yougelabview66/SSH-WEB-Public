@@ -16,7 +16,17 @@ const shot = (name) => path.join(SHOT_DIR, name);
 const launch = (args = []) => chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
   args: ['--no-sandbox', ...args],
-});
+}).then(keepSide);
+// 打开网页时侧边栏默认收起 (v1.85.76)。老测试直接点侧边栏里的主机，终端列数也是按侧边栏开着算的：
+// 这个浏览器开的页面照旧展开侧边栏 (页面认 localStorage 的 sshweb.sideOpenAtStart)。
+// launch() 已经套上了；自己 chromium.launch 的电脑页面要的话套一下。测默认收起的 (side.test.js) 不套
+const SIDE_OPEN = () => { try { localStorage.setItem('sshweb.sideOpenAtStart', '1'); } catch {} };
+function keepSide(b) {
+  const nc = b.newContext.bind(b), np = b.newPage.bind(b);
+  b.newContext = async (...a) => { const c = await nc(...a); await c.addInitScript(SIDE_OPEN); return c; };
+  b.newPage = async (...a) => { const p = await np(...a); await p.addInitScript(SIDE_OPEN); return p; };
+  return b;
+}
 const post = (p, body) => fetch(BASE + p, {
   method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
 }).then((r) => r.json());
@@ -67,4 +77,4 @@ function fakeAgent(dir) {
 const FAKE_AGENT_ARGS = ['-e', 'setTimeout(() => {}, 300000)'];
 const FAKE_AGENT_SH = `-e "setTimeout(() => {}, 300000)"`;
 
-module.exports = { BASE, ok, wait, shot, launch, post, addHost, run, hostKey, waitFor, chromium, devices, killUnder, fakeAgent, FAKE_AGENT_ARGS, FAKE_AGENT_SH };
+module.exports = { BASE, ok, wait, shot, launch, keepSide, post, addHost, run, hostKey, waitFor, chromium, devices, killUnder, fakeAgent, FAKE_AGENT_ARGS, FAKE_AGENT_SH };

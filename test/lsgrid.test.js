@@ -1,5 +1,5 @@
 'use strict';
-const { BASE, ok, wait, shot, launch, post, devices, hostKey, chromium, waitFor } = require('./helpers');
+const { BASE, ok, wait, shot, launch, post, devices, hostKey, chromium, waitFor, keepSide } = require('./helpers');
 const { Server } = require('ssh2');
 
 // tmux 历史视图里的表格 (Claude Code 画的框线表格，夹着中文和 emoji)：每一行的右边框要对齐，
@@ -144,7 +144,7 @@ async function check(p, label) {
   await post('/api/hosts', { name: 'GRID', host: '127.0.0.1', port: 2250, username: 'u', password: 'x' });
   const browser = await launch();
   // 真实电脑上滚动条占 15px 左右：无头浏览器默认 --hide-scrollbars 测不出「滚动条吃掉宽度、满宽的分隔线被折行 / 右边被裁」
-  const withBars = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] });
+  const withBars = keepSide(await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] }));
   const errors = [];
 
   for (const [label, opts, b] of [['电脑', { viewport: { width: 1280, height: 800 } }], ['电脑 (显示滚动条)', { viewport: { width: 1280, height: 800 } }, withBars], ['电脑 (粗体字更宽)', { viewport: { width: 1280, height: 800 } }], ['平板横屏', { ...devices['iPad Pro 11 landscape'] }], ['手机', { ...devices['iPhone 13'] }]]) {
