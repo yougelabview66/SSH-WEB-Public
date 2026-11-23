@@ -155,7 +155,7 @@
   }
   $('#search').addEventListener('input', renderHosts);
 
-  // 排过序的按自定义顺序，没排过的按名称 (排在后面，如新加的主机)
+  // 排过序的按自定义顺序，没排过的按名称排在后面 (从来没拖过的；v1.85.77 以前新建的。现在新建时会记下顺序号排到最后，见 saveHost)
   function hostOrder(a, b) {
     const ao = a.order ?? Infinity;
     const bo = b.order ?? Infinity;
@@ -308,6 +308,13 @@
     // 切换了认证方式时清掉旧凭据
     if (editing && editing.authType !== d.authType) body.clearSecret = true;
     const saved = await api('POST', '/api/hosts', body);
+    // 新建的排在它那一组的最后 (项目负责人「新建一个主机，他在倒数第二的位置，不是在最后一个位置的」)：
+    // 没排过序的主机 (没拖过、或上次拖完以后新建的) 是按名字排的，新的会按名字插到中间。
+    // 按现在列表上的顺序给每台都记下顺序号，新的接在最后 (和拖动排序存的一样；在网页上算，名字的排法和看到的一致)
+    if (!editing) {
+      const ids = [...hosts.slice().sort(hostOrder).map((h) => h.id).filter((id) => id !== saved.id), saved.id];
+      try { await api('PUT', '/api/hosts/order', { ids }); } catch {} // 存不上只是位置不对，主机已经存好了
+    }
     await loadHosts();
     return saved;
   }
