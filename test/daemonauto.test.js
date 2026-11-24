@@ -122,6 +122,17 @@ function tab(hostId) {
   });
   return t;
 }
+// 网页收到的输出画出来的画面 (同样 100×30)：每行的字、最下面一行第一个字是不是反色、光标位置、上面滚出去了几行
+const { Terminal: HTerm } = require('@xterm/headless');
+async function screen(data) {
+  const t = new HTerm({ cols: 100, rows: 30, scrollback: 1000, allowProposedApi: true });
+  await new Promise((r) => t.write(data, r));
+  const b = t.buffer.active, rows = [];
+  for (let y = 0; y < t.rows; y++) rows.push(b.getLine(b.baseY + y).translateToString(true));
+  const r = { rows, inv: !!b.getLine(b.baseY + t.rows - 1).getCell(0).isInverse(), x: b.cursorX, y: b.cursorY, base: b.baseY };
+  t.dispose();
+  return r;
+}
 const post = (u, b) => fetch(BASE + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 
 run(async () => {
@@ -135,11 +146,30 @@ run(async () => {
   await until(() => a.out.includes('one-2'), 5000);
 
   // ---- 1. SSH 断开：会话还在主机上，自动重新连上接回去 (不用点「重新连接」)
+  // 里面开着 Claude Code 这类整屏的程序 (最下面一行是状态栏、光标停在中间，之后只按位置补画)：
+  // 断开、重连的提示只写在最下面一行，光标不动、不滚屏；接回去以后画面和断开前一模一样 (以前提示从光标那里一行行往下写，
+  // 盖在它的字上、把画面往上顶，接回去以后一直留着，它再补画也对不上 —— 项目负责人 2026-11-24 NAS 断网后遇到)
+  a.type("printf '\\033[2J\\033[H'; i=1; while [ $i -le 40 ]; do printf 'row-%s\\r\\n' $i; i=$((i+1)); done; printf '\\033[30;1H\\033[7mSTATUS-BAR\\033[0m\\033[20;5H'; while [ ! -f go ]; do sleep 0.2; done; printf 'XY'\r");
+  await until(() => a.out.includes('STATUS-BAR\x1b[0m\x1b[20;5H'), 5000); await wait(500);
+  const before = await screen(a.out);
+  ok(before.rows[19] === 'row-31' && before.rows[29] === 'STATUS-BAR' && before.inv && before.y === 19 && before.x === 4 && before.base > 0, `断开前：整屏的程序，最下面是状态栏，光标在第 20 行 (${JSON.stringify([before.rows[19], before.rows[29], before.y, before.x, before.base])})`);
   for (const c of conns) c.end();
   await until(() => a.out.includes('连接已断开'), 5000);
+  await wait(300);
+  const mid = await screen(a.out);
+  ok(/连接已断开|自动重新连接|正在连接/.test(mid.rows[29]) && mid.rows.slice(0, 29).join('\n') === before.rows.slice(0, 29).join('\n') && mid.y === before.y && mid.x === before.x && mid.base === before.base,
+    `断开期间：提示只写在最下面一行 (${JSON.stringify(mid.rows[29].trim())})，上面的字、光标位置都没动，没有滚屏`);
   const t0 = Date.now();
   await until(() => /自动重新连接 \(第 1 次\)/.test(a.out) && /接上常驻会话 1/.test(a.out) && a.last('status')?.status === 'connected', 15000);
   ok(/自动重新连接 \(第 1 次\)/.test(a.out) && /接上常驻会话 1/.test(a.out) && a.last('status')?.status === 'connected', `SSH 断开：自动重新连上，接回原来的常驻会话 (${Date.now() - t0}ms)`);
+  await wait(500);
+  const back = await screen(a.out);
+  ok(back.rows.join('\n') === before.rows.join('\n') && back.inv && back.y === before.y && back.x === before.x && back.base === before.base,
+    `接回去以后画面和断开前一模一样，提示都收掉了 (最下面一行 ${JSON.stringify(back.rows[29])}，光标 ${back.y + 1} 行 ${back.x + 1} 列)`);
+  fs.writeFileSync(path.join(home, 'go'), '');
+  await until(() => a.out.includes('XY'), 5000); await wait(300);
+  const drawn = await screen(a.out);
+  ok(drawn.rows[19].startsWith('row-XY') && drawn.rows[29] === 'STATUS-BAR' && drawn.rows.slice(0, 19).join('\n') === before.rows.slice(0, 19).join('\n'), `程序接着在光标处画：字落在原来的位置 (${JSON.stringify(drawn.rows[19])})`);
   a.type('echo two-$((2+2))\r');
   await until(() => a.out.includes('two-4'), 5000);
   ok(a.out.includes('two-4'), '重连后打字、输出照常');
