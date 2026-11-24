@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.80（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.81（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.80）
+## 最近完成（v1.84.37 ~ v1.85.81）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -249,6 +249,8 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 手机上面板比终端小一圈：面板里固定 12px、行距 1.45 倍，面板左右各 22px 边距 (终端字号可以调大，面板一直 12px；宽度不够时每格还压窄一点)。现在手机上字号、行高照终端的 (term 的 fontSize、cell 高)，`#copyPanel.tab-panel #copyText` 左右撑满、边距同 .term-box，一行放的列数和终端一样。电脑上的面板 (居中小窗) 照旧。copyblock 加了检查：字号、行高、列数、左边位置和终端一样。
   - 测试：copyblock、copy、copywrap、selcopy、lspanel、lscroll、lsgrid、grokhist、mob、keytouch、hookup 三台一起跑全部通过。
   - 项目负责人 2026-11-24 更新后在手机上试了几段命令 (长单行、\ 续行、heredoc、sudo、长管道)：「代码块复制没问题了，出来的复制按钮挺快的，长按进入复制界面左右宽度没问题了」。
+- v1.85.81：代码块的「复制」按钮出来得更快 (项目负责人「代码会复制按钮能再加快出来的速度吗」)。剩下的等待主要是网络 (手机 → SSH-WEB → 主机问会话文件变没变)。`60-copy-panel.js` 的 fetchCodeBlocks：拿到的记在标签上 (s.codeBlocks)，正在拿的、2 秒内刚拿到的直接用；openCopyPanel 先用记着的 (和文字一起摆好按钮)，再拿最新的，不一样才重摆 (loadCodeBlocks)。打开前就先去拿：长按 0.15 秒没动 (`57-touch-scroll.js`，手指动了 8px 以上取消，滑动的不拿)、按下按键栏「复制」(`30-mobile-input.js` 的 pointerdown，松手才开面板)、Agent 回复完 (`10-session.js` 收到 state 的 done，手机上正在看的标签，等 0.8 秒让它写完会话文件)。
+  - 测试 copyblock 加了：再打开面板时接口故意拖 3 秒，按钮照样马上出来；按下「复制」没松手、长按 0.3 秒面板还没开时已经在拿，手指滑动不拿 (Chromium 用 CDP 模拟触摸)；钩子报 Stop 后自己拿一次。copyblock、copy、copywrap、selcopy、lspanel、mob、keytouch、keys、status、hooks、attach、tabsw、notify、bellclear 三台一起跑全部通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

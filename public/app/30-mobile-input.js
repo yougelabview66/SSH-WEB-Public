@@ -355,6 +355,8 @@
   }
   const mkeys = $('#mobileBar .mkeys');
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
+  // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)
+  mkeys.addEventListener('pointerdown', (e) => { if (e.target.closest?.('button')?.dataset.k === 'copy') fetchCodeBlocks(active); }, { passive: true });
   mkeys.addEventListener('click', (e) => { // 鼠标、键盘 (Enter / 空格) 点的
     const b = e.target.closest('button');
     if (b) keybarPress(b);

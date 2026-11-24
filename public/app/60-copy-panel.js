@@ -101,9 +101,9 @@
     $('#copyPanel').classList.remove('hidden');
     tabPanels(); // 同历史面板：在别的标签上打开过会带着 tab-away
     noAutoZoom(true);
-    pre._blocks = null; // 上一次 (可能是别的标签) 的代码块不算
-    // 代码块原文先去拿 (要到主机上读文件)，同时画面板
-    const blocksReq = s.sid ? api('POST', '/api/agent-sessions/code-blocks', { sid: s.sid }).catch(() => null) : null;
+    // 代码块：这个标签上次拿到的先用上 (和文字一起摆好按钮)，同时去拿最新的 (长按 / 按下「复制」时多半已经在拿了)，变了再重摆
+    pre._blocks = s.codeBlocks || null;
+    const blocksReq = fetchCodeBlocks(s);
     renderCopy(s, pre, data, text); // 面板显示出来才量得出宽度
     loadCodeBlocks(s, pre, blocksReq);
     if (n && line >= 0) scrollToLine(pre, Math.min(line, n - 1), at?.y);
@@ -233,14 +233,39 @@
     put();
     if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (pre._hits === hits) put(); }); // 字体刚加载完位置还会变
   }
+  // 拿这个标签的代码块原文 (服务端从主机上的会话文件读，见 lib/code-blocks.js)，记在标签上 (s.codeBlocks)。
+  // 正在拿的、刚拿到 (2 秒内) 的直接用，不重复问；fresh：一定重新拿 (Agent 刚回复完)。
+  // 打开面板前就开始拿：长按 0.15 秒没动 (见 57-touch-scroll.js)、按下按键栏的「复制」(30-mobile-input.js)、Agent 回复完 (codeOnState)，
+  // 面板打开时原文多半已经到了 (项目负责人「代码会复制按钮能再加快出来的速度吗」)
+  function fetchCodeBlocks(s, fresh) {
+    if (!s?.sid) return null;
+    const q = s.codeReq;
+    if (q && (!q.done || (!fresh && Date.now() - q.done < 2000))) return q.p;
+    const req = { done: 0 };
+    req.p = api('POST', '/api/agent-sessions/code-blocks', { sid: s.sid }).then((r) => {
+      const b = Array.isArray(r?.blocks) ? r.blocks.filter((x) => typeof x?.code === 'string') : null;
+      if (b) s.codeBlocks = b;
+      return b;
+    }).catch(() => null).finally(() => { req.done = Date.now(); });
+    s.codeReq = req;
+    return req.p;
+  }
+  // Agent 回复完：手机上正在看的标签先把代码块拿好 (等它把回复写进会话文件)
+  function codeOnState(s, m) {
+    if (!isTouch || m.cls !== 'done' || s !== active) return;
+    clearTimeout(s.codeTimer);
+    s.codeTimer = setTimeout(() => fetchCodeBlocks(s, true), 800);
+  }
+  const blocksSig = (b) => (b || []).map((x) => x.code).join('\u0000');
   async function loadCodeBlocks(s, pre, req) {
     if (!req) return;
-    const at = pre.lsText;
-    const r = await req;
-    if (!r) return;
-    // 等的时候面板关了、换了标签 / 内容：不放
-    if ($('#copyPanel').classList.contains('hidden') || $('#copyPanel').dataset.tab !== s.id || pre.lsText !== at) return;
-    pre._blocks = Array.isArray(r?.blocks) ? r.blocks.filter((b) => typeof b?.code === 'string') : [];
+    const at = pre.lsText, had = pre._blocks;
+    const b = await req;
+    if (!b) return;
+    // 等的时候面板关了、换了标签 / 内容：不放；和已经摆好的一样 (用的上次拿到的) 不用重摆
+    if ($('#copyPanel').classList.contains('hidden') || $('#copyPanel').dataset.tab !== s.id || pre.lsText !== at || pre._blocks !== had) return;
+    if (had && blocksSig(had) === blocksSig(b)) return;
+    pre._blocks = b;
     placeCodeBlocks(pre);
   }
   // 手动选中的正好是一整个代码块 (去掉空白后一样)：复制原文

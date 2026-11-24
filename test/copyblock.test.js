@@ -121,11 +121,12 @@ async function check(engine, device, first) {
   await m.tap('#btnToggle'); await m.locator('.host', { hasText: 'CB' }).first().tap(); // 每台设备开自己的标签 (别人的标签是锁着的)
   for (let i = 0; i < 40 && !(await m.evaluate(() => /\$\s*$/.test(document.querySelector('.term.active .xterm-rows')?.textContent.trimEnd() || ''))); i++) await wait(250);
   await wait(800);
+  let emit;
   {
     // 钩子：这个标签先聊了旧对话 (退出了)，又开了新对话
     for (let i = 0; i < 40 && !tailCh; i++) await wait(250);
     const sid = (await (await fetch(BASE + '/api/sessions')).json()).find((x) => !before.has(x.id) && x.status === 'connected')?.id;
-    const emit = (ev) => tailCh.write(JSON.stringify({ v: 1, t: 1, tabs: sid, pane: '', ...ev }) + '\n');
+    emit = (ev) => tailCh.write(JSON.stringify({ v: 1, t: 1, tabs: sid, pane: '', ...ev }) + '\n');
     emit({ hook_event_name: 'SessionStart', session_id: S_OLD, proj: PROJ, cwd: PROJ, source: 'startup' }); await wait(300);
     emit({ hook_event_name: 'SessionEnd', session_id: S_OLD, reason: 'prompt_input_exit' }); await wait(300);
     emit({ hook_event_name: 'SessionStart', session_id: S_NEW, proj: PROJ, cwd: PROJ, source: 'startup' }); await wait(500);
@@ -207,6 +208,44 @@ async function check(engine, device, first) {
   await m.tap('#copyAll'); await wait(400);
   const all = await m.evaluate(() => window.__copied) || '';
   ok(all.includes('● 运行下面的命令：') && all.includes('echo not-in-transcript'), `${device}：「复制全部」照旧复制屏幕上的全部文字`);
+
+  // ---- 更快：上次拿到的代码块记着，再打开面板时和文字一起摆好按钮 (不等接口)；打开前就先去拿
+  const reqs = [];
+  m.on('request', (r) => { if (r.url().includes('/api/agent-sessions/code-blocks')) reqs.push(Date.now()); });
+  await m.tap('#copyClose'); await wait(300);
+  await m.route('**/api/agent-sessions/code-blocks', async (route) => { await wait(3000); await route.continue().catch(() => {}); }); // 接口很慢
+  const t0 = Date.now();
+  await m.locator('.mkeys button[data-k=copy]').tap();
+  for (let i = 0; i < 40 && (await m.$$('#copyText .cp-blk')).length < 4; i++) await wait(25);
+  const fast = Date.now() - t0;
+  ok(fast < 1000 && (await m.$$('#copyText .cp-blk')).length === 4, `${device}：再打开面板，接口要 3 秒也马上有按钮 (用上次拿到的)：${fast}ms`);
+  await m.tap('#copyClose'); await wait(5500); // 等刚才那个慢请求回来 (3 秒)，再过了「刚拿过」的 2 秒
+  await m.unroute('**/api/agent-sessions/code-blocks');
+  // 按下「复制」还没松手：已经去拿了
+  let n0 = reqs.length;
+  await m.locator('.mkeys button[data-k=copy]').dispatchEvent('pointerdown'); await wait(300);
+  ok(reqs.length > n0, `${device}：按下按键栏的「复制」(还没松手) 就去拿代码块原文`);
+  await wait(2500);
+  // 长按：按住 0.3 秒 (面板还没开) 就去拿了；滑动的不拿 (只有 Chromium 能用 CDP 模拟触摸)
+  const cdp = engine ? null : await ctx.newCDPSession(m);
+  if (cdp) {
+    const box = await m.locator('.term.active .term-box').boundingBox();
+    n0 = reqs.length;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 60, y: box.y + 100 }] }); await wait(300);
+    const early = reqs.length > n0 && await m.isHidden('#copyPanel');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(300);
+    ok(early, `${device}：长按 0.3 秒 (面板还没打开) 就去拿代码块原文`);
+    await wait(2500); n0 = reqs.length;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 60, y: box.y + 200 }] }); await wait(30);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + 60, y: box.y + 120 }] }); await wait(300);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await wait(200);
+    ok(reqs.length === n0, `${device}：手指滑动不去拿`);
+  }
+  // Agent 回复完：先拿好
+  await wait(2500); n0 = reqs.length;
+  emit({ hook_event_name: 'UserPromptSubmit', session_id: S_NEW, prompt: '再来一段' }); await wait(500);
+  emit({ hook_event_name: 'Stop', session_id: S_NEW }); await wait(2000);
+  ok(reqs.length > n0, `${device}：Agent 回复完 (钩子报 Stop)，先把代码块原文拿好`);
   ok(errors.length === 0, `${device}：无页面错误 ${errors.join('; ')}`);
   await browser.close();
 }

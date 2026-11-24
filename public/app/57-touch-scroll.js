@@ -95,16 +95,18 @@
     };
 
     // 长按 (不移动) 打开复制面板
-    let pressTimer = 0;
+    let pressTimer = 0, prefTimer = 0;
     let pressX = 0;
     let pressY = 0;
-    const cancelPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
+    const cancelPress = () => { clearTimeout(pressTimer); pressTimer = 0; clearTimeout(prefTimer); prefTimer = 0; };
     s.box.addEventListener('touchstart', (e) => {
       cancelPress();
       s.longPressed = false;
       if (e.touches.length === 1 && !e.target.closest('button, .scroll-hint')) {
         pressX = e.touches[0].clientX;
         pressY = e.touches[0].clientY;
+        // 按住 0.15 秒没动：多半是要长按了，先去拿代码块原文 (面板打开时就到了)；滑动的手指早就动了，不拿
+        prefTimer = setTimeout(() => { prefTimer = 0; fetchCodeBlocks(s); }, 150);
         pressTimer = setTimeout(() => {
           pressTimer = 0;
           lastY = null; // 本次触摸不再滚动

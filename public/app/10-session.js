@@ -586,6 +586,7 @@
         paintTabAgent(s); // 正在干活：标题后面画 Agent 的标志
         renderDeskTabs();
         gitOnState(s, m); // Agent 做完了：代码改动面板开着就刷新 (见 66-git-changes.js)
+        codeOnState(s, m); // Agent 回复完：手机上先把复制面板要的代码块原文拿好 (见 60-copy-panel.js)
       } else if (m.type === 'pong') {
         if (Number.isFinite(m.t)) { s.rtt = latSample(s, 'web', Math.round(performance.now() - m.t)); if (s === active) updateLat(); }
       } else if (m.type === 'lat') {
