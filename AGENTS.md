@@ -260,6 +260,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - `lib/session/ssh.js`：goQuiet (常驻会话连着时断了：ended / sshDead / 连着时的 error / fail，先在终端的写队列里记下最下面一行，用 addon-serialize 的 `_serializeBufferByRange`，0.14.0 的内部方法)；断开期间 `line` 走 quietLine：存光标 (DECSC)、关自动换行、清最下面一行写提示、恢复模式和光标 (DECRC)，插入 / 原点模式开着的先关后开；endQuiet 把记下的那一行写回去 (断开期间改过大小的只清掉最下面一行；记那一行的回调 try 住，标签关了终端释放了不出错)。`daemon.js`：接回原来的会话时「接上常驻会话」照样写 (也只在最下面一行)，紧接着 endQuiet，再接补发；接不回去 (`!id`)、电脑重启后恢复的 (m.restored)、降级成普通终端 (openDaemonRetry 的 catch、openShell) 先 endQuiet，后面照常写。普通终端断开里面的程序也没了，照旧一行行写。
   - 测试 daemonauto 第 1 段加了：常驻会话里开一个整屏的程序 (40 行内容滚出屏幕、最下面一行反色状态栏、光标停在第 20 行第 5 列，等一个文件出现再在光标处写 XY)，把网页收到的输出画进无头终端比：断开期间只有最下面一行是提示、上面的字和光标没动、没滚屏；接回去以后画面 (每行的字、状态栏反色、光标、滚出去的行数) 和断开前一模一样；程序接着写的 XY 落在原来的位置。旧代码跑这段失败 3 项 (光标被提示挤到第 27 行第 1 列，XY 写到了提示那几行，同截图)。
   - daemonauto、daemonlinux、daemonwin、daemonrestore、tabrestore、weaknet、daemontabname 在三台上跑通过。测试机3 第一次跑 daemonlinux 卡在传 sshwebd 超时 (之前一轮卡在 node-gyp 下载头文件、被结束后又自己跑起来占着机器)，测试机1 上 40 项全过。
+  - 项目负责人 2026-11-24 更新后手动断掉 NAS 的网络再打开，说「现在不会有重连的字残留了的」。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
