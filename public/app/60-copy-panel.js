@@ -102,8 +102,10 @@
     tabPanels(); // 同历史面板：在别的标签上打开过会带着 tab-away
     noAutoZoom(true);
     pre._blocks = null; // 上一次 (可能是别的标签) 的代码块不算
+    // 代码块原文先去拿 (要到主机上读文件)，同时画面板
+    const blocksReq = s.sid ? api('POST', '/api/agent-sessions/code-blocks', { sid: s.sid }).catch(() => null) : null;
     renderCopy(s, pre, data, text); // 面板显示出来才量得出宽度
-    loadCodeBlocks(s, pre);
+    loadCodeBlocks(s, pre, blocksReq);
     if (n && line >= 0) scrollToLine(pre, Math.min(line, n - 1), at?.y);
     else { pre._place = null; pre.scrollTop = pre.scrollHeight; } // 定位到最新内容
   }
@@ -113,7 +115,11 @@
   function renderCopy(s, pre, data, text) {
     pre.textContent = '';
     pre.style.paddingBottom = '';
-    const fs = 12, lh = Math.round(fs * 1.45);
+    // 手机上 (面板铺满终端区域) 和终端一样大：字号、行高照终端的，左右撑满 (见 style.css 的 #copyPanel.tab-panel #copyText)。
+    // 以前固定 12px、行距 1.45 倍，两边还留着面板的边距，比终端小一圈 (项目负责人「出现的复制界面比正常的界面小了一圈」)。
+    // 电脑上是居中的小窗，照旧
+    const cellH = isTouch && s.term._core?._renderService?.dimensions?.css?.cell?.height;
+    const fs = isTouch ? s.term.options.fontSize || 12 : 12, lh = cellH >= fs ? Math.round(cellH) : Math.round(fs * 1.45);
     Object.assign(pre.style, { fontFamily: s.term.options.fontFamily, fontSize: fs + 'px', lineHeight: lh + 'px', letterSpacing: '0' });
     const probe = document.createElement('span'); // 这个字号一格本来多宽
     probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
@@ -166,39 +172,72 @@
     pre._hits = [];
     if (!pre._blocks?.length || !pre.lsText) return;
     const rows = pre.lsText.split('\n');
-    pre._hits = matchBlocks(rows, pre._blocks);
+    const hits = pre._hits = matchBlocks(rows, pre._blocks);
+    if (!hits.length) return;
+    // 每个原文行从第几个显示行开始 (同 textLineToDomLine，一次算完：以前每个按钮都从头数一遍)
+    const cols = pre.lsCols, start = [];
+    for (let i = 0, n = 0; i < rows.length; i++) { start.push(n); n += cols > 0 ? Math.max(1, splitByCells(rows[i], cols).length) : 1; }
+    const btns = hits.map((h, k) => {
+      // 按钮里没有字 (「复制」是 CSS 画的)：不混进选中、复制、数行的文字里；不可编辑，点它不放光标
+      const el = document.createElement('span');
+      Object.assign(el, { className: 'cp-blk', contentEditable: 'false', title: '复制这段代码的原文 (不带屏幕上的折行和缩进)' });
+      el.dataset.k = k;
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', '复制这段代码');
+      el.addEventListener('pointerdown', (e) => e.preventDefault());
+      el.addEventListener('click', copyBlock);
+      pre.appendChild(el);
+      return el;
+    });
+    // 量位置：一次走完面板里的字，找到每个代码块第一行的第一个字，用选区量 (只读不改)。
+    // 以前每个按钮都在面板里插一个临时标记再量 (domLineTop)，每次都让浏览器把上千行重新排一遍，
+    // 代码块一多手机上要卡好几秒按钮才出来 (项目负责人「打开了复制界面，很久才出现小的复制代码块按钮」)
     const put = () => {
-      if (!pre._hits.length) return;
-      const pad = parseFloat(getComputedStyle(pre).paddingTop) || 0;
-      pre._hits.forEach((h, k) => {
-        let el = pre.querySelector(`.cp-blk[data-k="${k}"]`);
-        if (!el) {
-          // 按钮里没有字 (「复制」是 CSS 画的)：不混进选中、复制、数行的文字里；不可编辑，点它不放光标
-          el = document.createElement('span');
-          Object.assign(el, { className: 'cp-blk', contentEditable: 'false', title: '复制这段代码的原文 (不带屏幕上的折行和缩进)' });
-          el.dataset.k = k;
-          el.setAttribute('role', 'button');
-          el.setAttribute('aria-label', '复制这段代码');
-          el.addEventListener('pointerdown', (e) => e.preventDefault());
-          el.addEventListener('click', copyBlock);
-          pre.appendChild(el);
+      const want = hits.map((h) => start[h.row]);
+      const pos = [], w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+      let n, seen = 0, k = 0, pend = false;
+      while (k < want.length && (n = w.nextNode())) {
+        if (!n.data) continue;
+        let from = 0;
+        if (pend) { pos[k++] = [n, 0]; pend = false; }
+        for (;;) {
+          while (k < want.length && want[k] === seen) { // 这一行从这里开始
+            if (from < n.data.length) pos[k++] = [n, from];
+            else { pend = true; break; }
+          }
+          if (pend || k >= want.length) break;
+          const i = n.data.indexOf('\n', from);
+          if (i < 0) break;
+          seen++;
+          from = i + 1;
         }
+      }
+      const lh = parseFloat(pre.style.lineHeight) || 17, bh = btns[0].offsetHeight;
+      const box = pre.getBoundingClientRect(), base = box.top + pre.clientTop - pre.scrollTop;
+      const tops = hits.map((h, i) => {
+        const p = pos[i];
+        if (!p) return null;
+        const r = document.createRange();
+        r.setStart(p[0], p[1]);
+        r.setEnd(p[0], Math.min(p[1] + 1, p[0].data.length));
+        const rc = r.getBoundingClientRect();
+        return rc.height ? rc.top + rc.height / 2 - lh / 2 - base : null; // 字的中线 = 这一行的中线 (行比字高，量的是字)
+      });
+      hits.forEach((h, i) => {
         // 代码块上面是空行 (Claude Code 都会空一行) 就放在那一行，不挡代码；在那一行里上下居中
-        const at = h.row > 0 && !rows[h.row - 1].trim() ? h.row - 1 : h.row;
-        const lh = parseFloat(pre.style.lineHeight) || 17;
-        el.style.top = domLineTop(pre, textLineToDomLine(rows, pre.lsCols, at)) + pad + (lh - el.offsetHeight) / 2 + 'px';
+        const above = h.row > 0 && !rows[h.row - 1].trim();
+        const t = tops[i] ?? domLineTop(pre, start[h.row]) + (parseFloat(getComputedStyle(pre).paddingTop) || 0);
+        btns[i].style.top = t - (above ? lh : 0) + (lh - bh) / 2 + 'px';
       });
     };
     put();
-    requestAnimationFrame(put); // 字体刚加载完位置还会变 (同 scrollToLine)
-    setTimeout(put, 300);
-    document.fonts?.ready.then(put);
+    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (pre._hits === hits) put(); }); // 字体刚加载完位置还会变
   }
-  async function loadCodeBlocks(s, pre) {
-    if (!s.sid) return;
+  async function loadCodeBlocks(s, pre, req) {
+    if (!req) return;
     const at = pre.lsText;
-    let r;
-    try { r = await api('POST', '/api/agent-sessions/code-blocks', { sid: s.sid }); } catch { return; }
+    const r = await req;
+    if (!r) return;
     // 等的时候面板关了、换了标签 / 内容：不放
     if ($('#copyPanel').classList.contains('hidden') || $('#copyPanel').dataset.tab !== s.id || pre.lsText !== at) return;
     pre._blocks = Array.isArray(r?.blocks) ? r.blocks.filter((b) => typeof b?.code === 'string') : [];

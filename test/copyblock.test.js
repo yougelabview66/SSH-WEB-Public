@@ -159,6 +159,14 @@ async function check(engine, device, first) {
   const placed = lay.btns.every((b, i) => lay.at[i] != null && b.bottom <= lay.at[i] + 2 && lay.at[i] - b.top < lay.lh * 1.6);
   ok(placed && lay.btns.every((b) => b.text === ''), `${device}：按钮在每个代码块上面那一行 (空行)，不挡代码；按钮里没有字 (不混进复制的内容) ${JSON.stringify(lay.btns.map((b, i) => [Math.round(b.top), Math.round(lay.at[i])]))}`);
   await m.screenshot({ path: require('./helpers').shot(`copyblock-${device.replace(/\s/g, '')}.png`) });
+  // 手机上面板和终端一样大：字号、行高同终端，一行放得下终端那么多列 (以前 12px、行距 1.45 倍、两边留边距，比终端小一圈)
+  const sz = await m.evaluate(() => {
+    const p = document.getElementById('copyText'), t = document.querySelector('.term.active .xterm-rows'), row = t.firstElementChild;
+    return { pf: parseFloat(p.style.fontSize), tf: parseFloat(getComputedStyle(t).fontSize), plh: parseFloat(p.style.lineHeight), th: row.getBoundingClientRect().height,
+      cols: p.lsCols, pl: p.getBoundingClientRect().left + parseFloat(getComputedStyle(p).paddingLeft), tl: t.getBoundingClientRect().left };
+  });
+  ok(sz.pf === sz.tf && Math.abs(sz.plh - sz.th) <= 1 && sz.cols === cols && Math.abs(sz.pl - sz.tl) <= 1,
+    `${device}：复制面板和终端一样大 (字 ${sz.pf}/${sz.tf}px，行高 ${sz.plh}/${Math.round(sz.th)}px，${sz.cols}/${cols} 列，左边 ${Math.round(sz.pl)}/${Math.round(sz.tl)}px)`);
 
   // 点按钮：复制原文 (一整行的长命令、行尾 \ 都在原来的地方、heredoc 的 EOT 前面没有空格)
   for (const [k, want, what] of [[1, B1, '长命令是一整行'], [2, B2, '多行命令的 \\ 都在原来的行尾'], [3, B3, 'heredoc 的结束标记前面没有空格、中间的空行还在']]) {

@@ -1033,6 +1033,9 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
   .overlay.tab-panel > .card, #history.tab-panel > .card, #copyPanel.tab-panel > .card { width: 100%; max-width: none; height: 100%; max-height: none;
     border: none; border-radius: 0; box-shadow: none; margin: 0; padding-bottom: 16px; overflow: auto; }
   .tab-panel.tab-away { display: none !important; }
+  /* 复制面板的文字和终端一样宽 (左右撑满，边距同 .term-box)：字号、行高也照终端的 (见 60-copy-panel.js 的 renderCopy)，
+     一行放多少字、在哪折行都和终端里一样 */
+  #copyPanel.tab-panel #copyText { margin: 0 -22px 12px; padding: 4px 0 6px 6px; }
 }
 
 /* 手机上所有输入框都用 16px 以上：iOS Safari 聚焦 font-size < 16px 的输入框时会把整个页面放大，
