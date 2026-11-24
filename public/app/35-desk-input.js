@@ -182,8 +182,10 @@
   $('#btnInput').addEventListener('click', () => setDeskOn(!deskOn));
 
   // 输入栏模式：底部 / 浮动 (盖在终端上，拖左边的把手上下调整位置)；
-  // 每个标签各自记住模式和浮动位置 (按会话 ID)，没设置过的标签用最近一次选的模式 / 拖到的位置 —— 浮动位置在这个标签第一次浮动显示时就记下来，
-  // 之后在别的标签拖不会带着它动 (高度所有标签共用一个，底部、浮动都一样，见 40-host-status.js)；
+  // 每个标签各自记住模式、浮动位置、浮动时的高度 (按会话 ID)；底部模式的高度所有标签共用一个 (见 40-host-status.js 的 deskHFor)。
+  // 新开的标签用最近一次选的模式 / 拖到的位置 / 高度，第一次显示时就记成它自己的，之后在别的标签切换、拖动不会带着它变
+  // (项目负责人 2026-11-24「底部模式下，所有标签使用同样的输入框的高度，浮动模式下，不同的标签的输入框位置、高度单独自己的标签记忆，
+  // 不同的标签可使用不同的输入框模式」；以前没切换过 / 没拖过的标签一直跟着最近一次的走，浮动时的高度也是所有标签共用)；
   // 位置 = 距 main 底部占 main 高度的比例，每台电脑各自记住
   const DESK_MODES = { bottom: '底部', float: '浮动' };
   const loadJson = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
@@ -193,13 +195,17 @@
   const deskModes = loadJson('sshweb.deskModes');
   let deskLift = (() => { try { const v = parseFloat(localStorage.getItem('sshweb.deskLift')); return v >= 0 && v < 1 ? v : 1 / 3; } catch { return 1 / 3; } })();
   const floatLift = loadJson('sshweb.floatLift');
+  const floatH = loadJson('sshweb.floatH'); // 浮动时各标签自己的高度 (按会话 ID)
   const liftFrac = () => (active?.remoteId && floatLift[active.remoteId] != null ? floatLift[active.remoteId] : deskLift);
   const deskBar = $('#deskBar');
 
-  // 切到别的标签：换成那个标签的模式
+  // 切到别的标签：换成那个标签的模式和高度。这个标签还没记过模式：把现在的 (最近一次选的) 记成它自己的
   function syncDeskMode() {
-    const m = active?.remoteId && deskModes[active.remoteId];
+    const id = active?.remoteId;
+    if (id && !DESK_MODES[deskModes[id]]) { deskModes[id] = deskModeDef; saveDeskPos(); }
+    const m = id && deskModes[id];
     deskMode = DESK_MODES[m] ? m : deskModeDef;
+    syncDeskH();
   }
 
   // 按比例算出像素值，并限制在允许范围内 (窗口变小时自动收回)
@@ -232,12 +238,14 @@
       localStorage.setItem('sshweb.deskH', String(deskHDef));
       localStorage.removeItem('sshweb.deskHs'); // 以前每个标签各记的高度，不再用
       localStorage.setItem('sshweb.floatLift', JSON.stringify(floatLift));
+      localStorage.setItem('sshweb.floatH', JSON.stringify(floatH));
     } catch {}
   }
 
   $('#dMode').addEventListener('click', () => {
     deskMode = deskModeDef = deskMode === 'float' ? 'bottom' : 'float';
     if (active?.remoteId) deskModes[active.remoteId] = deskMode;
+    syncDeskH(); // 换成这个模式的高度 (底部：共用的；浮动：这个标签自己的)
     saveDeskPos();
     applyDeskPos();
     updateHostFloat();

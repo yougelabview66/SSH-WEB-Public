@@ -472,9 +472,9 @@
         const isNew = !s.remoteId;
         s.remoteId = m.session.id;
         s.params = m.session.params || s.params;
-        // 新开的标签刚有会话号：正在看它就马上按它摆一次输入框 —— 浮动位置这时才记得下来 (见 applyDeskPos)，
-        // 不然要等下次切回来才记，那时共用的位置可能已经被别的标签拖动改掉了
-        if (isNew && s === active) applyDeskPos();
+        // 新开的标签刚有会话号：正在看它就马上按它摆一次输入框 —— 模式、浮动位置、浮动高度这时才记得下来 (见 syncDeskMode、applyDeskPos)，
+        // 不然要等下次切回来才记，那时最近一次选的模式 / 拖到的位置可能已经被别的标签改掉了
+        if (isNew && s === active) { syncDeskMode(); applyDeskPos(); }
         if (m.session.n && m.session.n !== s.n) setTabNumber(s, m.session.n); // 其他设备可能已用了这个序号
         if ((m.session.suffix || '') !== s.suffix) {
           if (s.pendingSuffix != null) { // 命名时断线没送到：连上补发

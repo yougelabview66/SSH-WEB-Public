@@ -353,8 +353,9 @@
   // 拖上边缘调整输入框高度 (最低高度，字多了照样自动变高)，往上拖变高，下边缘 / 浮动位置不动；双击恢复默认
   // 最低 / 默认 40px = 一行；右边的按钮和输入框设定的高度一样高 (最高 60px，见 style.css)
   // (以前默认 60px 存在 sshweb.deskMinH 里：拖高过的 (> 60) 保留，60 当作没设置过，改用新默认)
-  // 所有标签 (主机) 共用一个高度，在哪个标签拖、双击都一起变；模式和浮动位置还是每个标签各自记 (项目负责人「所有的主机的输入框的高度是一样的，但是输入框模式可以有不同」)
-  // (以前每个标签各记一份高度，存在 sshweb.deskHs 里，不再用，saveDeskPos 时删掉)
+  // 底部模式：所有标签 (主机) 共用一个高度 (deskHDef)，在哪个标签拖、双击都一起变 (项目负责人「所有的主机的输入框的高度是一样的，但是输入框模式可以有不同」)；
+  // 浮动模式：每个标签各记各的 (floatH，按会话 ID；第一次浮动显示时先记下共用的那个)，只改这个标签 (项目负责人 2026-11-24「浮动模式下，不同的标签的输入框位置、高度单独自己的标签记忆」)
+  // (v1.85.26 以前每个标签各记一份、不分模式，存在 sshweb.deskHs 里，不再用，saveDeskPos 时删掉)
   const DESK_MIN_H = 40;
   let deskHDef = (() => {
     try {
@@ -365,6 +366,27 @@
     } catch { return DESK_MIN_H; }
   })();
   let deskMinH = deskHDef;
+  // 现在这个标签该用的高度：浮动 = 它自己的 (还没记过就先记下共用的)，底部 = 共用的
+  function deskHFor() {
+    const id = active?.remoteId;
+    if (deskMode !== 'float' || !id) return deskHDef;
+    if (!(floatH[id] >= DESK_MIN_H)) { floatH[id] = deskHDef; saveDeskPos(); }
+    return floatH[id];
+  }
+  // 切标签、换模式后：换成该用的高度
+  function syncDeskH() {
+    const h = deskHFor();
+    if (h === deskMinH) return;
+    deskMinH = h;
+    applyMinH();
+  }
+  // 拖 / 双击改高度：浮动只改这个标签的，底部改共用的
+  function putDeskH(h) {
+    const id = active?.remoteId;
+    if (deskMode === 'float' && id) floatH[id] = h;
+    else deskHDef = h;
+    deskMinH = h;
+  }
 
   function setMinHStyle() {
     dInput.style.minHeight = deskMinH + 'px';
@@ -381,7 +403,7 @@
     // 最高到 main 的一半
     const main = deskBar.parentElement.clientHeight;
     let max = Math.round(main * 0.5);
-    deskMinH = deskHDef = Math.round(Math.max(DESK_MIN_H, Math.min(h, max)));
+    putDeskH(Math.round(Math.max(DESK_MIN_H, Math.min(h, max))));
     applyMinH();
   }
 
@@ -391,7 +413,7 @@
     dragY(e, (dy) => setMinH(h0 - dy));
   });
   $('#dResize').addEventListener('dblclick', () => {
-    deskMinH = deskHDef = DESK_MIN_H;
+    putDeskH(DESK_MIN_H);
     applyMinH();
     saveDeskPos();
     dInput.focus();

@@ -127,9 +127,10 @@
     s.el.remove();
     s.tab.remove();
     sessions.splice(sessions.indexOf(s), 1);
-    if (s.remoteId && (floatLift[s.remoteId] != null || deskModes[s.remoteId])) { // 这个标签记的输入框模式 / 位置不再需要
+    if (s.remoteId && (floatLift[s.remoteId] != null || deskModes[s.remoteId] || floatH[s.remoteId] != null)) { // 这个标签记的输入框模式 / 位置 / 浮动高度不再需要
       delete floatLift[s.remoteId];
       delete deskModes[s.remoteId];
+      delete floatH[s.remoteId];
       saveDeskPos();
     }
     if (active === s) {

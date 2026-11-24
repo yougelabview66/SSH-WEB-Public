@@ -97,7 +97,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await p.keyboard.press('Alt+1'); await wait(300); const r1 = await st();
   await p.keyboard.press('Alt+2'); await wait(300); const r2 = await st();
   ok(r1.mode === '浮动' && Math.abs(r1.lift - liftF) <= 2 && r2.mode === '底部', `刷新后每个标签的模式 / 位置都还在 (L-1 ${r1.mode} ${r1.lift}px，L-2 ${r2.mode})`);
-  // 高度所有标签共用一个 (模式可以不同：L-1 浮动、L-2 底部)
+  // 高度：底部模式所有标签共用一个，浮动模式每个标签各记各的；模式每个标签各记 (项目负责人 2026-11-24)。现在 L-1 浮动、L-2 底部
   const dragH = async (dy) => {
     const g = await p.locator('#dResize').boundingBox();
     const x = g.x + 300, y = g.y + g.height / 2;
@@ -106,35 +106,52 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     await p.mouse.up(); await wait(300);
   };
   const hOf = () => p.evaluate(() => document.getElementById('dInput').offsetHeight);
-  // 老版本每个标签各记的高度 (sshweb.deskHs) 不再用
+  const at = async (n) => { await p.keyboard.press('Alt+' + n); await wait(300); const x = await st(); return { mode: x.mode, h: await hOf() }; };
+  // 老版本每个标签各记的高度 (sshweb.deskHs，不分模式) 不再用
   const ids = await p.evaluate(() => JSON.parse(localStorage.getItem('sshweb.deskModes') || '{}'));
-  await p.evaluate((ids) => { const o = {}; for (const k of Object.keys(ids)) o[k] = 150; localStorage.setItem('sshweb.deskHs', JSON.stringify(o)); localStorage.setItem('sshweb.deskH', '40'); }, ids);
+  await p.evaluate((ids) => { const o = {}; for (const k of Object.keys(ids)) o[k] = 150; localStorage.setItem('sshweb.deskHs', JSON.stringify(o)); localStorage.setItem('sshweb.deskH', '40'); localStorage.removeItem('sshweb.floatH'); }, ids);
   await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
-  await p.keyboard.press('Alt+1'); await wait(300); const o1 = await hOf();
-  await p.keyboard.press('Alt+2'); await wait(300); const o2 = await hOf();
-  ok(Object.keys(ids).length >= 1 && o1 === 40 && o2 === 40, `老版本每个标签各记的高度不再用，都是共用的 40px (L-1 ${o1}px，L-2 ${o2}px)`);
-  await p.keyboard.press('Alt+1'); await wait(300); await dragH(-80); const h1 = await hOf();
-  const m1 = (await st()).mode;
-  await p.keyboard.press('Alt+2'); await wait(300);
-  const m2 = (await st()).mode, h1b = await hOf();
-  ok(h1 > 100 && m1 === '浮动' && m2 === '底部' && h1b === h1, `L-1 (${m1}) 拖到 ${h1}px，切到 L-2 (${m2}) 也是 ${h1b}px`);
-  await dragH(30); const h2 = await hOf();
-  await p.keyboard.press('Alt+1'); await wait(300); const b1 = await hOf();
-  ok(h2 < h1 && b1 === h2, `L-2 拖到 ${h2}px，切回 L-1 也是 ${b1}px`);
-  await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
-  await p.keyboard.press('Alt+1'); await wait(300); const rh1 = await hOf(), rm1 = (await st()).mode;
-  await p.keyboard.press('Alt+2'); await wait(300); const rh2 = await hOf(), rm2 = (await st()).mode;
-  ok(rh1 === h2 && rh2 === h2 && rm1 === '浮动' && rm2 === '底部', `刷新后高度还是共用的 ${h2}px，模式还是各自的 (L-1 ${rm1}，L-2 ${rm2})`);
-  ok(await p.evaluate(() => localStorage.getItem('sshweb.deskHs')) === null, '以前每个标签各记的高度删掉了');
-  await p.keyboard.press('Alt+1'); await wait(300);
-  await p.dblclick('#dResize', { position: { x: 300, y: 4 } }); await wait(300);
-  const d1 = await hOf(); await p.keyboard.press('Alt+2'); await wait(300); const d2 = await hOf();
-  ok(d1 === 40 && d2 === 40, `双击恢复默认，所有标签一起 (L-1 ${d1}px，L-2 ${d2}px)`);
-  // 新开的标签也用这个高度
-  await dragH(-60); const h3 = await hOf();
+  const o1 = await at(1), o2 = await at(2);
+  ok(Object.keys(ids).length >= 1 && o1.h === 40 && o2.h === 40, `老版本每个标签各记的高度不再用 (L-1 ${o1.h}px，L-2 ${o2.h}px)`);
+  // 浮动的 L-1 拖高：只改它自己的，底部的 L-2 不变
+  await at(1); await dragH(-80); const h1 = await hOf();
+  const a2 = await at(2);
+  ok(h1 > 100 && o1.mode === '浮动' && a2.mode === '底部' && a2.h === 40, `浮动的 L-1 拖到 ${h1}px，底部的 L-2 还是 ${a2.h}px`);
+  // 底部的 L-2 拖高：改的是底部共用的；L-1 (浮动) 还是它自己的
+  await dragH(-30); const hb = await hOf();
+  const a1 = await at(1);
+  ok(hb > 40 && hb < h1 && a1.h === h1, `底部的 L-2 拖到 ${hb}px，浮动的 L-1 还是自己的 ${a1.h}px`);
+  // 新开的 L-3：用最近一次选的模式 (底部) 和底部共用的高度
   await p.locator('.host', { hasText: 'L' }).click(); await wait(1200);
-  ok(await tabT() === 'L-3' && await hOf() === h3, `新开的标签 L-3 也是 ${h3}px`);
+  const m3 = { mode: (await st()).mode, h: await hOf() };
+  ok(await tabT() === 'L-3' && m3.mode === '底部' && m3.h === hb, `新开的 L-3 是底部，高度用底部共用的 ${m3.h}px`);
+  // 模式各自记：在 L-2 换成浮动，没切换过的 L-3 还是底部 (以前跟着最近一次选的一起变)
+  await at(2); await p.click('#dMode'); await wait(300);
+  const f2 = { mode: (await st()).mode, h: await hOf() }, b3 = await at(3);
+  ok(f2.mode === '浮动' && f2.h === hb && b3.mode === '底部' && b3.h === hb, `L-2 换成浮动 (高度先用 ${f2.h}px)，没切换过的 L-3 还是底部 (${b3.mode} ${b3.h}px)`);
+  await at(2); await p.click('#dMode'); await wait(300); // L-2 回到底部
+  // L-3 换成浮动、拖高：只改 L-3；L-2 (底部)、L-1 (浮动) 都不变
+  await at(3); await p.click('#dMode'); await wait(300); await dragH(-70); const h3 = await hOf();
+  const c2 = await at(2), c1 = await at(1), c3 = await at(3);
+  ok(h3 > hb && h3 !== h1 && c2.mode === '底部' && c2.h === hb && c1.mode === '浮动' && c1.h === h1 && c3.mode === '浮动' && c3.h === h3,
+    `L-3 浮动拖到 ${h3}px：L-2 底部 ${c2.h}px、L-1 浮动 ${c1.h}px 都不变`);
+  // 刷新后都还在
+  await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
+  const q1 = await at(1), q2 = await at(2), q3 = await at(3);
+  ok(q1.mode === '浮动' && q1.h === h1 && q2.mode === '底部' && q2.h === hb && q3.mode === '浮动' && q3.h === h3,
+    `刷新后模式、高度都还在 (L-1 ${q1.mode} ${q1.h}px，L-2 ${q2.mode} ${q2.h}px，L-3 ${q3.mode} ${q3.h}px)`);
+  ok(await p.evaluate(() => localStorage.getItem('sshweb.deskHs')) === null, '以前每个标签各记的高度删掉了');
+  // 双击恢复默认：浮动的只恢复这个标签，底部的恢复共用的
+  await at(1); await p.dblclick('#dResize', { position: { x: 300, y: 4 } }); await wait(300);
+  const d1 = await hOf(), d3 = (await at(3)).h, d2 = (await at(2)).h;
+  ok(d1 === 40 && d3 === h3 && d2 === hb, `浮动的 L-1 双击恢复 ${d1}px，L-3 (${d3}px)、L-2 (${d2}px) 不变`);
+  await p.dblclick('#dResize', { position: { x: 300, y: 4 } }); await wait(300);
+  const e2 = await hOf(), e3 = (await at(3)).h;
+  ok(e2 === 40 && e3 === h3, `底部的 L-2 双击恢复共用的 ${e2}px，浮动的 L-3 还是 ${e3}px`);
+  // 关掉 L-3：它记的浮动高度一起删掉
+  const id3 = await p.evaluate(() => localStorage.getItem('sshweb.active'));
   await p.locator('.tab.active .x').click(); await wait(500);
+  ok(await p.evaluate((id) => JSON.parse(localStorage.getItem('sshweb.floatH') || '{}')[id], id3) == null, '关掉标签后，它记的浮动高度也删掉');
   await p.keyboard.press('Alt+2'); await wait(300);
   // 老版本存的「抬高」当作底部
   const idOf = () => p.evaluate(() => localStorage.getItem('sshweb.active'));
@@ -144,11 +161,11 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   ok((await st()).mode === '底部', '以前选的「抬高」模式刷新后变成底部');
   // 关掉标签，记的模式 / 位置一起删掉
   await p.click('#dMode'); await wait(300); await drag(-100);
-  const saved = (id) => p.evaluate((id) => ['deskModes', 'floatLift'].map((k) => JSON.parse(localStorage.getItem('sshweb.' + k) || '{}')[id]), id);
+  const saved = (id) => p.evaluate((id) => ['deskModes', 'floatLift', 'floatH'].map((k) => JSON.parse(localStorage.getItem('sshweb.' + k) || '{}')[id]), id);
   const had = await saved(id2);
   await p.locator('.tab.active .x').click(); await wait(500);
   const left = await saved(id2);
-  ok(had[0] === 'float' && had[1] != null && left.every((v) => v == null), '关掉标签后，它记的模式和浮动位置也删掉 ' + JSON.stringify(had));
+  ok(had[0] === 'float' && had[1] != null && had[2] != null && left.every((v) => v == null), '关掉标签后，它记的模式、浮动位置、浮动高度也删掉 ' + JSON.stringify(had));
   // 暗色截图
   await p.evaluate(() => document.querySelector('#themeSeg [data-mode=dark]').click()); await wait(300);
   await p.screenshot({ path: shot('lift-dark.png') });
