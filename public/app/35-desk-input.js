@@ -182,7 +182,8 @@
   $('#btnInput').addEventListener('click', () => setDeskOn(!deskOn));
 
   // 输入栏模式：底部 / 浮动 (盖在终端上，拖左边的把手上下调整位置)；
-  // 每个标签各自记住模式和浮动位置 (按会话 ID)，没设置过的标签用最近一次选的模式 / 拖到的位置 (高度所有标签共用一个，见 40-host-status.js)；
+  // 每个标签各自记住模式和浮动位置 (按会话 ID)，没设置过的标签用最近一次选的模式 / 拖到的位置 —— 浮动位置在这个标签第一次浮动显示时就记下来，
+  // 之后在别的标签拖不会带着它动 (高度所有标签共用一个，底部、浮动都一样，见 40-host-status.js)；
   // 位置 = 距 main 底部占 main 高度的比例，每台电脑各自记住
   const DESK_MODES = { bottom: '底部', float: '浮动' };
   const loadJson = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
@@ -213,6 +214,9 @@
     for (const m of Object.keys(DESK_MODES)) deskBar.classList.toggle(m, m === deskMode);
     $('#dMode').textContent = DESK_MODES[deskMode];
     if (!shown || deskMode === 'bottom') { deskBar.style.bottom = ''; return; }
+    // 这个标签还没记过自己的浮动位置：先把现在的 (共用的，最近一次拖到的) 记成它自己的。以前没拖过的标签一直跟着共用的走，
+    // 在一个标签里拖一下，别的没拖过的标签全跟着挪到同一个地方 (项目负责人「浮动模式下，不同的主机标签下位置是一致的」)
+    if (active?.remoteId && floatLift[active.remoteId] == null) { floatLift[active.remoteId] = deskLift; saveDeskPos(); }
     deskBar.style.bottom = deskLiftPx() + 'px';
   }
 

@@ -82,6 +82,16 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   await p.click('#dMode'); await wait(300); await drag(2000); const l2 = (await st()).lift;
   await p.keyboard.press('Alt+1'); await wait(300); const l1 = (await st()).lift;
   ok(l2 === 0 && Math.abs(l1 - liftF) <= 2, `L-2 浮动拖到贴底 (${l2}px)，L-1 还在自己的位置 (${l1}px)`);
+  // 没拖过的标签：第一次浮动显示时就记下自己的位置，之后在别的标签拖不会带着它动
+  // (以前没拖过的标签一直跟着最近一次拖到的位置走，在一个标签里拖一下，别的标签全挪到同一个地方)
+  await p.locator('.host', { hasText: 'L' }).click(); await wait(1200);
+  const n3 = await st();
+  ok(await tabT() === 'L-3' && n3.mode === '浮动' && n3.lift === 0, `新开的 L-3 用最近一次拖到的位置 (${n3.lift}px)`);
+  await p.keyboard.press('Alt+2'); await wait(300); await drag(-150); const l2b = (await st()).lift;
+  await p.keyboard.press('Alt+3'); await wait(300); const l3 = (await st()).lift;
+  await p.keyboard.press('Alt+1'); await wait(300); const l1b = (await st()).lift;
+  ok(l2b > 100 && l3 === 0 && Math.abs(l1b - liftF) <= 2, `在 L-2 拖到 ${l2b}px：没拖过的 L-3 还在自己的位置 (${l3}px)，L-1 也不动 (${l1b}px)`);
+  await p.keyboard.press('Alt+3'); await wait(300); await p.locator('.tab.active .x').click(); await wait(500);
   await p.keyboard.press('Alt+2'); await wait(300); await p.click('#dMode'); await wait(300); // L-2 回到底部
   await p.reload(); await p.waitForSelector('.tab'); await wait(1500);
   await p.keyboard.press('Alt+1'); await wait(300); const r1 = await st();
