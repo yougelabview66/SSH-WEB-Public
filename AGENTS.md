@@ -251,6 +251,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 项目负责人 2026-11-24 更新后在手机上试了几段命令 (长单行、\ 续行、heredoc、sudo、长管道)：「代码块复制没问题了，出来的复制按钮挺快的，长按进入复制界面左右宽度没问题了」。
 - v1.85.81：代码块的「复制」按钮出来得更快 (项目负责人「代码会复制按钮能再加快出来的速度吗」)。剩下的等待主要是网络 (手机 → SSH-WEB → 主机问会话文件变没变)。`60-copy-panel.js` 的 fetchCodeBlocks：拿到的记在标签上 (s.codeBlocks)，正在拿的、2 秒内刚拿到的直接用；openCopyPanel 先用记着的 (和文字一起摆好按钮)，再拿最新的，不一样才重摆 (loadCodeBlocks)。打开前就先去拿：长按 0.15 秒没动 (`57-touch-scroll.js`，手指动了 8px 以上取消，滑动的不拿)、按下按键栏「复制」(`30-mobile-input.js` 的 pointerdown，松手才开面板)、Agent 回复完 (`10-session.js` 收到 state 的 done，手机上正在看的标签，等 0.8 秒让它写完会话文件)。
   - 测试 copyblock 加了：再打开面板时接口故意拖 3 秒，按钮照样马上出来；按下「复制」没松手、长按 0.3 秒面板还没开时已经在拿，手指滑动不拿 (Chromium 用 CDP 模拟触摸)；钩子报 Stop 后自己拿一次。copyblock、copy、copywrap、selcopy、lspanel、mob、keytouch、keys、status、hooks、attach、tabsw、notify、bellclear 三台一起跑全部通过。
+  - 项目负责人 2026-11-24 更新后试了：「测试没问题了，按钮出来很快」，贴回来的 \ 续行命令和原文一字不差。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
