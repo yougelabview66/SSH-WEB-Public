@@ -740,7 +740,16 @@ body.no-select { user-select: none; -webkit-user-select: none; }
 #copyText { flex: 1; min-height: 160px; margin: 0 0 12px; padding: 6px 4px 6px 6px; overflow-y: auto; overflow-x: hidden;
   scrollbar-gutter: stable; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
   background: var(--term-bg); color: var(--term-fg); outline: none;
-  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; position: relative; }
+/* 代码块的「复制」按钮 (见 60-copy-panel.js 的 placeCodeBlocks)：放在代码块上面那一行的右边，跟着内容滚动。
+   字用 CSS 画：按钮里没有文字，不混进选中、复制的内容 */
+/* 高度不超过一行 (面板的行高是 renderCopy 写的，12px 字 × 1.45)，JS 让它在那一行里居中；手指点的范围用透明的 ::after 放大 */
+#copyText .cp-blk { position: absolute; right: 6px; z-index: 1; height: 15px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  font: 600 11px/15px system-ui, -apple-system, sans-serif; letter-spacing: 0; color: #fff; background: var(--accent2);
+  opacity: .92; box-shadow: 0 1px 3px rgba(0, 0, 0, .35); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#copyText .cp-blk::before { content: '复制'; }
+#copyText .cp-blk.done::before { content: '已复制 ✓'; }
+#copyText .cp-blk::after { content: ''; position: absolute; inset: -10px -8px; }
 .copyp .actions .spacer { flex: 1; }
 /* Agent 的标志 (常驻会话选择框里名字前面，见 09-agents.js 的 AGENT_LOGOS)：和文字一样大、一样的颜色 */
 .ag-logo { width: 1em; height: 1em; vertical-align: -0.15em; margin-right: 4px; flex: none; }

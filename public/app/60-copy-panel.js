@@ -101,7 +101,9 @@
     $('#copyPanel').classList.remove('hidden');
     tabPanels(); // 同历史面板：在别的标签上打开过会带着 tab-away
     noAutoZoom(true);
+    pre._blocks = null; // 上一次 (可能是别的标签) 的代码块不算
     renderCopy(s, pre, data, text); // 面板显示出来才量得出宽度
+    loadCodeBlocks(s, pre);
     if (n && line >= 0) scrollToLine(pre, Math.min(line, n - 1), at?.y);
     else { pre._place = null; pre.scrollTop = pre.scrollHeight; } // 定位到最新内容
   }
@@ -128,7 +130,86 @@
     pre.lsCopy = rows.map((r, i) => (soft.has(i) ? soft.get(i).sep + r.slice(soft.get(i).cut) : (i ? '\n' : '') + r)).join(''); // 复制全部：折开的接回去
     pre.lsCols = cols;
     pre._render = () => renderCopy(s, pre, data, text); // 手机上万一被改了内容，照原样重排 (见下面的可编辑模式)
+    placeCodeBlocks(pre);
   }
+
+  // ---- 代码块的「复制」按钮：复制 Agent 回复里代码块的原文 (服务端从会话文件读，见 lib/code-blocks.js)。
+  // Claude Code 在窄屏上自己把长命令按屏幕宽度折成几行 (真换行，在空格处折)、每行前面带着回复的两格缩进，
+  // 屏幕上的字复制出来执行就出错：长命令拆成几条、行尾的 \ 挤到下一行单独一行、heredoc 的结束标记前面多了空格
+  // (项目负责人「复制粘贴执行都是有错的」)。上面的 hardWraps 特意不接在空格处折的行 (分不清是折的还是本来就两行)，
+  // 所以不从屏幕上猜：去掉所有空白后，屏幕上连着的几行正好拼成一个代码块，就在这块上面放按钮，点了复制原文。
+  // 读不到原文 (没装钩子、不是 Claude Code、主机上的文件没了) 就没有按钮，面板照旧
+  const squash = (t) => t.replace(/\s+/g, '');
+  const LEAD_RE = /^\s*(?:[●⏺⎿]\s)?/u; // 回复开头的 ● (代码块就是回复的第一段时跟在它后面)
+  function matchBlocks(rows, blocks) {
+    const rs = rows.map((r) => squash(r.replace(LEAD_RE, '')));
+    const hits = [];
+    for (const b of blocks) {
+      const t = squash(b.code);
+      if (!t) continue;
+      for (let i = 0; i < rs.length; i++) {
+        if (!rs[i] || !t.startsWith(rs[i])) continue;
+        let acc = rs[i], j = i;
+        // 中间的空行 (代码里本来就有的) 照样往下接
+        while (acc.length < t.length && j + 1 < rs.length && t.startsWith(acc + rs[j + 1])) acc += rs[++j];
+        if (acc === t) { hits.push({ row: i, end: j, code: b.code }); i = j; }
+      }
+    }
+    // 重叠的 (短的代码块正好是长的里面的几行) 留长的
+    hits.sort((a, b) => a.row - b.row || (b.end - b.row) - (a.end - a.row));
+    const out = [];
+    for (const h of hits) if (!out.length || h.row > out[out.length - 1].end) out.push(h);
+    return out;
+  }
+  function placeCodeBlocks(pre) {
+    pre.querySelectorAll('.cp-blk').forEach((x) => x.remove());
+    pre._hits = [];
+    if (!pre._blocks?.length || !pre.lsText) return;
+    const rows = pre.lsText.split('\n');
+    pre._hits = matchBlocks(rows, pre._blocks);
+    const put = () => {
+      if (!pre._hits.length) return;
+      const pad = parseFloat(getComputedStyle(pre).paddingTop) || 0;
+      pre._hits.forEach((h, k) => {
+        let el = pre.querySelector(`.cp-blk[data-k="${k}"]`);
+        if (!el) {
+          // 按钮里没有字 (「复制」是 CSS 画的)：不混进选中、复制、数行的文字里；不可编辑，点它不放光标
+          el = document.createElement('span');
+          Object.assign(el, { className: 'cp-blk', contentEditable: 'false', title: '复制这段代码的原文 (不带屏幕上的折行和缩进)' });
+          el.dataset.k = k;
+          el.setAttribute('role', 'button');
+          el.setAttribute('aria-label', '复制这段代码');
+          el.addEventListener('pointerdown', (e) => e.preventDefault());
+          el.addEventListener('click', copyBlock);
+          pre.appendChild(el);
+        }
+        // 代码块上面是空行 (Claude Code 都会空一行) 就放在那一行，不挡代码；在那一行里上下居中
+        const at = h.row > 0 && !rows[h.row - 1].trim() ? h.row - 1 : h.row;
+        const lh = parseFloat(pre.style.lineHeight) || 17;
+        el.style.top = domLineTop(pre, textLineToDomLine(rows, pre.lsCols, at)) + pad + (lh - el.offsetHeight) / 2 + 'px';
+      });
+    };
+    put();
+    requestAnimationFrame(put); // 字体刚加载完位置还会变 (同 scrollToLine)
+    setTimeout(put, 300);
+    document.fonts?.ready.then(put);
+  }
+  async function loadCodeBlocks(s, pre) {
+    if (!s.sid) return;
+    const at = pre.lsText;
+    let r;
+    try { r = await api('POST', '/api/agent-sessions/code-blocks', { sid: s.sid }); } catch { return; }
+    // 等的时候面板关了、换了标签 / 内容：不放
+    if ($('#copyPanel').classList.contains('hidden') || $('#copyPanel').dataset.tab !== s.id || pre.lsText !== at) return;
+    pre._blocks = Array.isArray(r?.blocks) ? r.blocks.filter((b) => typeof b?.code === 'string') : [];
+    placeCodeBlocks(pre);
+  }
+  // 手动选中的正好是一整个代码块 (去掉空白后一样)：复制原文
+  const exactBlock = (t) => {
+    if (!t) return t;
+    const q = squash(t), h = $('#copyText')._hits?.find((x) => squash(x.code) === q);
+    return h ? h.code : t;
+  };
 
   // 程序自己折的行，复制时接回去。Claude Code 这类程序按屏幕宽度自己折长行，写的是真换行，终端不知道这几行本来是连着的
   // (终端自己折的有 isWrapped，已经接回去了，见 terminalText、服务端的 localHistory)。手机屏幕窄，长网址、路径、命令、
@@ -355,8 +436,23 @@
   // 复制面板里选中的文字 (去掉切长行插进去的换行，同历史视图)；没选中返回空
   const panelSel = () => {
     const sel = getSelection();
-    return sel?.rangeCount && !sel.isCollapsed && $('#copyText').contains(sel.getRangeAt(0).commonAncestorContainer) ? plainSel(sel) : '';
+    return sel?.rangeCount && !sel.isCollapsed && $('#copyText').contains(sel.getRangeAt(0).commonAncestorContainer) ? exactBlock(plainSel(sel)) : '';
   };
+  // 代码块的「复制」按钮 (监听挂在按钮自己身上：面板的文字上挂了点击监听，iPhone 就当它是能点的东西，长按不选字了)。
+  // 按下时不抢焦点 (不放光标、不取消别处的选中)，点了复制原文
+  async function copyBlock(e) {
+    const b = e.currentTarget;
+    e.preventDefault();
+    e.stopPropagation();
+    const h = $('#copyText')._hits?.[+b.dataset.k];
+    if (!h) return;
+    const ok = await copyText(h.code);
+    copyToast(ok ? `已复制这段代码 (${h.code.split('\n').length} 行，原文)` : '复制失败，请长按文字手动复制');
+    if (!ok) return;
+    copiedReset();
+    b.classList.add('done');
+    setTimeout(() => b.classList.remove('done'), 1500);
+  }
   // 按下按钮时先记下选中的文字：有的手机点按钮会把选中取消掉，到 click 时已经没了
   let selAtPress = '';
   $('#copySel').addEventListener('pointerdown', () => { selAtPress = panelSel(); });
@@ -414,7 +510,7 @@
       const a = tapAt, t = e.changedTouches[0];
       tapAt = null;
       if (!a || !t || performance.now() - a.t > 350 || Math.hypot(t.clientX - a.x, t.clientY - a.y) > 10) return;
-      if (e.target.closest?.('#copySel, #copyAll')) return;
+      if (e.target.closest?.('#copySel, #copyAll, .cp-blk')) return;
       const sel = getSelection();
       const selected = sel?.rangeCount && !sel.isCollapsed && pre.contains(sel.anchorNode);
       if (!selected && document.activeElement !== pre) return;
