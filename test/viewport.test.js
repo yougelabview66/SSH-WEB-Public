@@ -39,6 +39,44 @@ run(async () => {
   let l = await layout();
   ok(l.style === '400px' && l.barBottom === 400 && rows < rows0, `键盘弹出：页面缩到可视区域 (400px)，输入栏在键盘上方，终端变成 ${rows} 行`);
 
+  // iPhone 主屏幕 App 第一次弹键盘 (项目负责人 2026-11-26「输入法和输入框之间有一大片空白，收好再展开就没有」)：
+  // 界面缩好、滚回顶上以后，iOS 晚一步又把页面往上推了一截，只报滚动 —— 马上拉回顶上 (以前不管，输入框下面空出被推上去的那一截)
+  const push = (scale) => m.evaluate(async (scale) => {
+    const vv = window.visualViewport, orig = window.scrollTo;
+    let off = 150, calls = 0;
+    Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => off });
+    if (scale) Object.defineProperty(vv, 'scale', { configurable: true, get: () => scale });
+    window.scrollTo = (x, y) => { calls++; if (!y) off = 0; };
+    vv.dispatchEvent(new Event('scroll'));
+    await new Promise((r) => setTimeout(r, 50));
+    window.scrollTo = orig; delete vv.offsetTop; delete vv.scale;
+    return { off, calls };
+  }, scale);
+  await wait(800); // 弹键盘后一秒内的几次重量做完
+  const p1 = await push();
+  l = await layout();
+  ok(p1.off === 0 && p1.calls >= 1 && l.style === '400px' && l.barBottom === 400, `键盘开着时 iOS 又把页面往上推了 150px：马上拉回顶上，输入栏还贴着键盘 (${JSON.stringify(p1)})`);
+  const p2 = await push(2);
+  ok(p2.off === 150 && p2.calls === 0, '双指放大后拖着看 (也是滚动)：不拉回');
+  // iOS 晚报键盘高度、不发可视区域变化 (第一次加载中文输入法时键盘又长高了一截)：弹出后一秒内再量几次，跟上
+  await m.evaluate(() => { document.getElementById('mInput').blur(); delete window.visualViewport.height; });
+  await wait(600);
+  ok((await layout()).style === '', '收起键盘：页面恢复占满屏幕');
+  await m.evaluate(() => {
+    document.getElementById('mInput').focus();
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+    setTimeout(() => Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 360 }), 200);
+  });
+  await wait(1300);
+  l = await layout();
+  ok(l.style === '360px' && l.barBottom === 360, `键盘高度晚报、没有通知：一秒内再量时跟上 (${l.style}，输入栏底边 ${l.barBottom})`);
+  await m.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await wait(1200);
+
   // 模拟在后台时键盘收起了，但浏览器没有通知：可视区域已恢复，页面还停在 400px
   await m.evaluate(() => { delete window.visualViewport.height; });
   l = await layout();

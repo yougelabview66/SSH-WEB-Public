@@ -218,6 +218,26 @@
     const vv = window.visualViewport;
     const onVV = relayout;
     vv.addEventListener('resize', onVV);
+    // iPhone 主屏幕 App 第一次弹键盘：输入框和键盘之间空出一大片 (项目负责人 2026-11-26，收起再弹就没有)。
+    // iOS 弹键盘时自己把页面往上推，好让输入框露出来；第一次它事先不知道键盘多高 (中文输入法第一次才加载)，
+    // 这一推可能晚于上面 relayout 缩界面、滚回顶上 —— 界面已经缩到键盘上方，又被推上去一截，输入框下面露出页面底色，
+    // 只报滚动、不报可视区域变大小，一直留到键盘收起。所以键盘开着时页面被推了就马上拉回顶上 (重新排一次)；
+    // 键盘弹出后一秒内再量几次，防 iOS 晚报 / 漏报键盘高度。
+    // 只管 #app 里的输入框 (手机输入框、终端)：弹窗 (#modal 等) 在 #app 外面，它的输入框被键盘挡住时还靠 iOS 推上去；
+    // 双指放大后拖着看也是滚动，不拉回
+    const inApp = () => app.contains(document.activeElement);
+    const pullBack = () => {
+      if (!app.classList.contains('kb') || vv.scale > 1.01 || !inApp()) return;
+      if (vv.offsetTop > 0 || window.scrollY > 0) onVV();
+    };
+    vv.addEventListener('scroll', pullBack);
+    window.addEventListener('scroll', pullBack);
+    if (isTouch) {
+      document.addEventListener('focusin', () => {
+        if (!inApp() || !document.activeElement.matches('input, textarea, [contenteditable]')) return;
+        for (const ms of [100, 300, 600, 1000]) setTimeout(() => { if (inApp()) onVV(); }, ms);
+      });
+    }
     // 离开输入框 (键盘收起)：浏览器有时不报可视区域变化，过一会儿自己再算一次；焦点只是换到另一个输入框时照旧固定
     if (isTouch) document.addEventListener('focusout', () => setTimeout(onVV, 300));
     // 从后台回来 / 旋转屏幕：键盘可能在后台收起了，浏览器却没通知 (或报的是过时的高度)，
