@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.84（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.85（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.84）
+## 最近完成（v1.84.37 ~ v1.85.85）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -264,6 +264,8 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - v1.85.84：iPhone 主屏幕 App 第一次点输入框弹出输入法，输入框和键盘之间空出一大片，收起再弹就没有 (项目负责人 2026-11-26)。推测的原因 (测试机模拟不了 iOS 键盘，没在真机上量过)：iOS 弹键盘时自己把页面往上推，好让输入框露出来；第一次它事先不知道键盘多高 (中文输入法第一次才加载)，这一推晚于 `45-keybar-font.js` 的 relayout (收到可视区域变小 → 界面缩到键盘上方、scrollTo(0,0))，界面被推上去一截，输入框下面露出页面底色；只报滚动 (visualViewport 的 scroll)，以前不听，一直留到键盘收起。
   - 改法：键盘开着 (#app.kb)、没有双指放大、焦点在 #app 里时，visualViewport / window 的 scroll 发现 offsetTop / scrollY 大于 0 就再 relayout (拉回顶上、重新量高度)；#app 里的输入框得到焦点后 0.1 / 0.3 / 0.6 / 1 秒再 relayout (防 iOS 晚报、漏报键盘高度)。弹窗 (#modal 等) 在 #app 外面，不管：它的输入框被键盘挡住时还靠 iOS 推上去。
   - 测试 viewport 加了：键盘开着时模拟 iOS 把页面推上去 150px (只发 scroll)：拉回、输入栏还贴着键盘；放大 2 倍时拖着看不拉回；弹出后高度晚报、不发 resize：一秒内跟上。旧代码跑这两项失败。viewport、mobheight、mob、keytouch、keys、copy、copyblock、selcopy、lspanel、side、status 两台 (测试机1、2) 一起跑全部通过。要项目负责人在 iPhone 上试。
+- v1.85.85：双指放大后手指不松开，画面一直闪，松手就不闪 (项目负责人 2026-11-26，以前就有)。原因：手指没松开时稍微一动 iOS 就接连报 visualViewport 的 resize，`45-keybar-font.js` 每次都跑 relayout —— `window.scrollTo(0, 0)` (放大时把看的位置拉向左上角，手势又带回来) + 终端 fit、整屏 refresh。改成可视区域事件这一路 (onVV) 缩放比例大于 1.01 时只把 #app 的高度交回 CSS、去掉 kb，不滚、不重画；缩回原大小时可视区域又变一次，照常 relayout。切标签直接调 relayout (17-tabs.js)，不受影响。
+  - 测试 viewport 加了：键盘开着时放大到 2 倍、连报 5 次 resize：一次都没 scrollTo、高度交回 CSS；缩回原大小排回键盘上方。旧代码 (v1.85.84) 跑这项失败 (5 次 resize 滚了 5 次)。viewport、mobheight、mob、lspanel、keytouch、copy 两台一起跑全部通过。测试机模拟不了 iOS 的双指手势，要项目负责人在 iPhone 上试。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

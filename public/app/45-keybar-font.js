@@ -216,7 +216,17 @@
   }
   if (window.visualViewport) {
     const vv = window.visualViewport;
-    const onVV = relayout;
+    // 双指放大中 (缩放比例大于 1)：只把高度交回 CSS (放大不算键盘弹出)，不滚回左上角、不重画终端 ——
+    // 手指没松开时稍微一动 iOS 就接连报可视区域变大小，以前每次都 scrollTo(0, 0) + 终端整屏重画，画面被拉向左上角、
+    // 手势又带回来，一直闪 (项目负责人 2026-11-26「双指放大之后手指不松开，画面会出现闪烁，放手就不会」，以前就有)。
+    // 放大不改页面排版，终端不用重新量；缩回原大小时可视区域又变一次，那时照常排 (切标签直接调 relayout，不经过这里)
+    const onVV = () => {
+      if (vv.scale > 1.01) {
+        if (app.style.height) { app.style.height = ''; app.classList.remove('kb'); }
+        return;
+      }
+      relayout();
+    };
     vv.addEventListener('resize', onVV);
     // iPhone 主屏幕 App 第一次弹键盘：输入框和键盘之间空出一大片 (项目负责人 2026-11-26，收起再弹就没有)。
     // iOS 弹键盘时自己把页面往上推，好让输入框露出来；第一次它事先不知道键盘多高 (中文输入法第一次才加载)，

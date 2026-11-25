@@ -76,6 +76,23 @@ run(async () => {
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
   await wait(1200);
+  // 双指放大、手指没松开 (项目负责人 2026-11-26「画面会出现闪烁，放手就不会」)：iOS 接连报可视区域变大小，
+  // 不滚回左上角 (以前每次都 scrollTo(0, 0)、终端整屏重画，画面来回跳)；缩回原大小再照常排
+  const zoom = await m.evaluate(async () => {
+    const vv = window.visualViewport, orig = window.scrollTo;
+    let calls = 0;
+    window.scrollTo = () => { calls++; };
+    Object.defineProperty(vv, 'scale', { configurable: true, get: () => 2 });
+    for (let i = 0; i < 5; i++) { vv.dispatchEvent(new Event('resize')); await new Promise((r) => setTimeout(r, 30)); }
+    const during = { calls, h: document.getElementById('app').style.height };
+    delete vv.scale;
+    vv.dispatchEvent(new Event('resize'));
+    window.scrollTo = orig;
+    return { during, after: { calls: calls - during.calls, h: document.getElementById('app').style.height } };
+  });
+  ok(zoom.during.calls === 0 && zoom.during.h === '' && zoom.after.calls >= 1 && zoom.after.h === '400px',
+    `双指放大中可视区域接连变化：不滚回左上角、不当成键盘 (${JSON.stringify(zoom.during)})；缩回原大小照常排回键盘上方 (${JSON.stringify(zoom.after)})`);
+  await wait(1200);
 
   // 模拟在后台时键盘收起了，但浏览器没有通知：可视区域已恢复，页面还停在 400px
   await m.evaluate(() => { delete window.visualViewport.height; });
