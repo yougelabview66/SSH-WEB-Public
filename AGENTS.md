@@ -264,6 +264,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 - v1.85.84：iPhone 主屏幕 App 第一次点输入框弹出输入法，输入框和键盘之间空出一大片，收起再弹就没有 (项目负责人 2026-11-26)。推测的原因 (测试机模拟不了 iOS 键盘，没在真机上量过)：iOS 弹键盘时自己把页面往上推，好让输入框露出来；第一次它事先不知道键盘多高 (中文输入法第一次才加载)，这一推晚于 `45-keybar-font.js` 的 relayout (收到可视区域变小 → 界面缩到键盘上方、scrollTo(0,0))，界面被推上去一截，输入框下面露出页面底色；只报滚动 (visualViewport 的 scroll)，以前不听，一直留到键盘收起。
   - 改法：键盘开着 (#app.kb)、没有双指放大、焦点在 #app 里时，visualViewport / window 的 scroll 发现 offsetTop / scrollY 大于 0 就再 relayout (拉回顶上、重新量高度)；#app 里的输入框得到焦点后 0.1 / 0.3 / 0.6 / 1 秒再 relayout (防 iOS 晚报、漏报键盘高度)。弹窗 (#modal 等) 在 #app 外面，不管：它的输入框被键盘挡住时还靠 iOS 推上去。
   - 测试 viewport 加了：键盘开着时模拟 iOS 把页面推上去 150px (只发 scroll)：拉回、输入栏还贴着键盘；放大 2 倍时拖着看不拉回；弹出后高度晚报、不发 resize：一秒内跟上。旧代码跑这两项失败。viewport、mobheight、mob、keytouch、keys、copy、copyblock、selcopy、lspanel、side、status 两台 (测试机1、2) 一起跑全部通过。要项目负责人在 iPhone 上试。
+  - 项目负责人 2026-11-26 更新后在 iPhone 上用了一阵，说「输入法上方空白的问题暂时没有出现」(没在真机上量过 iOS 报的数，推测的原因没有直接证实；再出现时问顶上的主机标签还在不在)。
 - v1.85.85：双指放大后手指不松开，画面一直闪，松手就不闪 (项目负责人 2026-11-26，以前就有)。原因：手指没松开时稍微一动 iOS 就接连报 visualViewport 的 resize，`45-keybar-font.js` 每次都跑 relayout —— `window.scrollTo(0, 0)` (放大时把看的位置拉向左上角，手势又带回来) + 终端 fit、整屏 refresh。改成可视区域事件这一路 (onVV) 缩放比例大于 1.01 时只把 #app 的高度交回 CSS、去掉 kb，不滚、不重画；缩回原大小时可视区域又变一次，照常 relayout。切标签直接调 relayout (17-tabs.js)，不受影响。
   - 测试 viewport 加了：键盘开着时放大到 2 倍、连报 5 次 resize：一次都没 scrollTo、高度交回 CSS；缩回原大小排回键盘上方。旧代码 (v1.85.84) 跑这项失败 (5 次 resize 滚了 5 次)。viewport、mobheight、mob、lspanel、keytouch、copy 两台一起跑全部通过。测试机模拟不了 iOS 的双指手势，要项目负责人在 iPhone 上试。
   - 项目负责人 2026-11-26 更新后在 iPhone 上试了，说「双指缩放没有问题了」。
