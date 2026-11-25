@@ -266,6 +266,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 测试 viewport 加了：键盘开着时模拟 iOS 把页面推上去 150px (只发 scroll)：拉回、输入栏还贴着键盘；放大 2 倍时拖着看不拉回；弹出后高度晚报、不发 resize：一秒内跟上。旧代码跑这两项失败。viewport、mobheight、mob、keytouch、keys、copy、copyblock、selcopy、lspanel、side、status 两台 (测试机1、2) 一起跑全部通过。要项目负责人在 iPhone 上试。
 - v1.85.85：双指放大后手指不松开，画面一直闪，松手就不闪 (项目负责人 2026-11-26，以前就有)。原因：手指没松开时稍微一动 iOS 就接连报 visualViewport 的 resize，`45-keybar-font.js` 每次都跑 relayout —— `window.scrollTo(0, 0)` (放大时把看的位置拉向左上角，手势又带回来) + 终端 fit、整屏 refresh。改成可视区域事件这一路 (onVV) 缩放比例大于 1.01 时只把 #app 的高度交回 CSS、去掉 kb，不滚、不重画；缩回原大小时可视区域又变一次，照常 relayout。切标签直接调 relayout (17-tabs.js)，不受影响。
   - 测试 viewport 加了：键盘开着时放大到 2 倍、连报 5 次 resize：一次都没 scrollTo、高度交回 CSS；缩回原大小排回键盘上方。旧代码 (v1.85.84) 跑这项失败 (5 次 resize 滚了 5 次)。viewport、mobheight、mob、lspanel、keytouch、copy 两台一起跑全部通过。测试机模拟不了 iOS 的双指手势，要项目负责人在 iPhone 上试。
+  - 项目负责人 2026-11-26 更新后在 iPhone 上试了，说「双指缩放没有问题了」。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
