@@ -7,7 +7,8 @@ const { BASE, ok, wait, launch, hostKey } = require('./helpers');
 const { Server } = require('ssh2');
 let log = [];
 let mode = 'echo'; // 模拟的程序：echo 马上显示 / busy 先输出别的 300ms 后才显示 / slowread 正忙 300ms 不读输入 (这期间来的一起读) / silent 不显示 / pasted 多行显示成占位 / ask 先问光标位置、收到回答才显示
-let shell = null;
+// swapped 被换到交换区：1 秒内一点输出都没有、不读输入，之后一次读走攒下的 (之后照常马上显示) / collapsed 马上显示成认不出的样子 (同 Codex 把长文字折叠)
+let shell = null, tailCh = null;
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
   c.on('ready', () => c.on('session', (acc) => {
@@ -20,8 +21,9 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
       let asked = '', held = null;
       st.on('data', (buf) => {
         // slowread：正忙，300ms 内不读输入，之后一次读走攒下的所有内容 (文字和回车挤在一起就是被当成粘贴了)
-        if (mode === 'slowread' && held === null) { held = String(buf); setTimeout(() => { const all = held; held = null; mode = 'echo'; st.emit('data', Buffer.from(all)); mode = 'slowread'; }, 300); return; }
-        if (mode === 'slowread') { held += String(buf); return; }
+        const holdMs = { slowread: 300, swapped: 1000 }[mode];
+        if (holdMs && held === null) { const m0 = mode; held = String(buf); setTimeout(() => { const all = held; held = null; mode = 'echo'; st.emit('data', Buffer.from(all)); mode = m0 === 'swapped' ? 'echo' : m0; }, holdMs); return; }
+        if (holdMs) { held += String(buf); return; }
         const d = String(buf);
         log.push({ t: Date.now(), d });
         if (d === '\r') return st.write('\r\n$ ');
@@ -34,8 +36,14 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
           setTimeout(() => { clearInterval(t); st.write(text); }, 300);
         } else if (mode === 'pasted') st.write('[Pasted text #1 +2 lines]');
         else if (mode === 'ask') { asked = text; st.write('\x1b[6n'); }
+        else if (mode === 'collapsed') st.write(`[Pasted Content ${text.length} chars]`);
         // silent：不显示 (输密码)
       });
+    });
+    s.on('exec', (a, r, info) => { // 钩子事件：一直开着读 (见 Agent 标签那几项)
+      const ch = a();
+      if (info.command.includes('tail -n 0 -F')) { tailCh = ch; ch.write('SSHWEB_HOOKS=1\n'); return; }
+      ch.exit(0); ch.end();
     });
   }));
 }).listen(2246, '127.0.0.1');
@@ -93,6 +101,26 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
 
   const r6 = await sendAndLog('echo', word('short'));
   ok(!r6.resize, '单行消息发送不改终端尺寸');
+
+  // 标签里跑着 Agent (钩子报的 Claude Code)：文字写进去以后它一点输出都没有 (还没开始读)，回车最多等 5 秒 ——
+  // 项目负责人 2026-11-26「在 sshweb 中点击回车的时候在 cli 中变成了换行，但是没有发出去」：主机内存紧、Claude Code 被换到交换区，
+  // 文字到了要先换回来，以前 0.4 秒还没显示回车就照写，和文字一起被读到成了换行
+  const sid = (await (await fetch(BASE + '/api/sessions')).json()).find((x) => x.status === 'connected')?.id;
+  const hook = async (ev) => { tailCh.write(JSON.stringify({ v: 1, t: 1, tabs: sid, pane: '', ...ev }) + '\n'); await wait(500); };
+  ok(!!tailCh && !!sid, '在读钩子事件');
+  await hook({ agent: 'claude', hook_event_name: 'SessionStart', session_id: 'c1', source: 'startup' });
+  const a1 = await sendAndLog('swapped', word('swapped out message'), 2000);
+  ok(a1.text?.d === 'swapped out message' && a1.enter && !a1.merged && a1.gap >= 0 && a1.gap < 100,
+    `Agent 被换到交换区 (1 秒没输出、不读输入)：回车等它把文字读走、显示出来才写，不和文字一起被读到 (${JSON.stringify(a1.text?.d)}，之后 ${a1.gap}ms 写回车)`);
+  const a2 = await sendAndLog('echo', word('quick reply'));
+  ok(a2.gap >= 0 && a2.gap < 40 && !a2.merged, `Agent 马上显示：回车照样马上写 (${a2.gap}ms)`);
+  const a3 = await sendAndLog('collapsed', word('long text folded'));
+  ok(a3.gap >= 380 && a3.gap < 700 && !a3.merged, `Agent 有输出但认不出文字 (折叠成别的样子)：照原来最多等 0.4 秒起，不等 5 秒 (${a3.gap}ms)`);
+  const a4 = await sendAndLog('silent', word('never shown'), 5800);
+  ok(a4.gap >= 4900 && a4.gap < 5600 && !a4.merged, `Agent 一直没反应：最多等 5 秒照写回车 (${a4.gap}ms)`);
+  await hook({ agent: 'claude', hook_event_name: 'SessionEnd', session_id: 'c1' });
+  const a5 = await sendAndLog('silent', word('password'));
+  ok(a5.gap >= 380 && a5.gap < 700 && !a5.merged, `Agent 退出了 (普通 shell，输密码这类不显示的)：照旧最多等 0.4 秒起 (${a5.gap}ms)`);
 
   // 窄窗口：提示文字放不下也不折行撑高输入框 (不然打字 / 发送时输入框高度来回变，终端反复改尺寸)
   await p.setViewportSize({ width: 420, height: 800 }); await wait(600);
