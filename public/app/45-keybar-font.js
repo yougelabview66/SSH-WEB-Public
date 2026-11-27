@@ -204,7 +204,12 @@
   // - 高度没变、只是页面被推上去了：等 iOS 推完再拉回 (pullLater，见下面的 pullBack)，不跟着它的动画一路抢。
   // force (切标签，见 activate)：照旧马上量、整屏重画
   const KB_SETTLE_MS = 150;
-  let kbSettling = false, kbSettleT = 0, kbAnchor = null;
+  // 改行数、整屏重画这一下重活 (几十毫秒) 等键盘的动画放完 (iOS 约 0.3 秒) 再做，不在动画中间掉帧：
+  // 离这次开始弹 / 收键盘 (kbStartAt) 不到 KB_ANIM_MS 就再等一会儿 (项目负责人 2026-11-27「展开输入法的时候有时候还是感觉帧率不是很高」，
+  // 选了「重活往后放」)。终端这期间照旧挪着、看着已经在最终的位置，晚一点换上看不出来
+  const KB_ANIM_MS = 400;
+  let kbSettling = false, kbSettleT = 0, kbAnchor = null, kbStartAt = 0;
+  const kbLater = () => Math.max(0, kbStartAt + KB_ANIM_MS - performance.now());
   let pullLater = () => {};
   function relayout(force) {
     const vv = window.visualViewport;
@@ -233,6 +238,7 @@
     }
     if (force) return kbSettled(true);
     if (!moved) return;
+    if (!kbSettling) kbStartAt = performance.now(); // 这一轮弹 / 收键盘开始
     kbSettling = true;
     if (kbAnchor) kbAnchor.s.term.element.style.translate = `0 ${kbShift(kbAnchor)}px`;
     clearTimeout(kbSettleT);
@@ -275,10 +281,11 @@
       const d = s.fit.proposeDimensions();
       if (d?.rows && d.cols === s.term.cols && d.rows < s.term.rows) {
         s.kbHold = { cols: d.cols, rows: d.rows, buf: [], quietT: 0, maxT: setTimeout(() => kbRelease(s), KB_HOLD_MAX) };
-        sendSize(s, d.cols, d.rows);
+        sendSize(s, d.cols, d.rows); // 新的行数马上发：程序早点重画，重画先攒着，换上等键盘动画放完 (见 kbRelease)
         return; // 终端照旧挪着 (kbAnchor)、ResizeObserver 照旧不排 (kbSettling)，换上时再收
       }
     }
+    if (!force && kbLater()) { kbSettleT = setTimeout(kbSettled, kbLater()); return; } // 收键盘 (终端变高) 等：键盘动画还没放完
     kbSettling = false;
     if (kbAnchor) { kbAnchor.s.term.element.style.translate = ''; kbAnchor = null; }
     if (s) {
@@ -290,7 +297,7 @@
   function kbHoldOut(s, data, replay) {
     const h = s.kbHold;
     h.buf.push([data, replay]);
-    if (h.releasing) return; // 已经在换了，一起写
+    if (h.releasing || h.due) return; // 已经在换了 / 到点就换，一起写
     clearTimeout(h.quietT);
     h.quietT = setTimeout(() => kbRelease(s), KB_HOLD_QUIET);
   }
@@ -304,6 +311,8 @@
     if (!h || (h.releasing && !now)) return;
     clearTimeout(h.quietT);
     clearTimeout(h.maxT);
+    // 键盘动画还没放完：等放完 (这期间到的接着攒，不再把时间往后推 —— 一直有输出也到点就换)
+    if (!now && kbLater()) { h.due = true; h.quietT = setTimeout(() => kbRelease(s), kbLater()); return; }
     h.releasing = true; // 换上之前到的输出照样攒着 (见 kbHoldOut)：不然它按旧的行数、排在攒下的重画前面写进去
     const wb = s.term._core?._writeBuffer;
     const swap = () => {

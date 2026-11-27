@@ -259,11 +259,14 @@ run(async () => {
       next();
     });
     const ps = frames.map((f) => f[5]).filter((v) => v != null);
-    return { span: [Math.min(...ps), Math.max(...ps)], before, bad: frames.filter(([, t]) => !t.startsWith('STATUS')), n: frames.length, after: lastRow(), tr: document.querySelector('.term.active .xterm').style.translate };
+    const swapAt = frames.find((f) => f[2] !== frames[0][2])?.[0];
+    return { swapAt, span: [Math.min(...ps), Math.max(...ps)], before, bad: frames.filter(([, t]) => !t.startsWith('STATUS')), n: frames.length, after: lastRow(), tr: document.querySelector('.term.active .xterm').style.translate };
   });
   ok(flick.before.startsWith('STATUS') && flick.n > 30 && !flick.bad.length && flick.after.startsWith('STATUS') && !flick.tr,
     `弹键盘终端变矮：每一帧最后一行都是状态行，不先没了再出来 (${flick.n} 帧，不是的 ${flick.bad.length} 帧 ${JSON.stringify(flick.bad.slice(0, 4))} … ${JSON.stringify(flick.bad.slice(-2))}；最后 ${JSON.stringify(flick.after)} ${flick.tr})`);
   ok(ccResizes - cr0 === 1 && ccRows < crows0, `主机上只改了一次大小 (${crows0} → ${ccRows} 行)`);
+  // 改行数、整屏重画这一下重活等键盘动画 (iOS 约 0.3 秒) 放完再做 (项目负责人 2026-11-27「展开输入法的时候有时候还是感觉帧率不是很高」)
+  ok(flick.swapAt >= 380 && flick.swapAt < 900, `弹键盘：改行数等键盘动画放完再做 (键盘开始弹以后 ${flick.swapAt}ms)`);
   ok(flick.span[1] - flick.span[0] <= 1, `弹键盘：状态行跟着输入栏一起上去，之后换上新行数也不上下跳 (状态行底边到输入栏 ${flick.span[0]} ~ ${flick.span[1]}px)`);
   // 收键盘：终端变高。光标不在最后一行 (下面还有输入框下边线、状态行)，xterm 在底下加空行、字不动，Claude Code 也不重画 ——
   // 字就停在原处，不先跟着输入栏下去、过一会儿又跳回来 (v1.85.87 ~ 89 是这样)
@@ -272,17 +275,18 @@ run(async () => {
     const sample = () => {
       const b = box.getBoundingClientRect();
       const vis = [...rowsEl.children].filter((r) => { const rr = r.getBoundingClientRect(), c = (rr.top + rr.bottom) / 2; return c >= b.top && c <= b.bottom && r.textContent.trim(); }).pop();
-      ps.push([vis?.textContent.trim().slice(0, 8), Math.round(vis.getBoundingClientRect().bottom * 10) / 10]);
+      ps.push([vis?.textContent.trim().slice(0, 8), Math.round(vis.getBoundingClientRect().bottom * 10) / 10, rowsEl.children.length, Math.round(performance.now() - t0)]);
     };
     const t0 = performance.now();
     document.getElementById('mInput').blur(); delete window.visualViewport.height;
     window.visualViewport.dispatchEvent(new Event('resize'));
     await new Promise((done) => { const next = () => requestAnimationFrame(() => setTimeout(() => { sample(); if (performance.now() - t0 < 1200) next(); else done(); })); next(); });
     const v = ps.slice(2).map(([, p]) => p); // 头两帧：输入框刚失去焦点、键盘还没开始收
-    return { span: [Math.min(...v), Math.max(...v)], last: ps.at(-1), n: ps.length, h: document.getElementById('app').style.height };
+    return { swapAt: ps.find((p) => p[2] !== ps[0][2])?.[3], span: [Math.min(...v), Math.max(...v)], last: ps.at(-1), n: ps.length, h: document.getElementById('app').style.height };
   });
   ok(close.h === '' && close.last[0]?.startsWith('STATUS') && close.span[1] - close.span[0] <= 1,
     `收键盘：终端里的字停在原处，不先下去再跳回来 (状态行底边在 ${close.span[0]} ~ ${close.span[1]}px，${close.n} 帧)`);
+  ok(close.swapAt >= 380 && close.swapAt < 900, `收键盘：重新排行数等键盘动画放完再做 (键盘开始收以后 ${close.swapAt}ms)`);
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
 });
