@@ -3,20 +3,20 @@
 const { Server } = require('ssh2');
 const { BASE, ok, wait, shot, launch, addHost, run, hostKey, devices } = require('./helpers');
 
-let rows = 0;
+let rows = 0, resizes = 0; // 主机上终端改大小的次数：每改一次 Claude Code 整屏重画一次
 new Server({ hostKeys: [hostKey()] }, (c) => {
   c.on('authentication', (ctx) => ctx.accept());
   c.on('ready', () => c.on('session', (acc) => {
     const s = acc();
     s.on('pty', (a, r, info) => { rows = info.rows; a(); });
-    s.on('window-change', (a, r, info) => { rows = info.rows; a && a(); });
+    s.on('window-change', (a, r, info) => { rows = info.rows; resizes++; a && a(); });
     s.on('shell', (a) => { const st = a(); for (let i = 1; i <= 100; i++) st.write(`line ${i}\r\n`); st.write('$ '); });
   }));
 }).listen(2267, '127.0.0.1');
 
 run(async () => {
   await addHost('VP', 2267);
-  const browser = await launch();
+  const browser = await launch(['--disable-webgl', '--disable-webgl2']); // 用 DOM 画终端：数得出整屏重画了几次
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const m = await ctx.newPage();
   const errors = []; m.on('pageerror', (e) => errors.push(e.message));
@@ -35,7 +35,7 @@ run(async () => {
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
     window.visualViewport.dispatchEvent(new Event('resize'));
   });
-  await wait(400);
+  await wait(500);
   let l = await layout();
   ok(l.style === '400px' && l.barBottom === 400 && rows < rows0, `键盘弹出：页面缩到可视区域 (400px)，输入栏在键盘上方，终端变成 ${rows} 行`);
 
@@ -48,14 +48,14 @@ run(async () => {
     if (scale) Object.defineProperty(vv, 'scale', { configurable: true, get: () => scale });
     window.scrollTo = (x, y) => { calls++; if (!y) off = 0; };
     vv.dispatchEvent(new Event('scroll'));
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300)); // 推完 0.1 秒没有新的滚动才拉回
     window.scrollTo = orig; delete vv.offsetTop; delete vv.scale;
     return { off, calls };
   }, scale);
   await wait(800); // 弹键盘后一秒内的几次重量做完
   const p1 = await push();
   l = await layout();
-  ok(p1.off === 0 && p1.calls >= 1 && l.style === '400px' && l.barBottom === 400, `键盘开着时 iOS 又把页面往上推了 150px：马上拉回顶上，输入栏还贴着键盘 (${JSON.stringify(p1)})`);
+  ok(p1.off === 0 && p1.calls >= 1 && l.style === '400px' && l.barBottom === 400, `键盘开着时 iOS 又把页面往上推了 150px：推完拉回顶上，输入栏还贴着键盘 (${JSON.stringify(p1)})`);
   const p2 = await push(2);
   ok(p2.off === 150 && p2.calls === 0, '双指放大后拖着看 (也是滚动)：不拉回');
   // iOS 晚报键盘高度、不发可视区域变化 (第一次加载中文输入法时键盘又长高了一截)：弹出后一秒内再量几次，跟上
@@ -71,6 +71,38 @@ run(async () => {
   await wait(1300);
   l = await layout();
   ok(l.style === '360px' && l.barBottom === 360, `键盘高度晚报、没有通知：一秒内再量时跟上 (${l.style}，输入栏底边 ${l.barBottom})`);
+
+  // 弹键盘时跳帧 (项目负责人 2026-11-27「展开输入法的过程中有点跳帧，可能是多次刷新界面、调整输入框的位置」)：
+  // 键盘开着、高度没变时，得到焦点后那一秒里的几次重量什么都不做 (以前每次都整屏重画终端、scrollTo)
+  const idle = await m.evaluate(async () => {
+    const rowsEl = document.querySelector('.term.active .xterm-rows'), orig = window.scrollTo;
+    const touched = new Set();
+    const mo = new MutationObserver((ms) => { for (const x of ms) { let n = x.target; while (n && n.parentNode !== rowsEl) n = n.parentNode; if (n) touched.add(n); } });
+    mo.observe(rowsEl, { childList: true, subtree: true, characterData: true });
+    let calls = 0;
+    window.scrollTo = () => { calls++; };
+    document.getElementById('mInput').dispatchEvent(new FocusEvent('focusin', { bubbles: true })); // 0.1 / 0.3 / 0.6 / 1 秒后再量
+    await new Promise((r) => setTimeout(r, 1300));
+    mo.disconnect(); window.scrollTo = orig;
+    return { rows: rowsEl.children.length, redrawn: touched.size, calls, h: document.getElementById('app').style.height };
+  });
+  ok(idle.rows > 10 && idle.redrawn <= 2 && idle.calls === 0 && idle.h === '360px',
+    `键盘开着、高度没变：得到焦点后的几次重量不整屏重画终端、不滚动 (${idle.redrawn} / ${idle.rows} 行重画过，scrollTo ${idle.calls} 次)`);
+
+  // iOS 推页面是一段动画，一路报滚动：推的过程中不拉回 (以前每报一次拉一次，它接着推，输入框上下抖)，推完拉回一次
+  const slow = await m.evaluate(async () => {
+    const vv = window.visualViewport, orig = window.scrollTo;
+    let off = 0, calls = 0;
+    Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => off });
+    window.scrollTo = (x, y) => { calls++; if (!y) off = 0; };
+    for (let i = 1; i <= 15; i++) { off = i * 10; vv.dispatchEvent(new Event('scroll')); await new Promise((r) => setTimeout(r, 20)); }
+    const during = calls;
+    await new Promise((r) => setTimeout(r, 300));
+    window.scrollTo = orig; delete vv.offsetTop;
+    return { during, total: calls, off };
+  });
+  ok(slow.during === 0 && slow.total === 1 && slow.off === 0, `iOS 慢慢把页面推上去 (0.3 秒报 15 次滚动)：推的过程中不拉回，推完拉回顶上一次 (${JSON.stringify(slow)})`);
+
   await m.evaluate(() => {
     Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
     window.visualViewport.dispatchEvent(new Event('resize'));
@@ -83,16 +115,51 @@ run(async () => {
     let calls = 0;
     window.scrollTo = () => { calls++; };
     Object.defineProperty(vv, 'scale', { configurable: true, get: () => 2 });
+    Object.defineProperty(vv, 'offsetLeft', { configurable: true, get: () => 80 }); // 放大后看的是右下边一块
+    Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => 120 });
     for (let i = 0; i < 5; i++) { vv.dispatchEvent(new Event('resize')); await new Promise((r) => setTimeout(r, 30)); }
     const during = { calls, h: document.getElementById('app').style.height };
-    delete vv.scale;
+    delete vv.scale; delete vv.offsetLeft; delete vv.offsetTop;
     vv.dispatchEvent(new Event('resize'));
+    await new Promise((r) => setTimeout(r, 100));
     window.scrollTo = orig;
-    return { during, after: { calls: calls - during.calls, h: document.getElementById('app').style.height } };
+    return { during, after: { h: document.getElementById('app').style.height } };
   });
-  ok(zoom.during.calls === 0 && zoom.during.h === '' && zoom.after.calls >= 1 && zoom.after.h === '400px',
+  ok(zoom.during.calls === 0 && zoom.during.h === '' && zoom.after.h === '400px',
     `双指放大中可视区域接连变化：不滚回左上角、不当成键盘 (${JSON.stringify(zoom.during)})；缩回原大小照常排回键盘上方 (${JSON.stringify(zoom.after)})`);
   await wait(1200);
+
+  // 键盘高度分两步报 (先报键盘、0.06 秒后中文候选栏又长出来一截)：输入栏马上贴着键盘，终端先整个挪上去、贴着底
+  // (Claude Code 的输入框不被挡住)，高度停稳了才改一次行数 —— 主机上只改一次大小 (以前两次，Claude Code 整屏重画两次)
+  await m.evaluate(() => { document.getElementById('mInput').blur(); delete window.visualViewport.height; });
+  await wait(800);
+  const kbShot = () => m.evaluate(() => {
+    const scr = document.querySelector('.term.active .xterm-screen').getBoundingClientRect(), bar = document.getElementById('mobileBar').getBoundingClientRect();
+    return { h: document.getElementById('app').style.height, bar: Math.round(bar.top), gap: Math.round(bar.top - scr.bottom), tr: document.querySelector('.term.active .xterm').style.translate };
+  });
+  const z0 = resizes, rowsBefore = rows;
+  await m.evaluate(() => {
+    document.getElementById('mInput').focus();
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 440 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await wait(40);
+  const s1 = await kbShot(); const n1 = resizes - z0;
+  await m.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await wait(60);
+  const s2 = await kbShot(); const n2 = resizes - z0;
+  await wait(700);
+  const s3 = await kbShot(); const n3 = resizes - z0;
+  ok(s1.h === '440px' && s2.h === '400px' && s2.bar === 400 - (await m.evaluate(() => document.getElementById('mobileBar').offsetHeight)),
+    `高度分两步报：输入栏每次马上贴着键盘 (${s1.h} → ${s2.h})`);
+  ok(s1.tr && s2.tr && s1.gap >= 0 && s1.gap < 30 && s2.gap >= 0 && s2.gap < 30 && n1 === 0 && n2 === 0,
+    `停稳之前终端整个挪上去、贴着输入栏 (挪 ${s1.tr} / ${s2.tr}，终端底边到输入栏 ${s1.gap} / ${s2.gap}px)，还没改主机上的大小 (${n1} / ${n2} 次)`);
+  // 终端量高度时把外框上面 4px 的内边距也算进去了 (fit 用外框的整个高度)，有时最后一行往下多出几像素、被外框裁掉，以前就这样 (v1.85.86 同样 -3px)
+  ok(n3 === 1 && !s3.tr && s3.gap > -5 && s3.gap < 30 && rows < rowsBefore,
+    `停稳以后改一次行数：主机上只改了 ${n3} 次大小 (${rowsBefore} → ${rows} 行)，终端回到原位、底边到输入栏 ${s3.gap}px`);
 
   // 模拟在后台时键盘收起了，但浏览器没有通知：可视区域已恢复，页面还停在 400px
   await m.evaluate(() => { delete window.visualViewport.height; });

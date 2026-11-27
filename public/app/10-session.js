@@ -151,7 +151,8 @@
       });
     }
     // 历史视图打开时输入栏藏起来、终端区域变高，先不重新排版 (免得 tmux 整屏重画)，关掉后尺寸又和原来一样
-    s.ro = new ResizeObserver(() => { if (active === s && !s.scrollView && !rbResizing) s.fit.fit(); }); // 拖右边栏宽度时先不排，松手再排 (见 66-right-bar.js)
+    // 拖右边栏宽度时先不排，松手再排 (见 66-right-bar.js)；弹 / 收键盘时高度停稳了再排 (kbSettling，见 45-keybar-font.js 的 relayout)
+    s.ro = new ResizeObserver(() => { if (active === s && !s.scrollView && !rbResizing && !kbSettling) s.fit.fit(); });
     s.ro.observe(s.box);
     s.term.onData((data) => {
       data = filterMouse(data); // 点击时手抖 / 连点两下：不让 tmux 当成拖动选字 / 双击选词 (见 DRAG_PX / DBL_MS)

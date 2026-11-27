@@ -195,9 +195,21 @@
 
   // iOS 键盘弹出时不会缩小页面，用 visualViewport 调整高度，让输入栏始终在键盘上方
   // 只在键盘弹出 (可视区域比页面矮) 时固定高度，其余时候交回给 CSS 的 100%，不会停在过时的高度上。
-  // 之后重新量终端区域、整屏重画 (键盘收起、切标签后都要，见 activate)
-  function relayout() {
+  // 弹 / 收键盘的那一秒里会排好几次 (可视区域变化、iOS 推页面的滚动、得到焦点后的几次重量，见下面)，以前每次都
+  // scrollTo(0, 0) + 终端整屏重画，高度分几步报 (键盘一次、中文候选栏一次) 时终端改几次行数、Claude Code 跟着整屏重画几次，
+  // 弹键盘时跳帧 (项目负责人 2026-11-27「展开输入法的过程中有点跳帧」)。现在：
+  // - 高度没变就什么都不做，页面在顶上不滚；
+  // - 高度变了：输入栏马上贴到键盘上方，终端先整个跟着挪、贴着底 (上面几行暂时被盖住，kbAnchor)，
+  //   KB_SETTLE_MS 里高度不再变了才一次改行数、整屏重画 (这期间终端的 ResizeObserver 也不排，kbSettling，见 10-session.js)；
+  // - 高度没变、只是页面被推上去了：等 iOS 推完再拉回 (pullLater，见下面的 pullBack)，不跟着它的动画一路抢。
+  // force (切标签，见 activate)：照旧马上量、整屏重画
+  const KB_SETTLE_MS = 150;
+  let kbSettling = false, kbSettleT = 0, kbAnchor = null;
+  let pullLater = () => {};
+  function relayout(force) {
     const vv = window.visualViewport;
+    const s = active && !active.scrollView ? active : null; // 历史视图打开时不重排 (见 55-local-scroll.js)
+    let moved = false;
     if (vv) {
       const h = Math.round(vv.height), full = document.documentElement.clientHeight;
       // 双指放大页面 (电脑触控板、手机) 时可视区域也会变小，那不是键盘弹出，不固定高度。
@@ -205,11 +217,33 @@
       // 以前被当成键盘弹出，界面停在矮的高度上 (没占满屏幕，要点一下输入框再收起键盘才恢复)
       const typing = !!document.activeElement?.matches?.('input, textarea, [contenteditable]');
       const want = typing && h > 0 && h < full - 1 && vv.scale <= 1.01 ? h + 'px' : '';
-      if (app.style.height !== want) app.style.height = want;
+      if (app.style.height !== want) {
+        // 镜像显示 (别的设备在用，终端整体缩放放进来，见 42-owner.js) 不挪，停稳后照常重新缩放
+        if (!force && !kbAnchor && s && s.mine !== false && s.term.element) kbAnchor = { s, h0: s.box.clientHeight };
+        app.style.height = want;
+        moved = true;
+      }
       app.classList.toggle('kb', !!want); // 键盘开着：键盘已经盖住了 iPhone 底部的小横条，输入栏不再留安全区 (style.css)
-      window.scrollTo(0, 0);
+      if (window.scrollX || window.scrollY || vv.offsetTop || vv.offsetLeft) {
+        // 刚改了高度 (界面要马上在可视区域里，不然键盘上方先露出一截页面底色)、键盘没开着：马上滚回顶上
+        if (force || moved || !want) window.scrollTo(0, 0);
+        else pullLater();
+      }
     }
-    if (active && !active.scrollView) { // 历史视图打开时不重排 (见 55-local-scroll.js)
+    if (force) return kbSettled();
+    if (!moved) return;
+    kbSettling = true;
+    if (kbAnchor) kbAnchor.s.term.element.style.translate = `0 ${kbAnchor.s.box.clientHeight - kbAnchor.h0}px`;
+    clearTimeout(kbSettleT);
+    kbSettleT = setTimeout(kbSettled, KB_SETTLE_MS);
+  }
+  // 高度停稳了 (或切了标签)：终端回到原位，重新量行列 (变了才告诉服务端)、整屏重画一次
+  function kbSettled() {
+    clearTimeout(kbSettleT);
+    kbSettleT = 0;
+    kbSettling = false;
+    if (kbAnchor) { kbAnchor.s.term.element.style.translate = ''; kbAnchor = null; }
+    if (active && !active.scrollView) {
       active.fit.fit();
       active.term.refresh(0, active.term.rows - 1);
     }
@@ -219,27 +253,45 @@
     // 双指放大中 (缩放比例大于 1)：只把高度交回 CSS (放大不算键盘弹出)，不滚回左上角、不重画终端 ——
     // 手指没松开时稍微一动 iOS 就接连报可视区域变大小，以前每次都 scrollTo(0, 0) + 终端整屏重画，画面被拉向左上角、
     // 手势又带回来，一直闪 (项目负责人 2026-11-26「双指放大之后手指不松开，画面会出现闪烁，放手就不会」，以前就有)。
-    // 放大不改页面排版，终端不用重新量；缩回原大小时可视区域又变一次，那时照常排 (切标签直接调 relayout，不经过这里)
+    // 放大不改页面排版，终端不用重新量；缩回原大小时可视区域又变一次，那时照常排 (切标签直接调 relayout，不经过这里)。
+    // 同一帧里来的几次 (可视区域变化、滚动、定时器) 合成一次，在下一帧画之前排
+    let vvRaf = 0;
     const onVV = () => {
-      if (vv.scale > 1.01) {
-        if (app.style.height) { app.style.height = ''; app.classList.remove('kb'); }
-        return;
-      }
-      relayout();
+      if (vvRaf) return;
+      vvRaf = requestAnimationFrame(() => {
+        vvRaf = 0;
+        if (vv.scale > 1.01) {
+          if (app.style.height) { app.style.height = ''; app.classList.remove('kb'); }
+          return;
+        }
+        relayout();
+      });
     };
     vv.addEventListener('resize', onVV);
     // iPhone 主屏幕 App 第一次弹键盘：输入框和键盘之间空出一大片 (项目负责人 2026-11-26，收起再弹就没有)。
     // iOS 弹键盘时自己把页面往上推，好让输入框露出来；第一次它事先不知道键盘多高 (中文输入法第一次才加载)，
     // 这一推可能晚于上面 relayout 缩界面、滚回顶上 —— 界面已经缩到键盘上方，又被推上去一截，输入框下面露出页面底色，
-    // 只报滚动、不报可视区域变大小，一直留到键盘收起。所以键盘开着时页面被推了就马上拉回顶上 (重新排一次)；
+    // 只报滚动、不报可视区域变大小，一直留到键盘收起。所以键盘开着时页面被推了就拉回顶上 (重新排一次，v1.85.84；v1.85.87 起等推完再拉)；
     // 键盘弹出后一秒内再量几次，防 iOS 晚报 / 漏报键盘高度。
     // 只管 #app 里的输入框 (手机输入框、终端)：弹窗 (#modal 等) 在 #app 外面，它的输入框被键盘挡住时还靠 iOS 推上去；
-    // 双指放大后拖着看也是滚动，不拉回
+    // 双指放大后拖着看也是滚动，不拉回。
+    // iOS 推页面是一段动画、一路报滚动：推的过程中不拉 (以前每报一次就拉回一次，它接着推，输入框上下抖)，
+    // PULL_QUIET_MS 没有新的滚动、还停在被推上去的位置，才拉回顶上一次
+    const PULL_QUIET_MS = 100;
     const inApp = () => app.contains(document.activeElement);
-    const pullBack = () => {
-      if (!app.classList.contains('kb') || vv.scale > 1.01 || !inApp()) return;
-      if (vv.offsetTop > 0 || window.scrollY > 0) onVV();
+    const pushed = () => app.classList.contains('kb') && vv.scale <= 1.01 && inApp()
+      && (vv.offsetTop > 0 || window.scrollY > 0 || vv.offsetLeft > 0 || window.scrollX > 0);
+    let pullT = 0;
+    pullLater = () => {
+      clearTimeout(pullT);
+      pullT = setTimeout(() => {
+        pullT = 0;
+        if (!pushed()) return;
+        window.scrollTo(0, 0);
+        onVV(); // 再量一次高度 (iOS 推的时候键盘高度可能也变了)
+      }, PULL_QUIET_MS);
     };
+    const pullBack = () => { if (pushed()) pullLater(); };
     vv.addEventListener('scroll', pullBack);
     window.addEventListener('scroll', pullBack);
     if (isTouch) {
