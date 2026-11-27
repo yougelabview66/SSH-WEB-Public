@@ -1076,6 +1076,11 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap;
   background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
 .ch-user.pending .ch-bubble { opacity: .65; }
+/* 排队的话：虚线框，下面「排队中 · 立即发送」 */
+.ch-user.queued .ch-bubble { border-style: dashed; background: var(--panel); }
+.ch-qline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.ch-qline button { padding: 2px 10px; font-size: 12px; }
+@media (pointer: coarse) { .ch-qline button { padding: 6px 12px; font-size: 14px; } }
 .ch-img { font-size: 12px; color: var(--muted); margin-top: 2px; }
 /* 回复：不加框，Markdown 排版 (.fp-md)；代码块右上角「复制」 */
 .ch-text.fp-md > :first-child { margin-top: 0; }

@@ -204,6 +204,19 @@ run(async () => {
     ok(got === '/' && /❯ \//.test(cmdv) && /auto mode on/.test(cmdv), `${who}：打 / 进命令模式，对话最下面显示终端画面: ${JSON.stringify(got)} ${JSON.stringify(cmdv)}`);
     await p.keyboard.press('Escape'); await wait(500);
     ok(!(await p.locator('.term.active .ch-cmdview').count()), `${who}：Esc 退出命令模式，终端画面收起`);
+    // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
+    // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
+    await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);
+    ok(/排队中/.test(await p.locator('.term.active .ch-user.pending').last().textContent().catch(() => '')), `${who}：在干活时发的：对话里先写排队中`);
+    add(J({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-11-28T00:00:01.000Z', sessionId: SID, content: '排队的话' }));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-user.queued [data-a=sendnow]'), null, 5000).catch(() => {});
+    ok(await p.locator('.term.active .ch-user.queued').count() === 1 && !(await p.locator('.term.active .ch-user.pending').count())
+      && /排队的话[\s\S]*排队中[\s\S]*立即发送/.test(await p.locator('.term.active .ch-user.queued').textContent().catch(() => '')), `${who}：Claude Code 记了排队：显示排队的那条和「立即发送」`);
+    got = ''; await p.locator('.term.active .ch-user.queued [data-a=sendnow]').click(); await wait(300);
+    ok(got === '\x18\x13' && /正在发送/.test(await p.locator('.term.active .ch-user.queued').textContent()), `${who}：点立即发送 = Ctrl+X Ctrl+S: ${JSON.stringify(got)}`);
+    add(J({ type: 'queue-operation', operation: 'dequeue', timestamp: '2026-11-28T00:00:02.000Z', sessionId: SID }), U('排队的话'));
+    await waitFor(p, () => !document.querySelector('.term.active .ch-user.queued'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-user.queued').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === '排队的话', `${who}：发出去了：排队那条去掉，换成正常的一条`);
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -265,7 +278,11 @@ run(async () => {
     ok(await atEnd() && !(await shown(p, '.term.active .ch-bottom')) && await shown(p, '#deskBar') && await p.evaluate(() => document.activeElement?.id === 'dInput'),
       `${who}：点「回到实时画面」：到了最下面、按钮收起、下方输入框出来、光标在里面`);
     // 历史画面里直接打字：回到实时画面，字打进下方输入框 (同 CLI 模式)；Esc 也回去；往下滑到底也回去
-    const up1 = async () => { await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight - sc.clientHeight - 2000; }); await wait(300); };
+    // 用滚轮往上翻 (刚回到实时画面 0.6 秒内，不是手指 / 滚轮滚的当成惯性剩下的，见 67-chat.js 的 chatGoLive)
+    const up1 = async () => {
+      const b = await p.locator('.term.active .ch-scroll').boundingBox();
+      await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.wheel(0, -2000); await wait(400);
+    };
     await up1(); await p.evaluate(() => document.activeElement?.blur());
     await p.keyboard.press('k'); await wait(300);
     ok(await atEnd() && await shown(p, '#deskBar') && await p.locator('#dInput').inputValue() === 'k', `${who}：历史画面里直接打字：回到实时画面，字打进下方输入框 (${JSON.stringify(await p.locator('#dInput').inputValue())})`);
@@ -319,6 +336,17 @@ run(async () => {
     ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：往上翻：按键栏和输入框藏起来，右下角「回到实时画面」`);
     await p.tap('.term.active .ch-bottom'); await wait(400);
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：点「回到实时画面」：按键栏和输入框出来`);
+    // 惯性还在滚时点「回到实时画面」(项目负责人「历史画面还没停止时候，点击没反应」)：按钮不在滚动区里，手指按它停不住惯性 —— 模拟成点了以后还接着往上滚 0.3 秒，
+    // 不能又被拉回历史画面
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight - sc.clientHeight - 3000; }); await wait(400);
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); let n = 0; const t = setInterval(() => { sc.scrollTop -= 30; if (++n >= 28) clearInterval(t); }, 16); });
+    await wait(120);
+    await p.tap('.term.active .ch-bottom'); await wait(800);
+    const gap = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap < 60, `${who}：惯性中点「回到实时画面」：回到最底下 (离底 ${gap}px)，按键栏和输入框出来`);
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop -= 1500; }); await wait(300);
+    ok(!(await shown(p, '#mobileBar')), `${who}：之后自己再往上翻照样进历史画面`);
+    await p.tap('.term.active .ch-bottom'); await wait(400);
     // 键盘弹出 (窗口变矮)：终端不改行数，输入栏还在屏幕里，对话还在最下面
     const wc0 = wc;
     await p.tap('#mInput');

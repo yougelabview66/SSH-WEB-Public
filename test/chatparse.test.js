@@ -61,6 +61,14 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   const all = text.split('\n');
   const a1 = A.parse(all.slice(0, 6).join('\n') + '\n', st2), a2 = A.parse(all.slice(6).join('\n'), st2);
   ok(a1.some((x) => x.id === 'toolu_1' && x.st === 'run') && a2.some((x) => x.id === 'toolu_1' && x.st === 'ok'), 'Claude：分两次读，工具的结果在后一次也对得上');
+  // 排队的话 (照真的 2.1.319：在干活时又发 → enqueue 带 content；轮到它 / Ctrl+X Ctrl+S → dequeue 不带 content，紧接着一条 user)
+  const q = (op, ts, content) => J({ type: 'queue-operation', operation: op, timestamp: ts, sessionId: 's', ...(content != null && { content }) });
+  const st3 = { off: 0 };
+  const q1 = A.parse([q('enqueue', 'T1', '排队甲'), q('enqueue', 'T2', '排队乙'), q('enqueue', 'T3', '   ')].join('\n') + '\n', st3);
+  const q2 = A.parse([q('dequeue', 'T4'), J({ type: 'user', uuid: 'uq', message: { role: 'user', content: '排队甲' } }), q('popAll', 'T5')].join('\n') + '\n', st3);
+  ok(J(q1) === J([{ id: 'q:T1', k: 'queue', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙' }])
+    && J(q2) === J([{ id: 'q:T1', k: 'queue', t: '排队甲', gone: true }, { id: 'uq', k: 'user', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙', gone: true }]),
+  'Claude：排队的话 (enqueue 出一条 queue，dequeue 去掉最早的，别的操作不带 content 全去掉，空的不算): ' + J(q1) + J(q2));
 }
 
 // ---- Grok (同 test/grokhist 的格式)

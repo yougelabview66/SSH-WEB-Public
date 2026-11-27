@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.2（对话模式：去掉顶上那条和主机设置的勾选，每台设备自己记开关，往上翻藏起输入栏；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.3（对话模式：排队的话显示出来、可以立即发送，惯性中点「回到实时画面」；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.2）
+## 最近完成（v1.84.37 ~ v1.86.3）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -330,6 +330,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 开关每台设备自己记、所有标签一起 (`sshweb.chatMode`；以前按标签记的 `sshweb.chatModes` 里开过的就算开着，读完删掉)：「⋯ 更多 → 对话模式」开 / 关这台设备上所有标签，新开的标签照这个。
   - 往上翻 = 历史画面 (`chatHist`，离最底下 60px 以上)：`#app.chat-hist` 藏起手机的按键栏 + 输入框、电脑的下方输入框 (同 CLI 模式的 `#app.ls-open`)，右下角「回到实时画面」。输入栏藏起来、对话区变高时最下面补一段一样高的空白 (`.ch-pad`)，看着的不动、不被浏览器把滚动位置往上收又碰到底 (不然在「到底 ↔ 藏起」之间来回跳)。回去：点按钮、电脑上 Esc / End / 直接打字 (焦点换到下方输入框，字照常打进去，同 `55-local-scroll.js`)、往下滑到底 (要是往下滑的：浏览器往上收的不算)。
   - 测试 chat：一开始这台设备没开对话模式 (显示终端、没有小条)，从菜单打开、记下 `sshweb.chatMode`；没有顶上那条；下方输入框 Shift+Tab 切模式；连按两下 Alt 换成终端 (按现在的大小排) / 换回；往上翻下方输入框藏起来、点「回到实时画面」出来、直接打字回去且字进了输入框、Esc 回去、滑到底回去；退出后最下面写已退出；主机设置和服务端的主机信息里都没有对话模式；新开的标签也是对话模式；手机往上翻藏起按键栏和输入框、点按钮出来。截图看过电脑、手机。chat、chatparse、btntouch、rename、agentsess、lspanel、attach、desk、mob、keys、keytouch、cliinput、clidirect、copy、tabkey、lift、owner、ownerlock、status、hfloat、side、hostorder、version 两台测试机全部通过。
+- v1.86.3：对话模式两处 (项目负责人 2026-11-28「回到实时画面的按钮在历史画面还没停止时候，点击没反应」「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」)。
+  - 惯性中点「回到实时画面」：按钮浮在滚动区上面、不在它里面，手指按它停不住滚动区的惯性 (iPhone)，跳到最底下以后惯性接着往上滚、又进了历史画面。`chatGoLive`：滚动区 overflow 设成 hidden 两帧 (停惯性) 再跳到底；之后 0.6 秒内手指 / 鼠标 / 滚轮 / 按键没碰过滚动区的滚动当成惯性剩下的，拉回最底下 (`chatOnScroll`)。电脑上 Esc / End / 打字回去也走这里。测试 chat 安卓手机：模拟点了以后还往上滚 0.3 秒，照样回到底、按键栏和输入框出来，之后自己往上翻照样进历史画面 (真 iPhone 的惯性模拟不了，要真机看)。
+  - 排队的话：在测试机上用真的 Claude Code 2.1.319 (假接口慢回 7 秒) 看了：干活时再发一句，屏幕上那条下面写「ctrl+x ctrl+s to send now」，会话文件记 `{"type":"queue-operation","operation":"enqueue","content":"…"}`，轮到它 (这轮做完、或 Ctrl+X Ctrl+S 打断这轮马上发) 记 `dequeue` (不带 content) + 一条 user。`lib/agents/claude.js` 的 chatParse 出 `k: 'queue'` 条目 (id 是 `q:` + enqueue 的时间)，dequeue 时同 id 带 `gone`；往前翻读到的排队条目不给 (`lib/session/chat.js` 的 chatMore)。网页 (`67-chat.js`)：排队的不进列表，记在 `c.queue`，画在最下面 (虚线框「排队中 · 这一轮做完后发送」，最后一条「立即发送」= `keySeq('sendnow')`，点了写「正在发送…」，5 秒没发出去恢复)；发的时候 Agent 在干活的「已发送」写成「排队中」，Claude Code 记了排队就换成排队那条，别的 Agent 等它停下来再按平常的算多久没进对话记录。
+  - 测试：chatparse 加了排队 (enqueue / dequeue / 别的操作 / 空的)；chat 电脑上干活时发一句：先写排队中 → 写进 enqueue 后显示排队那条和「立即发送」→ 点了发 Ctrl+X Ctrl+S、写正在发送 → 写进 dequeue + user 后排队那条去掉、换成正常的一条。chat、chatparse、btntouch、mob、keys、keytouch、desk、lspanel、cliinput、clidirect、attach、copy、lift、tabkey、version 两台测试机全部通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

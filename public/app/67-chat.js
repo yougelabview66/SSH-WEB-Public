@@ -57,10 +57,10 @@
   // ---- 服务端的消息 (格式见 lib/session/chat.js)
   function chatOnMsg(s, m) {
     if (!s.chatMode) return;
-    const c = s.chat ||= { items: [], byId: new Map(), conv: null, more: false, none: '', pending: [], open: new Set() };
+    const c = s.chat ||= { items: [], byId: new Map(), queue: new Map(), conv: null, more: false, none: '', pending: [], open: new Set() };
     if (m.reset) {
       const same = c.conv && m.conv && c.conv.sid === m.conv.sid && c.conv.agent === m.conv.agent && c.conv.file === m.conv.file;
-      c.items = []; c.byId = new Map(); c.more = !!m.more; c.loadingOlder = false;
+      c.items = []; c.byId = new Map(); c.queue = new Map(); c.more = !!m.more; c.loadingOlder = false;
       if (!same) { s.chatKeep = false; c.open = new Set(); }
       c.conv = m.conv; c.none = '';
       for (const it of m.items || []) chatPut(c, it);
@@ -70,13 +70,16 @@
     if ('none' in m) c.none = m.none || '';
     if (m.items && !m.reset) {
       const atEnd = !s.chatHist;
-      for (const it of m.items) { const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t); }
+      for (const it of m.items) {
+        if (it.k === 'queue') { if (!it.gone && !c.queue.has(it.id)) chatDropPending(s, it.t); chatPut(c, it); continue; } // 排队的：画在最下面 (chatRefreshLive)
+        const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
+      }
       if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatToBottom(s); }
     }
     if (m.older) {
       c.loadingOlder = false;
       c.more = !!m.more;
-      const fresh = m.older.filter((it) => !c.byId.has(it.id));
+      const fresh = m.older.filter((it) => !c.byId.has(it.id) && it.k !== 'queue');
       for (const it of fresh) c.byId.set(it.id, it);
       c.items = [...fresh, ...c.items];
       if (s.chatEl) chatPrepend(s, fresh);
@@ -85,12 +88,18 @@
     chatSync(s);
   }
   function chatPut(c, it) {
+    // 排队的话 (Claude Code 的 queue-operation，见 lib/agents/claude.js)：不进列表，还在排的记在 c.queue，发出去了 (gone) 去掉
+    if (it.k === 'queue') { if (it.gone) c.queue.delete(it.id); else c.queue.set(it.id, { ...c.queue.get(it.id), ...it }); return; }
     if (c.byId.has(it.id)) { const i = c.items.findIndex((x) => x.id === it.id); if (i >= 0) c.items[i] = it; }
     else c.items.push(it);
     c.byId.set(it.id, it);
   }
   // Agent 的状态变了 (运行中 / 待选择 / 完成)
-  function chatOnState(s) { if (s.chatView) { chatRefreshLive(s); chatScanSoon(s); } }
+  function chatOnState(s) {
+    // 排队中的那几条 (发的时候 Agent 在干活)：它停下来了还没进对话记录，按平常的算
+    if (s.srvState?.cls !== 'run') for (const p of s.chat?.pending || []) if (p.queued) chatPendingTimer(s, p);
+    if (s.chatView) { chatRefreshLive(s); chatScanSoon(s); }
+  }
 
   // ---- 显示对话还是终端
   const chatWanted = (s) => !!(s.chatMode && s.chat?.conv && !s.chatPeek && (s.chat.conv.live || s.chatKeep));
@@ -140,17 +149,17 @@
     const s = active;
     if (isTouch || !s?.chatView || e.metaKey || e.isComposing) return;
     if (document.querySelector('.overlay:not(.hidden):not(.tab-away)') || e.target.closest?.('input, textarea, [contenteditable]')) return;
-    if (s.chatHist && (e.key === 'Escape' || (e.key === 'End' && !e.shiftKey))) { e.preventDefault(); chatToBottom(s); focusTerm(s); return; }
+    if (s.chatHist && (e.key === 'Escape' || (e.key === 'End' && !e.shiftKey))) { e.preventDefault(); chatGoLive(s); focusTerm(s); return; }
     if (e.ctrlKey || e.altKey || ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button'))) return; // 焦点在按钮上按回车 / 空格是点它
     const seq = e.key.length === 1 ? e.key : { Enter: '\r', Backspace: '\x7f', Escape: '\x1b' }[e.key];
     if (!seq) return;
     if (deskOn) {
       if (!s.chatHist || !(e.key.length === 1 || e.key === 'Backspace')) return;
-      chatToBottom(s);
+      chatGoLive(s);
       dInput.focus({ preventScroll: true }); // 焦点换过去了，这个字由浏览器打进下方输入框
       return;
     }
-    if (s.chatHist) chatToBottom(s);
+    if (s.chatHist) chatGoLive(s);
     e.preventDefault();
     chatPeekTerm(s);
     s.term.focus();
@@ -209,6 +218,9 @@
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
     new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatToBottom(s); }).observe(scroll);
+    // 手指 / 鼠标 / 滚轮碰过滚动区的时间 (刚点了「回到实时画面」之后的滚动是不是自己滑的，见 chatOnScroll)
+    const touched = () => { s.chatTouchAt = performance.now(); };
+    for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) scroll.addEventListener(t, touched, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
     el.addEventListener('click', (e) => chatClick(s, e));
     $('.ch-find input', el).addEventListener('keydown', (e) => {
@@ -368,7 +380,14 @@
     if (!live) return;
     const c = s.chat, st = s.srvState;
     let h = '';
-    for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending"><div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
+    for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending"><div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
+    // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：最后一条带「立即发送」(Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；
+    // 项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」)
+    const qs = c?.conv?.live ? [...c.queue.values()] : [];
+    qs.forEach((q, i) => {
+      const btn = i === qs.length - 1 ? `<button type="button" data-a="sendnow" class="primary"${q.sending ? ' disabled' : ''} title="不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)">${q.sending ? '正在发送…' : '立即发送'}</button>` : '';
+      h += `<div class="ch-item ch-user queued"><div class="ch-bubble">${esc(q.t)}<div class="ch-img ch-qline"><span>排队中 · 这一轮做完后发送</span>${btn}</div></div></div>`;
+    });
     const busy = c?.conv?.live && st?.cls === 'run';
     if (busy) h += `<div class="ch-busy"><span class="ch-spin"></span><span>${esc(s.chatBusyText || st.detail || '运行中')}</span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
@@ -505,7 +524,14 @@
       const ok = await copyText(code);
       b.textContent = ok ? '已复制' : '复制失败';
       setTimeout(() => { b.textContent = '复制'; }, 1200);
-    } else if (a === 'bottom') { chatToBottom(s); focusTerm(s); }
+    } else if (a === 'bottom') { chatGoLive(s); focusTerm(s); }
+    else if (a === 'sendnow') { // 排队的话立即发送 (Claude Code 的 Ctrl+X Ctrl+S，同按键栏「立即发送」，见 28-keys.js)
+      if (inputLocked(s)) return;
+      send(s, { type: 'data', data: keySeq('sendnow', {}) });
+      for (const q of s.chat.queue.values()) q.sending = true;
+      chatRefreshLive(s);
+      setTimeout(() => { for (const q of s.chat?.queue.values() || []) q.sending = false; chatRefreshLive(s); }, 5000); // 5 秒还没发出去：按钮恢复
+    }
     else if (a === 'fprev' || a === 'fnext') chatFindGo(s, a === 'fprev' ? -1 : 1);
     else if (a === 'fclose') chatFindClose(s);
     else if (a === 'opt') chatPick(s, +b.dataset.i);
@@ -522,13 +548,18 @@
   function chatSent(s, text) {
     if (!s.chatView || !s.chat) return;
     if (!text.startsWith('/')) {
-      const p = { t: text };
-      p.timer = setTimeout(() => { p.slow = true; chatRefreshLive(s); p.timer = setTimeout(() => { chatDropPending(s, p.t); chatRefreshLive(s); }, 60000); }, 8000);
+      // Agent 在干活时发的：先写「排队中」(Claude Code 记了排队以后换成上面的排队那条)，等它停下来再按平常的算多久没进对话记录
+      const p = { t: text, queued: s.srvState?.cls === 'run' };
+      if (!p.queued) chatPendingTimer(s, p);
       s.chat.pending.push(p);
     }
     chatRefreshLive(s);
     chatToBottom(s);
     if (text.startsWith('/')) chatScanSoon(s); // 斜杠命令可能弹出选择框 (/model、/resume…)
+  }
+  function chatPendingTimer(s, p) {
+    p.queued = false;
+    p.timer = setTimeout(() => { p.slow = true; chatRefreshLive(s); p.timer = setTimeout(() => { chatDropPending(s, p.t); chatRefreshLive(s); }, 60000); }, 8000);
   }
   // 光标放哪：电脑上下方输入框 (同 CLI 模式；下方输入框关着时没地方放，打字时换成终端，见上面的 keydown)
   function chatFocus(s) {
@@ -546,6 +577,11 @@
     s.chatTop = top;
     if (!s.chatView) return;
     const gap = chatGap(sc);
+    // 刚回到实时画面 (0.6 秒内)、这之后手指 / 滚轮没碰过滚动区：是惯性剩下的那点滚动，拉回最底下 (见 chatGoLive)
+    if (!s.chatHist && gap > 4 && performance.now() - (s.chatLiveAt || -1e9) < 600 && (s.chatTouchAt || -1e9) < s.chatLiveAt) {
+      sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop;
+      return;
+    }
     if (!s.chatHist && gap > 60) chatHistOn(s);
     // 往下滑到底才回去：输入栏藏起来、对话区变高时浏览器把滚动位置往上收 (不是往下)，不算
     else if (s.chatHist && gap < 4 && down) chatHistOff(s);
@@ -567,6 +603,18 @@
     if (active === s) chatAppClass();
     const sc = s.chatScroll;
     sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop;
+  }
+  // 回到实时画面 (按钮、电脑上 Esc / End / 直接打字)。历史画面的惯性还没停时点按钮 (项目负责人「回到实时画面的按钮在历史画面还没停止时候，点击没反应」)：
+  // 按钮浮在滚动区上面、不在它里面，手指按在按钮上停不住滚动区的惯性 (iPhone)，跳到最底下以后惯性接着往上滚、又进了历史画面，看着就是没反应。
+  // 先把滚动区设成不能滚两帧 (overflow: hidden，浏览器停下惯性)，再跳到最底下；之后 0.6 秒内手指 / 滚轮没碰过它的滚动都当成惯性剩下的，拉回最底下
+  // (CLI 模式的历史画面点了是整个关掉，没有这个问题)
+  function chatGoLive(s) {
+    const sc = s.chatScroll;
+    if (!sc) return;
+    s.chatLiveAt = performance.now();
+    sc.style.overflowY = 'hidden';
+    chatToBottom(s);
+    requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowY = ''; if (!s.chatHist) chatToBottom(s); }));
   }
   function chatToBottom(s) {
     const sc = s.chatScroll;
