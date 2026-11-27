@@ -234,9 +234,28 @@
     if (force) return kbSettled(true);
     if (!moved) return;
     kbSettling = true;
-    if (kbAnchor) kbAnchor.s.term.element.style.translate = `0 ${kbAnchor.s.box.clientHeight - kbAnchor.h0}px`;
+    if (kbAnchor) kbAnchor.s.term.element.style.translate = `0 ${kbShift(kbAnchor)}px`;
     clearTimeout(kbSettleT);
     kbSettleT = setTimeout(kbSettled, KB_SETTLE_MS);
+  }
+  // 终端挪多少：挪到改完行数以后字会在的位置 (行高的整数倍)，换上新行数的那一刻字不动。
+  // 以前按输入栏挪了多少就挪多少 (保持离底边原来的距离)：换上新行数后终端区域高度除以行高的零头变了，字往下 / 往上跳几像素
+  // (项目负责人 2026-11-27「输入法完全展开之后，还有一个小的下降的动作」，测试里量到往下 7px)；
+  // 收键盘时更明显：字先跟着输入栏下去，换上新行数时 xterm 在底下加空行、字回到原处，又跳上来一大截。
+  // 照 xterm 改行数的做法算 (Buffer.resize)：变矮先去掉光标下面的行、不够再把上面的滚出去；变高只有光标在最后一行时才从上面补回滚出去的行，
+  // 不然在底下加空行。量不出来时照旧按输入栏挪的距离
+  function kbShift(a) {
+    const s = a.s, t = s.term, b = t.buffer.active, scr = t.element.querySelector('.xterm-screen');
+    const ch = scr && t.rows ? scr.clientHeight / t.rows : 0, d = s.fit.proposeDimensions();
+    if (!ch || !d?.rows) return s.box.clientHeight - a.h0;
+    const r0 = t.rows, r1 = d.rows, below = r0 - 1 - b.cursorY;
+    if (r1 < r0) {
+      // 光标下面画着东西 (Claude Code 的输入框下边线、状态行)：程序会按新的行数重画到最底下 (见 kbSettled)，最后一行对着改完以后的最后一行
+      for (let y = b.cursorY + 1; y < r0; y++) if (b.getLine(b.baseY + y)?.translateToString(true).trim()) return (r1 - r0) * ch;
+      return -Math.max(0, r0 - r1 - below) * ch; // 光标下面是空的 (普通 shell)：照 xterm 先去掉空行
+    }
+    const win = t.options.windowsMode || t.options.windowsPty?.backend !== undefined || t.options.windowsPty?.buildNumber !== undefined;
+    return !win && below === 0 ? Math.min(b.baseY, r1 - r0) * ch : 0; // Windows 主机 (ConPTY) 变高一律在底下加空行
   }
   // 高度停稳了 (或切了标签)：终端回到原位，重新量行列 (变了才告诉服务端)、整屏重画一次。
   // 弹键盘、终端要变矮时不马上在网页上改行数 (kbHold)：xterm 变矮时先删掉光标下面的几行 —— Claude Code 的光标停在输入框里，
