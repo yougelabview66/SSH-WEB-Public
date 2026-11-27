@@ -326,13 +326,17 @@
   // 触屏上手指抬起就算按了，不等 click：另一根手指搭在屏幕上 (拿手机时拇指、手掌碰着)、按得稍久、画面正好在变时浏览器不发 click，
   // 按钮亮了一下却没反应 —— 项目负责人 iPhone 上按 Esc 打断 Claude Code「时好时坏、要按好多次」(同「回到实时画面」，见 55-local-scroll.js)。
   // el 里符合 sel 的按钮：同一根手指在同一个按钮上按下、抬起，中间没挪 10px 以上、scroller 没被左右滑 (在翻按钮) 才算；
-  // 算了就拦下之后的 click (不按两次，也不抢输入框焦点，同上面的 mousedown)。鼠标、键盘 (Enter / 空格) 点的照旧走 click
-  function pressOnRelease(el, sel, onPress, scroller) {
-    const touches = new Map(); // 手指编号 → 按下时的位置、按钮、scroller 滚到哪
+  // 算了就拦下之后的 click (不按两次，也不抢输入框焦点，同上面的 mousedown)。鼠标、键盘 (Enter / 空格) 点的照旧走 click。
+  // all：页面上所有按钮共用的那一份 (见下面的 tapAnyButton)，多几条：别的地方自己处理了 (preventDefault) 的不再点；
+  // 按钮所在的列表刚在滚 (惯性还没停，这一下是让它停住，浏览器也不算点)、按住的时候按钮被滚走了，都不算
+  function pressOnRelease(el, sel, onPress, scroller, all) {
+    const touches = new Map(); // 手指编号 → 按下时的位置、按钮、scroller 滚到哪、按钮在哪
     el.addEventListener('touchstart', (e) => {
       for (const t of e.changedTouches) {
         const b = t.target.closest?.(sel);
-        if (b && el.contains(b)) touches.set(t.identifier, { x: t.clientX, y: t.clientY, b, sl: scroller ? scroller.scrollLeft : 0 });
+        if (!b || !el.contains(b) || (all && (b.matches(all.skip) || all.flinging(b)))) continue;
+        const r = b.getBoundingClientRect();
+        touches.set(t.identifier, { x: t.clientX, y: t.clientY, b, sl: scroller ? scroller.scrollLeft : 0, bx: r.left, by: r.top });
       }
     }, { passive: true });
     el.addEventListener('touchmove', (e) => {
@@ -347,12 +351,28 @@
         const k = touches.get(t.identifier);
         touches.delete(t.identifier);
         if (!k || Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10 || (scroller && Math.abs(scroller.scrollLeft - k.sl) > 2)) continue;
+        if (all) {
+          if (e.defaultPrevented) continue; // 自己处理过了 (按键栏、↵、重连、回到实时画面)
+          const r = k.b.getBoundingClientRect();
+          if (Math.abs(r.left - k.bx) > 2 || Math.abs(r.top - k.by) > 2) continue; // 按住的时候列表滚了
+        }
         if (document.elementFromPoint(t.clientX, t.clientY)?.closest(sel) !== k.b) continue;
         if (e.cancelable) e.preventDefault(); // 浏览器不再补一个 click
         onPress(k.b);
       }
     }, { passive: false });
   }
+  // 页面上所有的按钮都这样 (项目负责人 2026-11-28「历史会话界面点击关闭按钮第一次没有反应，但是选中了按钮，第二次点击才关闭」，
+  // 「所有的按钮过一遍」)：以前只有按键栏、↵、重连、回到实时画面、标签是手指抬起就算，面板的 ×、顶栏按钮、菜单、对话框的按钮都还等 click，
+  // 拿手机时别的手指碰着屏幕就点不动。手指抬起时直接 button.click()，按钮自己的 click 处理照旧 (表单的提交按钮照样提交)。
+  // 不管的：📎 (iPhone 上选照片的菜单和点的时候的预览要浏览器自己的点击，见 index.html)；禁用的按钮 click() 本来就不执行
+  const scrolledAt = new WeakMap(); // 能滚的元素 → 最后一次滚动的时间
+  document.addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolledAt.set(e.target, performance.now()); }, { capture: true, passive: true });
+  const flinging = (b) => {
+    for (let x = b.parentElement; x; x = x.parentElement) if (performance.now() - (scrolledAt.get(x) || -1e9) < 100) return true;
+    return false;
+  };
+  pressOnRelease(document, 'button', (b) => b.click(), null, { skip: '#mAttach', flinging });
   const mkeys = $('#mobileBar .mkeys');
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
   // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)

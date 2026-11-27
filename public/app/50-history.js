@@ -88,6 +88,9 @@
   // 先显示面板 (读到过就先显示上次的)，历史 / 收藏在后台读；「💬 会话历史」选项卡不等它们，马上开始读
   let histLoaded = false, histErr = '', histSeq = 0;
   async function openHistory() {
+    // 「⋯ 更多 → 会话历史」的弹窗开着就先关掉：手机上面板不盖顶栏和按键栏，两个能叠着开，样子差不多，
+    // 点上面那个的 × 关掉后底下那个还在，看着就是「点了没反应，要点第二下」(项目负责人 2026-11-28)
+    closeAgentSessions();
     if (active) histPanel.dataset.tab = active.id; // 手机上同性能监控 (见 tabPanels)
     histPanel.classList.remove('hidden');
     tabPanels(); // 在别的标签上打开过：面板还带着 tab-away (手机上不显示)，要按现在的标签重新判断

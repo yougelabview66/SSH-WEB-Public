@@ -25,6 +25,7 @@
 
   function openAgentSessions(s) {
     closeAgentSessions();
+    $('#history').classList.add('hidden'); // 「🕘 历史」面板开着就先关掉，不叠着开 (见 50-history.js 的 openHistory)
     const el = asEl = document.createElement('div');
     el.className = 'overlay agentsp tab-panel';
     el.dataset.tab = s.id; // 手机上同性能监控 (见 tabPanels)

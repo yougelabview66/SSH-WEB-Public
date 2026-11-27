@@ -20,7 +20,9 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     s.on('pty', (a, r, info) => { rows = info.rows; a(); }); s.on('window-change', (a, r, info) => { rows = info.rows; a && a(); });
     s.on('shell', (a) => {
       const st = a(); shellSt = st;
-      st.on('data', (d) => { got += d; });
+      // 打的字像真的程序那样显示出来 (鼠标上报、按键这些控制序列不显示)：不显示的话服务端发消息时回车要等最多 5 秒
+      // (v1.85.86，见 lib/session/input.js 的 checkEcho)，这期间后面的输入都排在回车后面
+      st.on('data', (d) => { got += d; const t = String(d).replace(/\x1b\[[<\d;]*[A-Za-z~]|\x1b./g, '').replace(/[\x00-\x1f]/g, ''); if (t) st.write(t); });
       // 全屏界面 + 鼠标：按下 / 松开、按住拖动、所有移动都要 (SGR)
       st.write('\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b[H\x1b[2J');
       for (let i = 1; i <= 10; i++) st.write(`agent reply line ${i} hello world\r\n`);
