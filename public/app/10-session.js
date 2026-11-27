@@ -151,8 +151,7 @@
       });
     }
     // 历史视图打开时输入栏藏起来、终端区域变高，先不重新排版 (免得 tmux 整屏重画)，关掉后尺寸又和原来一样
-    // 拖右边栏宽度时先不排，松手再排 (见 66-right-bar.js)；弹 / 收键盘时高度停稳了再排 (kbSettling，见 45-keybar-font.js 的 relayout)
-    s.ro = new ResizeObserver(() => { if (active === s && !s.scrollView && !rbResizing && !kbSettling) s.fit.fit(); });
+    s.ro = new ResizeObserver(() => { if (active === s && !s.scrollView && !rbResizing) s.fit.fit(); }); // 拖右边栏宽度时先不排，松手再排 (见 66-right-bar.js)
     s.ro.observe(s.box);
     s.term.onData((data) => {
       data = filterMouse(data); // 点击时手抖 / 连点两下：不让 tmux 当成拖动选字 / 双击选词 (见 DRAG_PX / DBL_MS)
@@ -463,7 +462,6 @@
         s.lastOut = Date.now();
         if (pipWin && s.lastOut - (lastStatusPaint || 0) > 300) { lastStatusPaint = s.lastOut; renderDeskTabs(); }
         const replay = s.muteOsc52;
-        if (s.kbHold) { kbHoldOut(s, new Uint8Array(ev.data), replay); return; } // 弹键盘：等程序按新的行数重画完再一起换上 (见 45-keybar-font.js)
         if (document.hidden) { holdOut(s, new Uint8Array(ev.data), replay); return; }
         writeOut(s, new Uint8Array(ev.data), replay);
         return;
@@ -868,7 +866,6 @@
   }
   // 还原服务端保存的画面和滚动记录
   function applySnapshot(s, data) {
-    kbDrop(s); // 弹键盘时在等程序重画：攒的都在快照里了
     predClear(s, false);
     s.term.reset();
     // 画完停在最底下：几千行的快照手机上要画好一会儿，期间滚动区被滚上去过的话 xterm 不会跟到底，停在中间的旧画面上
@@ -925,7 +922,7 @@
 
   // 让服务端终端尺寸与当前显示一致 (其他设备可能改过尺寸)
   function syncSize(s) {
-    if (!s.box.clientWidth || s.kbHold) return; // 弹键盘时在等程序重画：新的大小已经发过了，换上时再量 (见 45-keybar-font.js 的 kbRelease)
+    if (!s.box.clientWidth) return;
     if (!s.scrollView) s.fit.fit();
     sendSize(s, s.term.cols, s.term.rows);
   }

@@ -84,7 +84,7 @@
       const redraw = () => {
         if (active !== s) return;
         if (s.webgl) try { s.term.clearTextureAtlas(); } catch {}
-        relayout(true); // 马上量、整屏重画 (不走弹键盘时的「高度停稳了再排」，见 45-keybar-font.js)
+        relayout();
       };
       setTimeout(redraw, 100);
       setTimeout(redraw, 400);
