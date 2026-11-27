@@ -314,6 +314,7 @@
     if (!on || !s) return;
     if (isLocked(s)) return fontToast(s, '别的设备正在用这个标签，先点「在本机继续」', 1800);
     mDirect = s;
+    chatPeekTerm(s); // 对话显示着：先换成终端 (见 67-chat.js)
     $('#mobileBar [data-k=cli]')?.classList.add('on');
     s.term.textarea.removeAttribute('readonly');
     s.term.focus();
@@ -372,7 +373,7 @@
     for (let x = b.parentElement; x; x = x.parentElement) if (performance.now() - (scrolledAt.get(x) || -1e9) < 100) return true;
     return false;
   };
-  pressOnRelease(document, 'button', (b) => b.click(), null, { skip: '#mAttach, .native-tap', flinging }); // .native-tap：对话模式的 📎 (同 #mAttach，见 67-chat.js)
+  pressOnRelease(document, 'button', (b) => b.click(), null, { skip: '#mAttach', flinging });
   const mkeys = $('#mobileBar .mkeys');
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
   // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)

@@ -91,7 +91,7 @@
     }
     revealTab(s.tab);
     tabPanels();
-    chatAppClass(); // 这个标签显示着对话：手机 / 电脑的输入栏藏起来 (对话有自己的输入框，见 67-chat.js)
+    chatAppClass(); // 这个标签显示着对话 (#app.chat-on，见 67-chat.js)
     updateChatMenu();
     s.tab.classList.remove('ring');
     updateSftpBtn();

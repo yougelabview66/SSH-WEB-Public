@@ -49,7 +49,6 @@
     const text = paths.map((x) => (/[\s'"]/.test(x) ? shellQuote(x) : x)).join(' ') + ' ';
     const join = (v, at) => (at > 0 && !/\s/.test(v[at - 1]) ? ' ' : '') + text;
     if (s !== active) { s.draft = (s.draft || '') + join(s.draft || '', (s.draft || '').length); return; } // 传的时候切走了：放进那个标签的草稿
-    if (chatInsert(s, text)) return; // 对话模式：填进对话的输入框 (见 67-chat.js)
     if (cmdMode || (!isTouch && (!deskOn || termDirect))) { s.term.paste(text); return; }
     if (isTouch) {
       const v = mText(), at = Math.max(0, (mInput.selectionStart ?? v.length + 1) - 1);
@@ -68,7 +67,6 @@
   function insertText(s, text) {
     const glue = (v) => (v && !/\n$/.test(v) ? '\n' : '');
     if (s !== active) { s.draft = (s.draft || '') + glue(s.draft || '') + text; return; }
-    if (chatInsert(s, text)) return;
     if (cmdMode || (!isTouch && (!deskOn || termDirect))) { s.term.paste(text); return; }
     if (isTouch) { const v = mText(); setMobileText(v + glue(v) + text); return; }
     const v = dInput.value;

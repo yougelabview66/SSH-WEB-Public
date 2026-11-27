@@ -53,6 +53,7 @@
     send(s, { type: 'data', data, echo: true });
     beginCapture(s); // 记历史等回显，见 checkCapture
     send(s, { type: 'data', data: '\r', gap: ENTER_GAP });
+    if (s.chatView) chatSent(s, text); // 对话模式：进对话记录之前先显示一条「已发送」(见 67-chat.js)
   }
 
   // 命令模式：空输入框里打 / 后，输入逐字直接发给终端，Claude Code 的 / 命令候选列表会在终端里弹出，
@@ -93,6 +94,7 @@
     $('#deskBar').classList.toggle('cmd', on);
     $('#mobileBar').classList.toggle('cmd', on);
     fitPlaceholder();
+    if (active?.chatView) chatScanSoon(active); // 对话模式：最下面跟着显示 / 收起终端画面 (Agent 的命令列表，见 67-chat.js)
   }
 
   function flushCmd() {

@@ -7,7 +7,7 @@
 
   function focusTerm(s) {
     if (isTouch) return;
-    if (s.chatView) return chatFocus(s); // 对话模式：光标在对话的输入框 (见 67-chat.js)
+    if (s.chatView) return chatFocus(s); // 对话模式：终端藏着，光标在下方输入框 (见 67-chat.js)
     if (deskOn) dInput.focus({ preventScroll: true });
     else s.term.focus();
   }

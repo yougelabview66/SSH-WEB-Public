@@ -288,10 +288,9 @@
     if (now - altLast > 400) { altLast = now; return; }
     altLast = 0;
     if (isTouch || !active || document.querySelector('.overlay:not(.hidden):not(.tab-away)')) return;
-    if (active.chatView) return chatFocus(active); // 对话模式：没有下方输入框和终端可切 (见 67-chat.js)
     const inDesk = document.activeElement === dInput;
     if (active.scrollView) closeLocalScroll(active); // 历史视图打开时下方输入框是藏起来的：先回到实时画面，再放回输入框
-    if (inDesk) { active.term.focus(); termDirect = true; }
+    if (inDesk) { chatPeekTerm(active); active.term.focus(); termDirect = true; } // 对话显示着：先换成终端 (见 67-chat.js)
     else if (!deskOn) setDeskOn(true);
     else dInput.focus();
   }, true);

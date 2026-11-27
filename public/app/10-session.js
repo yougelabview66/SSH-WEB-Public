@@ -959,7 +959,7 @@
       b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
       b.addEventListener('mousedown', (e) => e.preventDefault()); // 不抢走输入框焦点
       b.addEventListener('click', () => reconnectPress(s)); // 鼠标、键盘点的
-      (s.chatView && s.chatEl ? s.chatEl : s.box).appendChild(b); // 对话显示着时放在对话里 (终端框藏着，见 67-chat.js)
+      (chatMainEl(s) || s.box).appendChild(b); // 对话显示着时放在对话里 (终端框藏着，见 67-chat.js)
       s.reconnectBtn = b;
     }
     clearTimeout(s.connHintTimer); s.connHintTimer = 0;

@@ -2,9 +2,11 @@
 // 对话模式 (v1.86.0，public/app/67-chat.js + lib/session/chat.js)：主机参数勾了「对话模式」，标签里 Claude Code 在跑时显示成聊天界面。
 // 模拟主机：shell 画一个像 Claude Code 的屏幕 (输入框、模式行，可以切成在干活、确认框)，打的字照样显示；SFTP 在 home 下 (服务端读会话文件)；
 // 钩子事件从读 hook.log 的通道发。会话文件 1MB 多 (前面 2600 轮)，打开时只读最后 1MB，往上翻再读前面的。
-// 查：对话的样子 (你说的话、回复、工具、改动、代码块复制)、实时追加、输入框发消息 (照样打进终端)、停止、模式、确认框做成按钮、
-// 对话模式下改窗口大小终端不改行数、看终端 / 回到对话、「⋯ 更多 → 对话模式」开关 (没有「会话历史」了)、往上翻、搜索、Agent 退出后显示终端、
-// 主机设置里的勾选框；手机 (Pixel 7)：输入栏藏起来、对话的输入框发消息、窗口变矮 (键盘弹出) 终端不改行数；iPhone (WebKit)：画得出来、发得出去
+// 查：对话的样子 (你说的话、回复、工具、改动、代码块复制)、实时追加、下方输入框发消息 (同 CLI 模式，照样打进终端)、Esc、模式、命令模式的终端画面、
+// 确认框做成按钮、对话模式下改窗口大小终端不改行数、看终端 / 回到对话、「⋯ 更多 → 对话模式」开关 (没有「会话历史」了、只打一个勾)、往上翻、
+// 「回到实时画面」、搜索、连按两下 Alt 切到终端 / 切回、Agent 退出后显示终端、主机设置里的勾选框；
+// 手机 (Pixel 7)：按键栏和输入框照旧、发消息、按键栏 Esc、窗口变矮 (键盘弹出) 终端不改行数且对话还在最下面、「⇄ CLI」切到终端 / 切回、复制面板；
+// iPhone (WebKit)：画得出来、发得出去 (v1.86.1 起输入用下方输入栏，项目负责人「输入框到上方的按钮这些都参考 Cli 模式，不要变动」)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -145,7 +147,7 @@ run(async () => {
     up = true; redraw();
     emit({ hook_event_name: 'SessionStart', source: 'startup' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
-    ok(await shown(p, '.term.active .chat') && !(await shown(p, '.term.active .term-box')) && !(await shown(p, '#deskBar')), `${who}：Claude Code 起来了：换成对话，终端和下方输入框藏起来`);
+    ok(await shown(p, '.term.active .chat') && !(await shown(p, '.term.active .term-box')) && await shown(p, '#deskBar') && !(await p.locator('.term.active .ch-input').count()), `${who}：Claude Code 起来了：换成对话，终端藏起来，下方输入框照旧 (对话里没有自己的输入框)`);
     const users = await texts(p, '.term.active .ch-user .ch-bubble');
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
@@ -171,12 +173,12 @@ run(async () => {
     await waitFor(p, () => !document.querySelector('.term.active .ch-tool.st-run'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-tool.st-run').count()), `${who}：有了结果变成 ✓`);
 
-    // 输入框发消息：照样打进终端 (回车等显示出来再写)，进了对话记录前先显示「已发送」
+    // 下方输入框发消息：照样打进终端 (回车等显示出来再写)，进了对话记录前先显示「已发送」
     got = '';
-    await p.locator('.term.active .ch-input').click();
+    await p.locator('#dInput').click();
     await p.keyboard.type('hello chat'); await p.keyboard.press('Enter'); await wait(800);
-    ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
-    ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('.term.active .ch-input').inputValue() === '', `${who}：发出去后输入框清空、先显示一条还没进对话记录的`);
+    ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：下方输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
+    ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('#dInput').inputValue() === '', `${who}：发出去后输入框清空、对话里先显示一条还没进对话记录的`);
     add(U('hello chat'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
@@ -185,13 +187,19 @@ run(async () => {
     busy = true; redraw();
     emit({ hook_event_name: 'UserPromptSubmit', prompt: 'hello chat' }); await wait(1200);
     ok(/运行中/.test(await p.locator('.term.active .ch-state').textContent()) && /Spinning/.test(await p.locator('.term.active .ch-busy').textContent().catch(() => '')), `${who}：在干活：顶上写运行中，最下面写终端状态行里的`);
-    ok((await p.locator('.term.active .ch-send').textContent()) === '■', `${who}：输入框空着时发送按钮变成停止`);
-    got = ''; await p.locator('.term.active .ch-send').click(); await wait(300);
-    ok(got === '\x1b', `${who}：点停止 = 按 Esc: ${JSON.stringify(got)}`);
+    got = ''; await p.locator('#dInput').press('Escape'); await wait(300);
+    ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     // 模式：读终端最下面的模式行，点了按 Shift+Tab
-    ok((await p.locator('.term.active [data-a=mode]').textContent()) === '自动', `${who}：输入框下面显示模式「自动」`);
-    got = ''; await p.locator('.term.active [data-a=mode]').click(); await wait(300);
+    ok((await p.locator('.term.active .ch-head [data-a=mode]').textContent()) === '自动', `${who}：顶上显示模式「自动」`);
+    got = ''; await p.locator('.term.active .ch-head [data-a=mode]').click(); await wait(300);
     ok(got === '\x1b[Z', `${who}：点模式 = Shift+Tab: ${JSON.stringify(got)}`);
+    ok(await p.evaluate(() => document.activeElement?.id === 'dInput'), `${who}：点顶上的按钮不抢下方输入框的焦点`);
+    // 命令模式：空输入框打 / 字直接进终端 (同 CLI 模式)，终端藏着，对话最下面跟着显示终端画面 (Agent 的命令列表在那里)
+    got = ''; await p.keyboard.type('/'); await wait(600);
+    const cmdv = await p.locator('.term.active .ch-cmdview pre').textContent().catch(() => '');
+    ok(got === '/' && /❯ \//.test(cmdv) && /auto mode on/.test(cmdv), `${who}：打 / 进命令模式，对话最下面显示终端画面: ${JSON.stringify(got)} ${JSON.stringify(cmdv)}`);
+    await p.keyboard.press('Escape'); await wait(500);
+    ok(!(await p.locator('.term.active .ch-cmdview').count()), `${who}：Esc 退出命令模式，终端画面收起`);
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -211,16 +219,17 @@ run(async () => {
     await p.setViewportSize({ width: 1000, height: 640 }); await wait(1200);
     ok(wc === wc0, `${who}：显示对话时改窗口大小，终端不改行数 (主机收到改大小 ${wc - wc0} 次)`);
     // 看终端：终端出来、按现在的大小排；左上角「回到对话」
-    await p.locator('.term.active .ch-tools [data-a=term]').click(); await wait(800);
+    await p.locator('.term.active .ch-head [data-a=term]').click(); await wait(800);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && wc > wc0, `${who}：点「终端」：看原样的终端，按现在的大小排了 (改大小 ${wc - wc0} 次)`);
     ok(/回到对话/.test(await p.locator('.term.active .chat-chip').textContent()), `${who}：终端左上角「回到对话」`);
     await p.locator('.term.active .chat-chip').click(); await wait(400);
     ok(await shown(p, '.term.active .chat'), `${who}：点了回到对话`);
 
-    // 「⋯ 更多」：没有「会话历史」了，最后是「对话模式」(打勾)
+    // 「⋯ 更多」：没有「会话历史」了，最后是「对话模式」(开着打一个勾：同别的开关，只有 ::after 画的那个)
     await p.click('#btnMore');
     const items = await texts(p, '#morePop .mitem');
-    ok(!(await p.locator('#btnSessions').count()) && /对话模式/.test(items.at(-1)) && /✓/.test(items.at(-1)), `${who}：更多菜单里没有会话历史，最后一个是对话模式 (开着打勾): ${JSON.stringify(items)}`);
+    const ticks = await p.evaluate(() => { const b = document.getElementById('btnChat'); return (b.textContent.match(/✓/g) || []).length + (getComputedStyle(b, '::after').content.match(/✓/g) || []).length; });
+    ok(!(await p.locator('#btnSessions').count()) && /对话模式/.test(items.at(-1)) && ticks === 1, `${who}：更多菜单里没有会话历史，最后一个是对话模式 (开着打 ${ticks} 个勾): ${JSON.stringify(items)}`);
     await p.click('#btnChat'); await wait(600);
     ok(await shown(p, '.term.active .term-box') && !(await p.locator('.term.active .chat').count()) && !(await p.locator('.term.active .chat-chip').count()), `${who}：关掉对话模式：回到终端，没有小条`);
     await p.click('#btnMore'); await p.click('#btnChat');
@@ -237,13 +246,24 @@ run(async () => {
     }
     const firstU = (await texts(p, '.term.active .ch-items .ch-user .ch-bubble'))[0];
     ok(firstU === '第 1 轮的问题', `${who}：往上翻读到了文件最前面: ${firstU}`);
+    ok(await shown(p, '.term.active .ch-bottom') && /回到实时画面/.test(await p.locator('.term.active .ch-bottom').textContent()), `${who}：往上翻着：右下角「回到实时画面」(同 CLI 模式)`);
     // 搜索：Ctrl+Shift+F 在对话里找
-    await p.locator('.term.active .ch-input').click();
+    await p.locator('#dInput').click();
     await p.keyboard.press('Control+Shift+F');
     ok(await shown(p, '.term.active .ch-find'), `${who}：Ctrl+Shift+F 打开对话里的搜索`);
     await p.keyboard.type('第 7 轮的问题'); await p.keyboard.press('Enter'); await wait(300);
     ok((await texts(p, '.term.active .ch-hit')).join() === '第 7 轮的问题', `${who}：找到并跳过去: ${await texts(p, '.term.active .ch-hit')}`);
     await p.keyboard.press('Escape');
+    // 回到实时画面：滚到最下面，按钮收起，光标回到下方输入框
+    await p.locator('.term.active .ch-bottom').click(); await wait(300);
+    const atEnd = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60; });
+    ok(atEnd && !(await shown(p, '.term.active .ch-bottom')) && await p.evaluate(() => document.activeElement?.id === 'dInput'), `${who}：点「回到实时画面」：到了最下面、按钮收起、光标在下方输入框`);
+    // 连按两下 Alt：光标切到终端里直接打字 (同 CLI 模式)，对话显示着就先换成终端；再连按两下回到下方输入框、换回对话
+    await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(500);
+    ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && await p.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea'))
+      && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：连按两下 Alt：换成终端、光标在终端里，左上角「回到对话」`);
+    await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(500);
+    ok(await shown(p, '.term.active .chat') && await p.evaluate(() => document.activeElement?.id === 'dInput'), `${who}：再连按两下 Alt：光标回到下方输入框，换回对话`);
 
     // Agent 退出：显示终端，左上角「看刚才的对话」
     up = false; redraw(); // 退出了：回到 shell 提示符
@@ -267,18 +287,31 @@ run(async () => {
     up = true; redraw();
     emit({ hook_event_name: 'SessionStart', source: 'resume' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
-    ok(await shown(p, '.term.active .chat') && !(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-input'), `${who}：显示对话，手机输入栏藏起来，用对话的输入框`);
+    ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
+      `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';
-    await p.tap('.term.active .ch-input'); await p.keyboard.type('from phone'); await p.tap('.term.active .ch-send'); await wait(800);
-    ok(got.startsWith('from phone') && got.endsWith('\r'), `${who}：点发送：打进了终端: ${JSON.stringify(got)}`);
-    // 键盘弹出 (窗口变矮)：终端不改行数，输入框还在屏幕里
+    await p.tap('#mInput'); await p.keyboard.type('from phone'); await p.tap('#mForm button[type=submit]'); await wait(800);
+    ok(got.startsWith('from phone') && got.endsWith('\r') && await p.locator('.term.active .ch-user.pending').count() === 1, `${who}：点 ↵：打进了终端，对话里先显示一条已发送: ${JSON.stringify(got)}`);
+    got = ''; await p.tap('#mobileBar .mkeys button[data-k=esc]'); await wait(300);
+    ok(got === '\x1b', `${who}：按键栏 Esc 照样发给终端: ${JSON.stringify(got)}`);
+    // 键盘弹出 (窗口变矮)：终端不改行数，输入栏还在屏幕里，对话还在最下面
     const wc0 = wc;
-    await p.tap('.term.active .ch-input');
+    await p.tap('#mInput');
     await p.setViewportSize({ width: 412, height: 480 }); await wait(1000);
-    const box = await p.locator('.term.active .ch-compose').boundingBox();
-    ok(wc === wc0 && box && box.y + box.height <= 481, `${who}：窗口变矮 (键盘弹出)：主机上没改大小 (${wc - wc0} 次)，输入框在屏幕里 (${box && Math.round(box.y + box.height)})`);
+    const box = await p.locator('#mobileBar').boundingBox();
+    const bottom = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60; });
+    ok(wc === wc0 && box && box.y + box.height <= 481 && await bottom(), `${who}：窗口变矮 (键盘弹出)：主机上没改大小 (${wc - wc0} 次)，输入栏在屏幕里 (${box && Math.round(box.y + box.height)})，对话还在最下面`);
     await p.setViewportSize({ width: 412, height: 839 }); await wait(800);
     ok(wc === wc0, `${who}：窗口变回去：主机上还是没改大小 (${wc - wc0} 次)`);
+    // 复制面板 (按键栏「复制」，同 CLI 模式)：里面是终端的字
+    await p.tap('#mobileBar .mkeys button[data-k=copy]'); await wait(400);
+    ok(await shown(p, '#copyPanel') && /这是 Claude 画在终端里的回答/.test(await p.locator('#copyText').textContent()), `${who}：按键栏「复制」打开复制面板，是终端里的字`);
+    await p.tap('#copyClose'); await wait(300);
+    // ⇄ CLI：光标切到终端 (对话显示着就先换成终端)；点下方输入框切回、换回对话
+    await p.tap('#mobileBar .mkeys button[data-k=cli]'); await wait(600);
+    ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：点「⇄ CLI」：换成终端`);
+    await p.tap('#mInput'); await wait(600);
+    ok(await shown(p, '.term.active .chat'), `${who}：点下方输入框：切回、换回对话`);
     await ctx.close();
   }
 
@@ -290,7 +323,7 @@ run(async () => {
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
     ok(await shown(p, '.term.active .chat') && (await texts(p, '.term.active .ch-user .ch-bubble')).includes('hello chat'), `${who}：对话画出来了`);
     got = '';
-    await p.tap('.term.active .ch-input'); await p.keyboard.type('from iphone'); await p.tap('.term.active .ch-send'); await wait(800);
+    await p.tap('#mInput'); await p.keyboard.type('from iphone'); await p.tap('#mForm button[type=submit]'); await wait(800);
     ok(got.startsWith('from iphone') && got.endsWith('\r'), `${who}：点发送：打进了终端: ${JSON.stringify(got)}`);
     await ctx.close();
   }

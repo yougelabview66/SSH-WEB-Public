@@ -1,8 +1,10 @@
   // ------------------------------------------------------------ 对话模式 (v1.86.0)
-  // Agent 照样在终端里跑，这个标签的终端上面盖一层聊天界面 (服务端读 Agent 的会话文件，见 lib/session/chat.js)：
+  // Agent 照样在终端里跑，这个标签的终端换成聊天界面 (服务端读 Agent 的会话文件，见 lib/session/chat.js)：
   // 你说的话、回复 (Markdown)、思考、用的工具 (命令、输出、改动)、斜杠命令、压缩、打断……，往上翻整段对话 (不限行数)。
-  // 输入框的字照样打进终端 (submitText：回车等显示出来再写，见 35-desk-input.js)；要你选的时候从终端屏幕上读出选项做成按钮，
-  // 读不出来的显示终端画面 + 方向键 / 回车 / Esc；随时点「终端」看原样的终端。
+  // 输入照样用下方输入栏 (手机的按键栏 + 输入框、电脑的输入框，和 CLI 模式一模一样，v1.86.1 起；项目负责人 2026-11-28
+  // 「输入框到上方的按钮这些都参考 Cli 模式，不要变动」)，发出去的话先显示一条「已发送」(chatSent)；空输入框打 / 进命令模式时
+  // 终端藏着看不到 Agent 的命令列表，对话最下面跟着显示终端画面。要你选的时候从终端屏幕上读出选项做成按钮，
+  // 读不出来的显示终端画面 + 方向键 / 回车 / Esc；随时点左上角「终端」看原样的终端。往上翻着时右下角「回到实时画面」(同 CLI 模式)。
   // 对话模式下终端藏在后面、尺寸不动 (10-session.js 的 fit 外面那层)：手机弹 / 收输入法只是网页变矮，终端不改行数、Agent 不重画。
   // 开关：主机参数「对话模式」= 这台主机新开的标签默认开；「⋯ 更多 → 对话模式」开 / 关当前标签 (每台设备各自记，sshweb.chatModes)。
   // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左上角一个小条；Agent 起来了自动换成对话
@@ -26,13 +28,12 @@
     chatSync(s);
     updateChatMenu();
   }
-  // 「⋯ 更多 → 对话模式」：显示开着没有
+  // 「⋯ 更多 → 对话模式」：开着时打勾 (同菜单里别的开关：.on 的 ::after 画 ✓，见 style.css)
   function updateChatMenu() {
     const b = $('#btnChat');
     if (!b) return;
     b.disabled = !active?.sid;
     b.classList.toggle('on', !!active?.chatMode);
-    b.querySelector('.ck').textContent = active?.chatMode ? '✓' : '';
   }
   $('#btnChat')?.addEventListener('click', () => { if (active?.sid) setChatMode(active, !active.chatMode); });
 
@@ -61,7 +62,7 @@
     if (m.items && !m.reset) {
       const atEnd = chatAtBottom(s);
       for (const it of m.items) { const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t); }
-      if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatToBottom(s); else chatNewPill(s, true); }
+      if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatToBottom(s); }
     }
     if (m.older) {
       c.loadingOlder = false;
@@ -91,14 +92,14 @@
     chatChip(s);
     // 对话放在终端框旁边 (不放进去：终端框上挂着滑动、长按、滚轮开历史画面、点一下弹键盘这些)，显示对话时终端框整个藏起来
     // (display: none：xterm 自己停下不画，输出照样收)；右下角的连接状态挪到对话里
-    const wasFocus = s.box.contains(document.activeElement) || document.activeElement === dInput;
+    const wasFocus = s.box.contains(document.activeElement);
     if (want) {
       chatBuild(s);
       s.chatEl.classList.remove('hidden');
       s.box.classList.add('chat-hide');
-      if (s.reconnectBtn) s.chatEl.appendChild(s.reconnectBtn);
+      if (s.reconnectBtn) $('.ch-main', s.chatEl).appendChild(s.reconnectBtn);
       chatRenderAll(s);
-      if (active === s && !isTouch && wasFocus) chatFocus(s);
+      if (active === s && wasFocus) chatFocus(s); // 光标在终端里 (连按两下 Alt 切过去的)：终端藏起来了，回到下方输入框
     } else {
       s.chatEl?.classList.add('hidden');
       s.box.classList.remove('chat-hide');
@@ -112,6 +113,28 @@
     $('#app').classList.toggle('chat-on', !!active?.chatView);
     updateMobileBar();
   }
+  // 连接状态按钮放哪 (10-session.js 的 showReconnect)：对话显示着时放在对话里
+  const chatMainEl = (s) => (s.chatView && s.chatEl ? $('.ch-main', s.chatEl) : null);
+  // 光标切到终端里直接打字 (手机「⇄ CLI」、电脑连按两下 Alt，见 30-mobile-input.js / 70-tabs-shortcuts.js)：对话显示着时先换成终端
+  // (终端藏着打不进去)；光标回到下方输入框时换回对话 (同 CLI 模式切回下方输入框)
+  function chatPeekTerm(s) {
+    if (!s?.chatView) return;
+    s.chatPeek = 'direct';
+    chatSync(s);
+  }
+  for (const el of [dInput, mInput]) el.addEventListener('focus', () => { if (active?.chatPeek === 'direct') { active.chatPeek = false; chatSync(active); } });
+  // 电脑上关了下方输入框 (在终端里直接打字) 时：对话显示着、焦点不在输入框里打字 → 换成终端，这个键照常打进去
+  window.addEventListener('keydown', (e) => {
+    const s = active;
+    if (isTouch || deskOn || !s?.chatView || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (document.querySelector('.overlay:not(.hidden):not(.tab-away)') || e.target.closest?.('input, textarea, [contenteditable]')) return;
+    const seq = e.key.length === 1 ? e.key : { Enter: '\r', Backspace: '\x7f', Escape: '\x1b' }[e.key];
+    if (!seq || ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button'))) return; // 焦点在按钮上按回车 / 空格是点它
+    e.preventDefault();
+    chatPeekTerm(s);
+    s.term.focus();
+    if (!inputLocked(s)) send(s, { type: 'data', data: seq });
+  }, true);
   // 终端左上角的小条：对话模式开着、现在显示的是终端时
   function chatChip(s) {
     const c = s.chat;
@@ -149,67 +172,34 @@
     if (s.chatEl) return;
     const el = s.chatEl = document.createElement('div');
     el.className = 'chat hidden';
-    // 顶上只写信息 (电脑上主机状态卡片浮在右上角，会盖住这里)，按钮都在输入框下面那排
-    el.innerHTML = `<div class="ch-head"><span class="ch-agent"></span><span class="ch-title"></span><span class="ch-state"></span></div>
+    // 顶上一条：「终端」(看原样的终端) + Agent + 状态 + 模式 + 标题。按钮放左边：电脑上主机状态卡片浮在右上角，会盖住右边。
+    // 没有自己的输入框：输入用下方输入栏 (同 CLI 模式)；别的设备在用时最下面一条「在本机继续」(终端里的那个弹窗被对话盖住了)
+    el.innerHTML = `<div class="ch-head"><button type="button" data-a="term" title="看原样的终端 (对话模式不关，点左上角「回到对话」回来)">终端</button>
+        <span class="ch-agent"></span><span class="ch-state"></span><button type="button" data-a="mode" class="hidden" title="切换模式 (Shift+Tab)"></button><span class="ch-title"></span></div>
       <div class="ch-find hidden"><input type="search" placeholder="在对话里找…" enterkeyhint="search" spellcheck="false" autocomplete="off" autocapitalize="off"><span class="ch-find-n"></span>
         <button type="button" data-a="fprev" title="上一个">↑</button><button type="button" data-a="fnext" title="下一个">↓</button><button type="button" data-a="fclose" title="关闭" aria-label="关闭">×</button></div>
-      <div class="ch-scroll"><div class="ch-list"><div class="ch-more hidden">加载更早的…</div><div class="ch-items"></div><div class="ch-live"></div></div></div>
-      <button type="button" class="ch-newpill hidden">↓ 新消息</button>
-      <div class="ch-lock hidden"><span class="ch-lock-t"></span><button type="button" class="primary" data-a="claim">在本机继续</button></div>
-      <div class="ch-compose">
-        <div class="ch-slash hidden"></div>
-        <div class="ch-keys hidden"></div>
-        <div class="ch-box">
-          ${isTouch ? '<div class="ch-input" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="输入框" enterkeyhint="send" autocorrect="off" autocapitalize="off" spellcheck="false" data-form-type="other" data-1p-ignore data-lpignore="true" data-bwignore></div>'
-    : '<textarea class="ch-input" rows="1" autocomplete="off" spellcheck="false"></textarea>'}
-          <div class="ch-tools">
-            <button type="button" data-a="attach" class="ch-attach native-tap" title="发送图片 / 文件 (传到主机，路径填进来)" aria-label="发送图片 / 文件"><img alt="" draggable="false" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></button>
-            <button type="button" data-a="slash" title="斜杠命令">/</button>
-            <button type="button" data-a="mode" class="hidden" title="切换模式 (Shift+Tab)"></button>
-            <button type="button" data-a="keys" title="按键：Esc、方向键、回车……">按键</button>
-            <button type="button" data-a="find" title="在对话里找 (Ctrl+Shift+F)">🔍</button>
-            <button type="button" data-a="term" title="看原样的终端 (对话模式不关，点左上角「回到对话」回来)">终端</button>
-            <span class="sp"></span>
-            <button type="button" data-a="send" class="primary ch-send" title="发送 (Enter)">↑</button>
-          </div>
-        </div>
-      </div>`;
+      <div class="ch-main"><div class="ch-scroll"><div class="ch-list"><div class="ch-more hidden">加载更早的…</div><div class="ch-items"></div><div class="ch-live"></div></div></div>
+        <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>
+      <div class="ch-lock hidden"><span class="ch-lock-t"></span><button type="button" class="primary" data-a="claim">在本机继续</button></div>`;
     s.box.after(el);
-    const input = s.chatInput = $('.ch-input', el);
-    if (isTouch) makeTextbox(input);
-    input.placeholder = '';
-    const ph = () => { input.dataset.placeholder = `给 ${chatName(s)} 发消息${isTouch ? '' : ' · Enter 发送 · Shift+Enter 换行'}`; if (!isTouch) input.placeholder = input.dataset.placeholder; };
-    ph(); s.chatPh = ph;
     const scroll = s.chatScroll = $('.ch-scroll', el);
+    s.chatStick = true;
     scroll.addEventListener('scroll', () => {
       if (scroll.scrollTop < 300) chatLoadOlder(s);
-      if (chatAtBottom(s)) chatNewPill(s, false);
+      chatStickNow(s);
     }, { passive: true });
+    // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：原来在最下面的还在最下面
+    new ResizeObserver(() => { if (s.chatStick && s.chatView) chatToBottom(s); }).observe(scroll);
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-head button, .ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
     el.addEventListener('click', (e) => chatClick(s, e));
-    input.addEventListener('keydown', (e) => chatKey(s, e));
-    // 手机键盘上的「发送」：有的输入法不发回车键，直接插一个换行 (同手机输入栏，见 30-mobile-input.js)；Shift+回车 (实体键盘) 照样换行
-    let shiftEnter = false;
-    input.addEventListener('keydown', (e) => { shiftEnter = e.key === 'Enter' && e.shiftKey; }, true);
-    if (isTouch) input.addEventListener('beforeinput', (e) => {
-      if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && !e.isComposing && !shiftEnter) { e.preventDefault(); chatSendNow(s); }
-    });
-    input.addEventListener('input', () => { chatAutosize(s); chatSlash(s); chatRefreshSend(s); });
-    input.addEventListener('paste', (e) => { // 粘贴截图 / 文件：传到主机 (同下方输入框，见 62-attach.js)
-      const cd = e.clipboardData;
-      if (!cd?.files.length || [...cd.types].includes('text/plain')) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      attachFiles(cd.files);
-    });
     $('.ch-find input', el).addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); chatFindGo(s, e.shiftKey ? -1 : 1); }
       if (e.key === 'Escape') { e.preventDefault(); chatFindClose(s); }
     });
     $('.ch-find input', el).addEventListener('input', () => { s.chatFind = null; $('.ch-find-n', el).textContent = ''; });
     s.term.onWriteParsed(() => { if (s.chatView) chatScanSoon(s); });
-    chatKeysRender(s);
     chatHead(s);
   }
-  const chatName = (s) => chatAgent(s.chat?.conv?.agent).name || 'Agent';
 
   function chatHead(s) {
     const el = s.chatEl;
@@ -223,12 +213,10 @@
     const pill = $('.ch-state', el);
     pill.className = `ch-state ${cls}`;
     pill.textContent = lab;
-    s.chatPh?.();
     // 别的设备在用：输入框上面一条「在本机继续」(终端里的那个弹窗被对话盖住了)
     const lock = $('.ch-lock', el), locked = s.mine === false && !!s.ownerNotice;
     lock.classList.toggle('hidden', !locked);
     if (locked) $('.ch-lock-t', el).textContent = s.ownerOnline === false ? `${s.ownerName || '另一台设备'}已断开` : `正在${s.ownerName || '另一台设备'}上使用`;
-    chatRefreshSend(s);
   }
 
   // 整个列表重画 (换了对话、刚打开)：最后 CHAT_FIRST 条
@@ -364,7 +352,7 @@
     }
   }
 
-  // 列表最下面：还没进对话记录的、刚发的话；正在干活；要你选的
+  // 列表最下面：还没进对话记录的、刚发的话；正在干活；命令模式的终端画面；要你选的
   function chatRefreshLive(s) {
     const live = s.chatEl && $('.ch-live', s.chatEl);
     if (!live) return;
@@ -373,6 +361,8 @@
     for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending"><div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
     const busy = c?.conv?.live && st?.cls === 'run';
     if (busy) h += `<div class="ch-busy"><span class="ch-spin"></span><span>${esc(s.chatBusyText || st.detail || '运行中')}</span></div>`;
+    // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
+    if (cmdMode?.s === s && c?.conv?.live) h += `<div class="ch-wait ch-cmdview"><div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(chatCmdRows(s))}</pre></div>`;
     const w = s.chatWait;
     if (w && c?.conv?.live) {
       h += `<div class="ch-wait"><div class="ch-wait-q">${esc(w.q || '需要你选择')}</div>`;
@@ -383,8 +373,17 @@
       if (s.chatSnapOpen) h += `<pre class="ch-snap">${esc(w.snap)}</pre>`;
       h += '</div>';
     }
-    if (live.innerHTML !== h) live.innerHTML = h;
-    chatRefreshSend(s);
+    if (live.innerHTML !== h) {
+      const stick = s.chatStick;
+      live.innerHTML = h;
+      if (stick) chatToBottom(s);
+    }
+  }
+  function chatCmdRows(s) {
+    const rows = chatScreen(s), y = s.term.buffer.active.cursorY;
+    const out = rows.slice(Math.max(0, y - 1), y + 16);
+    while (out.length && !out.at(-1).trim()) out.pop();
+    return out.join('\n');
   }
   function chatDropPending(s, t) {
     const c = s.chat;
@@ -418,7 +417,7 @@
     s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n') } : null);
     if (s.chatWait && !w) s.chatSnapOpen = true;
     chatRefreshLive(s);
-    if (s.chatWait && chatAtBottom(s, 200)) chatToBottom(s);
+    if ((s.chatWait || cmdMode?.s === s) && chatAtBottom(s, 200)) chatToBottom(s);
   }
   // 屏幕最下面的选择框：「❯」(Codex 是「›」) 指着的那一项 + 同样缩进的几项；更深的缩进是上一项的说明 / 续行。
   // 输入框那一行 (上下都是横线) 不算；下面要有「Enter to select / ↑↓ to navigate / Esc to cancel」这类提示
@@ -500,17 +499,11 @@
       const ok = await copyText(code);
       b.textContent = ok ? '已复制' : '复制失败';
       setTimeout(() => { b.textContent = '复制'; }, 1200);
-    } else if (a === 'term') { s.chatPeek = true; chatSync(s); if (!isTouch) s.term.focus(); }
-    else if (a === 'find') chatSearch(s);
+    } else if (a === 'term') { s.chatPeek = true; chatSync(s); focusTerm(s); }
+    else if (a === 'bottom') { chatToBottom(s); focusTerm(s); }
     else if (a === 'fprev' || a === 'fnext') chatFindGo(s, a === 'fprev' ? -1 : 1);
     else if (a === 'fclose') chatFindClose(s);
-    else if (a === 'send') chatSendNow(s);
-    else if (a === 'attach') pickFiles();
-    else if (a === 'slash') { if (!s.chatInput.value) { s.chatInput.value = '/'; chatAutosize(s); } chatSlash(s, true); s.chatInput.focus(); }
-    else if (a === 'slashpick') { s.chatInput.value = b.dataset.c + ' '; chatAutosize(s); $('.ch-slash', s.chatEl).classList.add('hidden'); s.chatInput.focus(); chatRefreshSend(s); }
     else if (a === 'mode') { if (!inputLocked(s)) send(s, { type: 'data', data: '\x1b[Z' }); }
-    else if (a === 'keys') { $('.ch-keys', s.chatEl).classList.toggle('hidden'); b.classList.toggle('on'); }
-    else if (a === 'key') { if (!inputLocked(s)) send(s, { type: 'data', data: b.dataset.seq ?? keySeq(b.dataset.k, {}) }); }
     else if (a === 'opt') chatPick(s, +b.dataset.i);
     else if (a === 'wkey') { if (!inputLocked(s)) send(s, { type: 'data', data: keySeq(b.dataset.k, {}) }); chatScanSoon(s); }
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }
@@ -521,111 +514,31 @@
     }
   }
 
-  // ---- 输入框
-  function chatKey(s, e) {
-    const input = s.chatInput;
-    const slash = $('.ch-slash', s.chatEl);
-    if (!slash.classList.contains('hidden') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab')) {
-      e.preventDefault();
-      const bs = [...slash.querySelectorAll('button')];
-      let i = bs.findIndex((x) => x.classList.contains('sel'));
-      if (e.key === 'Tab' && i >= 0) { bs[i].click(); return; }
-      i = (i + (e.key === 'ArrowUp' ? -1 : 1) + bs.length) % bs.length;
-      bs.forEach((x, k) => x.classList.toggle('sel', k === i));
-      return;
+  // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」
+  function chatSent(s, text) {
+    if (!s.chatView || !s.chat) return;
+    if (!text.startsWith('/')) {
+      const p = { t: text };
+      p.timer = setTimeout(() => { p.slow = true; chatRefreshLive(s); p.timer = setTimeout(() => { chatDropPending(s, p.t); chatRefreshLive(s); }, 60000); }, 8000);
+      s.chat.pending.push(p);
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault();
-      const sel = slash.classList.contains('hidden') ? null : slash.querySelector('button.sel');
-      if (sel && !/\s/.test(input.value.trim())) { sel.click(); return; }
-      chatSendNow(s);
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (!slash.classList.contains('hidden')) { e.preventDefault(); slash.classList.add('hidden'); return; }
-      if (!input.value) { e.preventDefault(); if (!inputLocked(s)) send(s, { type: 'data', data: '\x1b' }); } // 空着时按 Esc = 打断 Agent (同终端里)
-    }
-  }
-  function chatAutosize(s) {
-    const t = s.chatInput;
-    if (isTouch) return; // 可编辑的 div 自己按内容变高 (最高见 style.css)
-    t.style.height = 'auto';
-    t.style.height = Math.min(t.scrollHeight, 220) + 'px';
-  }
-  // 发送 / 停止：输入框空着、Agent 在跑时这个按钮是「停止」(按 Esc)
-  function chatRefreshSend(s) {
-    const b = s.chatEl && $('.ch-send', s.chatEl);
-    if (!b) return;
-    const stop = !s.chatInput.value.trim() && s.srvState?.cls === 'run' && s.chat?.conv?.live;
-    b.textContent = stop ? '■' : '↑';
-    b.title = stop ? '停止 (Esc)' : '发送 (Enter)';
-    b.classList.toggle('stop', !!stop);
-  }
-  function chatSendNow(s) {
-    const input = s.chatInput;
-    const text = input.value.replace(/\s+$/, '');
-    if (inputLocked(s)) { chatHead(s); return; }
-    if (!text.trim()) {
-      if (s.srvState?.cls === 'run') send(s, { type: 'data', data: chatAgent(s.chat?.conv?.agent).stop });
-      return;
-    }
-    if (!s.sid || s.ws?.readyState !== WebSocket.OPEN) { syncConnHint(s, true); return; } // 没连上：字留在输入框里 (同下方输入框)
-    submitText(s, text);
-    input.value = '';
-    chatAutosize(s);
-    $('.ch-slash', s.chatEl).classList.add('hidden');
-    const p = { t: text };
-    p.timer = setTimeout(() => { p.slow = true; chatRefreshLive(s); p.timer = setTimeout(() => { chatDropPending(s, p.t); chatRefreshLive(s); }, 60000); }, 8000);
-    if (!text.startsWith('/')) s.chat.pending.push(p);
     chatRefreshLive(s);
     chatToBottom(s);
     if (text.startsWith('/')) chatScanSoon(s); // 斜杠命令可能弹出选择框 (/model、/resume…)
   }
-  // 打 / 开头：列出这个 Agent 的常用命令 (照样能打列表里没有的)
-  function chatSlash(s, force) {
-    const box = $('.ch-slash', s.chatEl), v = s.chatInput.value;
-    const m = /^\/(\S*)$/.exec(v);
-    const list = chatAgent(s.chat?.conv?.agent).slash || [];
-    if (!m || (!list.length && !force)) { box.classList.add('hidden'); return; }
-    const q = m[1].toLowerCase();
-    const hits = list.filter(([c]) => c.slice(1).toLowerCase().startsWith(q));
-    box.innerHTML = hits.map(([c, d], i) => `<button type="button" data-a="slashpick" data-c="${esc(c)}" class="${i ? '' : 'sel'}"><b>${esc(c)}</b><span>${esc(d)}</span></button>`).join('')
-      || '<div class="ch-slash-none">回车照样发给 Agent</div>';
-    box.classList.remove('hidden');
-  }
-  function chatKeysRender(s) {
-    const keys = [['esc', 'Esc'], ['tab', 'Tab'], ['up', '↑'], ['down', '↓'], ['left', '←'], ['right', '→'], ['enter', '回车'], ['^c', '^C']];
-    let h = keys.map(([k, l]) => `<button type="button" data-a="key" data-k="${k}">${l}</button>`).join('')
-      + `<button type="button" data-a="key" data-seq="${esc('\x1b[Z')}" title="Shift+Tab">⇧Tab</button>`;
-    for (const id of keybar.keys) { // 按键栏里自己加的按键 (如 /compact) 也放进来
-      const d = keybar.custom[id];
-      if (d) h += `<button type="button" data-a="key" data-seq="${esc(decodeSeq(d.seq))}" title="${esc(d.seq)}">${esc(d.label)}</button>`;
-    }
-    $('.ch-keys', s.chatEl).innerHTML = h;
-  }
-  // 📎 传完的路径、批注 (见 62-attach.js 的 insertPaths / insertText)：对话模式下填进对话的输入框
-  function chatInsert(s, text) {
-    if (!s.chatView || !s.chatInput) return false;
-    const v = s.chatInput.value;
-    s.chatInput.value = v + (v && !/\s$/.test(v) ? ' ' : '') + text;
-    chatAutosize(s); chatRefreshSend(s);
-    if (!isTouch) s.chatInput.focus();
-    return true;
-  }
+  // 光标放哪：电脑上下方输入框 (同 CLI 模式；下方输入框关着时没地方放，打字时换成终端，见上面的 keydown)
   function chatFocus(s) {
-    if (!s.chatInput || isTouch) return;
-    s.chatInput.focus({ preventScroll: true });
+    if (isTouch || !deskOn) return;
+    dInput.focus({ preventScroll: true });
   }
 
-  // ---- 滚动
+  // ---- 滚动：往上翻着时右下角「回到实时画面」(同 CLI 模式终端往上翻着时的那个，见 56-copy-mode.js)，在最下面时新来的跟着到底
   const chatAtBottom = (s, slack = 60) => { const sc = s.chatScroll; return !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < slack; };
-  function chatToBottom(s) { const sc = s.chatScroll; if (sc) sc.scrollTop = sc.scrollHeight; chatNewPill(s, false); }
-  function chatNewPill(s, on) {
-    const p = s.chatEl && $('.ch-newpill', s.chatEl);
-    if (!p) return;
-    p.classList.toggle('hidden', !on);
-    p.onclick = () => chatToBottom(s);
+  function chatStickNow(s) {
+    s.chatStick = chatAtBottom(s);
+    $('.ch-bottom', s.chatEl)?.classList.toggle('hidden', s.chatStick);
   }
+  function chatToBottom(s) { const sc = s.chatScroll; if (sc) sc.scrollTop = sc.scrollHeight; if (s.chatEl) chatStickNow(s); }
 
   // ---- 在对话里找 (Ctrl+Shift+F、「⋯ 更多 → 搜索历史」在对话模式下到这里，见 58-term-search.js)
   function chatSearch(s) {
