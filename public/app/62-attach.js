@@ -49,6 +49,7 @@
     const text = paths.map((x) => (/[\s'"]/.test(x) ? shellQuote(x) : x)).join(' ') + ' ';
     const join = (v, at) => (at > 0 && !/\s/.test(v[at - 1]) ? ' ' : '') + text;
     if (s !== active) { s.draft = (s.draft || '') + join(s.draft || '', (s.draft || '').length); return; } // 传的时候切走了：放进那个标签的草稿
+    if (chatInsert(s, text)) return; // 对话模式：填进对话的输入框 (见 67-chat.js)
     if (cmdMode || (!isTouch && (!deskOn || termDirect))) { s.term.paste(text); return; }
     if (isTouch) {
       const v = mText(), at = Math.max(0, (mInput.selectionStart ?? v.length + 1) - 1);
@@ -67,6 +68,7 @@
   function insertText(s, text) {
     const glue = (v) => (v && !/\n$/.test(v) ? '\n' : '');
     if (s !== active) { s.draft = (s.draft || '') + glue(s.draft || '') + text; return; }
+    if (chatInsert(s, text)) return;
     if (cmdMode || (!isTouch && (!deskOn || termDirect))) { s.term.paste(text); return; }
     if (isTouch) { const v = mText(); setMobileText(v + glue(v) + text); return; }
     const v = dInput.value;
@@ -77,7 +79,7 @@
 
   // 拖文件：放到终端、下方输入框 / 手机输入栏上 = 发给 Claude；文件管理的列表自己处理 (上传到当前目录)；
   // 放到页面别处不处理 (不然浏览器会直接打开这个文件，离开 SSH-WEB)
-  const attachZone = (t) => t?.closest?.('.term-box, #deskBar, #mobileBar');
+  const attachZone = (t) => t?.closest?.('.term-box, #deskBar, #mobileBar, .chat');
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   let dropHint = null;
   const setDropHint = (el) => {

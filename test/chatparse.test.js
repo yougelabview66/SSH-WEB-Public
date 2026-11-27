@@ -1,0 +1,163 @@
+'use strict';
+// 对话模式 (v1.86.0)：各 Agent 的会话记录解析成对话条目 (lib/agents/<agent>.js 的 chat、lib/agents/chat.js)。
+// Claude Code 的格式照真的 2.1.319 写出的会话文件 (测试机上接假的 Anthropic 接口跑出来的：Bash、Write、TodoWrite 报错、Read、Edit 带 structuredPatch、
+// turn_duration、attachment、api-request 等)；别的 Agent 照各自文件里写的、会话历史测试里用的格式
+const { ok } = require('./helpers');
+const J = (o) => JSON.stringify(o);
+const lines = (...a) => a.map(J).join('\n') + '\n';
+const by = (items, id) => items.filter((x) => x.id === id).pop();
+
+// ---- Claude Code
+{
+  const A = require('../lib/agents/claude').chat;
+  const base = { isSidechain: false, cwd: '/srv/p', sessionId: 'S1', version: '2.1.319' };
+  const text = lines(
+    { type: 'permission-mode', permissionMode: 'auto', sessionId: 'S1' },
+    { ...base, type: 'user', uuid: 'u1', message: { role: 'user', content: '看一下目录然后写个文件' }, origin: { kind: 'human' }, promptSource: 'typed' },
+    { ...base, type: 'attachment', uuid: 'a1', attachment: { type: 'date', date: '2026-11-27' } },
+    { type: 'api-request', sessionId: 'S1', params: { model: 'x' } },
+    { ...base, type: 'assistant', uuid: 'm1', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: '我先看一下。' }] } },
+    { ...base, type: 'assistant', uuid: 'm2', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'echo hi && ls', description: '列出文件' } }] } },
+    { ...base, type: 'user', uuid: 'r1', message: { role: 'user', content: [{ tool_use_id: 'toolu_1', type: 'tool_result', content: 'hi\nx', is_error: false }] }, toolUseResult: { stdout: 'hi\n\x1b[32mx\x1b[0m', stderr: '', interrupted: false } },
+    { ...base, type: 'assistant', uuid: 'm3', message: { id: 'msg_2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_2', name: 'Edit', input: { file_path: '/srv/p/a.txt', old_string: '第二行', new_string: '改过的' } }] } },
+    { ...base, type: 'user', uuid: 'r2', message: { role: 'user', content: [{ tool_use_id: 'toolu_2', type: 'tool_result', content: 'updated' }] },
+      toolUseResult: { filePath: '/srv/p/a.txt', structuredPatch: [{ oldStart: 4, oldLines: 3, newStart: 4, newLines: 3, lines: [' 一', '-第二行', '+改过的', ' 三'] }] } },
+    { ...base, type: 'assistant', uuid: 'm4', message: { id: 'msg_3', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_3', name: 'TodoWrite', input: { todos: [{ content: '看目录', status: 'completed' }, { content: '汇报', status: 'in_progress' }] } }] } },
+    { ...base, type: 'user', uuid: 'r3', message: { role: 'user', content: [{ type: 'tool_result', content: '<tool_use_error>Error: No such tool</tool_use_error>', is_error: true, tool_use_id: 'toolu_3' }] }, toolUseResult: 'Error: No such tool' },
+    { ...base, type: 'assistant', uuid: 'm5', message: { id: 'msg_4', role: 'assistant', content: [{ type: 'thinking', thinking: '想一想' }, { type: 'text', text: '完成了：\n\n```bash\ncat a.txt\n```' }] } },
+    { ...base, type: 'system', subtype: 'turn_duration', durationMs: 1496, uuid: 'd1' },
+    { ...base, type: 'user', uuid: 'c0', isMeta: true, message: { role: 'user', content: '<local-command-caveat>Caveat: …</local-command-caveat>' } },
+    { ...base, type: 'user', uuid: 'c1', message: { role: 'user', content: '<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>' } },
+    { ...base, type: 'user', uuid: 'c2', message: { role: 'user', content: '<local-command-stdout>Set model to \x1b[1mOpus\x1b[22m</local-command-stdout>' } },
+    { ...base, type: 'user', uuid: 'i1', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
+    { ...base, type: 'system', subtype: 'compact_boundary', uuid: 'k1' },
+    { ...base, type: 'user', uuid: 'k2', isCompactSummary: true, message: { role: 'user', content: '前面聊了……' } },
+    { ...base, isSidechain: true, type: 'assistant', uuid: 'side', message: { content: [{ type: 'text', text: '子 Agent 的' }] } },
+    { type: 'ai-title', aiTitle: '自动的标题' },
+    { type: 'custom-title', customTitle: '我起的名字' },
+  );
+  const st = { off: 0 };
+  const items = A.parse(text, st);
+  ok(by(items, 'u1')?.k === 'user' && by(items, 'u1').t === '看一下目录然后写个文件', 'Claude：你说的话');
+  ok(by(items, 'm1')?.k === 'text' && by(items, 'm1').t === '我先看一下。', 'Claude：回复的文字');
+  const bash = by(items, 'toolu_1');
+  ok(bash?.k === 'tool' && bash.name === '执行命令' && bash.cmd === 'echo hi && ls' && bash.sum === '列出文件' && bash.st === 'ok' && bash.out === 'hi\nx',
+    'Claude：Bash 有命令、说明，结果用 toolUseResult 的 stdout (去掉颜色)，后来的那条是更新: ' + J(bash));
+  ok(items.filter((x) => x.id === 'toolu_1').length === 2 && items.find((x) => x.id === 'toolu_1').st === 'run', 'Claude：工具先出一条「在跑」，有结果再更新一次');
+  const edit = by(items, 'toolu_2');
+  ok(edit?.diff?.[0]?.os === 4 && J(edit.diff[0].l) === J([' 一', '-第二行', '+改过的', ' 三']) && edit.out === '' && edit.path === '/srv/p/a.txt',
+    'Claude：Edit 的改动用 structuredPatch (真行号、上下文): ' + J(edit?.diff));
+  const todo = by(items, 'toolu_3');
+  ok(todo?.todos?.length === 2 && todo.todos[1].s === 'in_progress' && todo.st === 'err' && todo.out === 'Error: No such tool', 'Claude：待办列出来、出错了标红 (去掉 tool_use_error 标签): ' + J(todo));
+  ok(by(items, 'm5.0')?.k === 'think' && by(items, 'm5.1')?.k === 'text' && /```bash\ncat a.txt\n```/.test(by(items, 'm5.1').t), 'Claude：一行里有思考和文字时分两条');
+  ok(by(items, 'd1')?.k === 'done' && by(items, 'd1').ms === 1496, 'Claude：一轮做完 (用时)');
+  ok(!by(items, 'c0') && by(items, 'c1')?.sub === 'cmd' && by(items, 'c1').t === '/model opus' && by(items, 'c2')?.sub === 'out' && by(items, 'c2').t === 'Set model to Opus',
+    'Claude：斜杠命令和它的输出 (提示的 caveat 不显示)');
+  ok(by(items, 'i1')?.sub === 'stop' && by(items, 'k1')?.sub === 'compact' && by(items, 'k2')?.sub === 'compact' && by(items, 'k2').t === '前面聊了……', 'Claude：打断、压缩、压缩的摘要');
+  ok(!items.some((x) => x.id === 'side' || x.id === 'a1'), 'Claude：子 Agent、attachment 不显示');
+  ok(st.title === '我起的名字', 'Claude：标题用 /rename 起的 (没有用自动的): ' + st.title);
+  // 分两段读：工具在前一段、结果在后一段，照样对上
+  const st2 = { off: 0 };
+  const all = text.split('\n');
+  const a1 = A.parse(all.slice(0, 6).join('\n') + '\n', st2), a2 = A.parse(all.slice(6).join('\n'), st2);
+  ok(a1.some((x) => x.id === 'toolu_1' && x.st === 'run') && a2.some((x) => x.id === 'toolu_1' && x.st === 'ok'), 'Claude：分两次读，工具的结果在后一次也对得上');
+}
+
+// ---- Grok (同 test/grokhist 的格式)
+{
+  const A = require('../lib/agents/grok').chat;
+  const text = lines(
+    { type: 'system', content: 'sys' },
+    { type: 'user', content: [{ type: 'text', text: '<user_query>\n修一下\n</user_query>' }], prompt_index: 0 },
+    { type: 'reasoning', summary: [{ type: 'summary_text', text: '先看看' }] },
+    { type: 'assistant', content: '', tool_calls: [{ id: 'c1', name: 'run_terminal_command', arguments: J({ command: 'uptime', description: '看运行时间' }) }] },
+    { type: 'tool_result', tool_call_id: 'c1', content: 'up 3 days' },
+    { type: 'assistant', content: '好了' },
+  );
+  const items = A.parse(text, { off: 100 });
+  const tool = by(items, 'c1');
+  ok(items[0].k === 'user' && items[0].t === '修一下' && items[1].k === 'think' && tool?.cmd === 'uptime' && tool.st === 'ok' && tool.out === 'up 3 days' && items.at(-1).t === '好了',
+    'Grok：你说的话、思考、工具 (按 tool_call_id 对上结果)、回答: ' + J(items.map((x) => x.k)));
+  ok(items[0].id.startsWith('g') && +items[0].id.slice(1) > 100, 'Grok：没有自带编号的按在文件里的位置编号 (往前翻也不重号): ' + items[0].id);
+}
+
+// ---- Codex (rollout)
+{
+  const A = require('../lib/agents/codex').chat;
+  const text = lines(
+    { type: 'session_meta', payload: { id: 'x', cwd: '/srv/c' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>…</environment_context>' }] } },
+    { type: 'event_msg', payload: { type: 'user_message', message: '写个测试' } },
+    { type: 'response_item', payload: { type: 'reasoning', summary: [{ type: 'summary_text', text: '想想' }] } },
+    { type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: J({ command: ['bash', '-lc', 'ls'] }), call_id: 'k1' } },
+    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'k1', output: J({ output: 'a.txt\n', metadata: { exit_code: 0 } }) } },
+    { type: 'response_item', payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'k2', input: '*** Begin Patch\n*** Update File: a.txt\n@@\n-old\n+new\n*** End Patch' } },
+    { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'k2', output: 'Done' } },
+    { type: 'response_item', payload: { type: 'function_call', name: 'update_plan', arguments: J({ plan: [{ step: '写', status: 'completed' }] }), call_id: 'k3' } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '写好了' }] } },
+    { type: 'event_msg', payload: { type: 'agent_message', message: '写好了' } },
+    { type: 'event_msg', payload: { type: 'task_complete' } },
+    { type: 'event_msg', payload: { type: 'turn_aborted' } },
+  );
+  const items = A.parse(text, { off: 0 });
+  const ks = items.map((x) => x.k).join(',');
+  const sh = by(items, 'k1'), pa = by(items, 'k2'), pl = by(items, 'k3');
+  ok(items.filter((x) => x.k === 'user').length === 1 && items.find((x) => x.k === 'user').t === '写个测试', 'Codex：你说的话只认 user_message (不认夹着环境说明的 response_item): ' + ks);
+  ok(sh?.cmd === 'bash -lc ls' && sh.out === 'a.txt\n' && sh.st === 'ok', 'Codex：shell 命令和输出 (output 是 JSON 时取 output): ' + J(sh));
+  ok(pa?.path === 'a.txt' && J(pa.diff?.[0]?.l) === J(['-old', '+new']), 'Codex：apply_patch 拆成改动: ' + J(pa?.diff));
+  ok(pl?.todos?.[0]?.t === '写', 'Codex：update_plan 当待办');
+  ok(items.filter((x) => x.k === 'text').length === 1 && items.some((x) => x.k === 'done') && items.some((x) => x.sub === 'stop'), 'Codex：回答一条 (agent_message 不重复)、做完、打断');
+}
+
+// ---- pi
+{
+  const A = require('../lib/agents/pi').chat;
+  const text = lines(
+    { type: 'session', id: 'S', cwd: '/srv/pi' },
+    { type: 'message', id: 'u', message: { role: 'user', content: [{ type: 'text', text: '打个招呼' }] } },
+    { type: 'message', id: 'a', message: { role: 'assistant', content: [{ type: 'thinking', thinking: '嗯' }, { type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'echo hi' } }] } },
+    { type: 'message', id: 'r', message: { role: 'toolResult', toolCallId: 't1', toolName: 'bash', content: [{ type: 'text', text: 'hi' }], isError: false } },
+    { type: 'message', id: 'b', message: { role: 'assistant', content: [{ type: 'text', text: '你好' }], stopReason: 'stop' } },
+    { type: 'compaction', id: 'c', summary: '摘要' },
+  );
+  const items = A.parse(text, { off: 0 });
+  const t = by(items, 't1');
+  ok(by(items, 'u')?.t === '打个招呼' && by(items, 'a.0')?.k === 'think' && t?.cmd === 'echo hi' && t.out === 'hi' && t.st === 'ok' && by(items, 'b.0')?.t === '你好' && by(items, 'c')?.sub === 'compact',
+    'pi：你说的话、思考、工具 (toolResult 对上)、回答、压缩: ' + J(items.map((x) => [x.id, x.k])));
+}
+
+// ---- Antigravity (同 test/agentsess 的格式)
+{
+  const A = require('../lib/agents/antigravity').chat;
+  const text = lines(
+    { step_index: 0, source: 'SYSTEM', type: 'CONVERSATION_HISTORY' },
+    { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\n执行 echo 测试\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>' },
+    { step_index: 2, source: 'MODEL', type: 'RUN_COMMAND', status: 'DONE', content: 'echo 测试\n测试' },
+    { step_index: 3, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: '好的' },
+    { step_index: 4, source: 'SYSTEM', type: 'CHECKPOINT', content: 'summary' },
+  );
+  const items = A.parse(text, { off: 0 });
+  ok(J(items.map((x) => x.k)) === J(['user', 'tool', 'text', 'sys']) && items[0].t === '执行 echo 测试' && items[1].name === '执行命令' && items[2].t === '好的',
+    'Antigravity：你说的话 (<USER_REQUEST> 里的)、执行命令、回答、检查点: ' + J(items.map((x) => [x.k, x.t || x.name])));
+}
+
+// ---- OpenCode (数据库读出来的消息，同历史视图)
+{
+  const { chatItems } = require('../lib/agents/opencode')._test;
+  const items = chatItems([
+    { role: 'user', parts: [{ type: 'text', text: '改代码' }] },
+    { role: 'assistant', parts: [{ type: 'reasoning', text: '想' }, { type: 'tool', tool: 'edit', input: { filePath: '/a.ts', oldString: 'a', newString: 'b' }, title: 'a.ts', output: '' },
+      { type: 'tool', tool: 'bash', input: { command: 'npm test' }, output: 'ok' }, { type: 'text', text: '好了' }] },
+  ]);
+  ok(J(items.map((x) => x.k)) === J(['user', 'think', 'tool', 'tool', 'text']) && items[2].path === '/a.ts' && J(items[2].diff[0].l) === J(['-a', '+b']) && items[3].cmd === 'npm test' && items[3].out === 'ok',
+    'OpenCode：你说的话、思考、改文件 (改动)、命令 (输出)、回答: ' + J(items.map((x) => x.id)));
+}
+
+// ---- 共用：太长的输出截短，补丁按文件拆
+{
+  const C = require('../lib/agents/chat');
+  const long = C.clip('x'.repeat(10000));
+  ok(long.length < 6100 && /省略 \d+ 字/.test(long), '太长的输出留开头结尾，中间写省略了多少');
+  const files = C.patchFiles('*** Begin Patch\n*** Add File: n.txt\n+hello\n*** Update File: o.txt\n@@ -3,2 +3,2 @@\n a\n-b\n+c\n*** End Patch');
+  ok(files.length === 2 && files[0].path === 'n.txt' && files[1].diff[0].os === 3 && J(files[1].diff[0].l) === J([' a', '-b', '+c']), '补丁按文件拆、带行号: ' + J(files));
+}

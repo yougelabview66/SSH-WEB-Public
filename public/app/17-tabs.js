@@ -91,6 +91,8 @@
     }
     revealTab(s.tab);
     tabPanels();
+    chatAppClass(); // 这个标签显示着对话：手机 / 电脑的输入栏藏起来 (对话有自己的输入框，见 67-chat.js)
+    updateChatMenu();
     s.tab.classList.remove('ring');
     updateSftpBtn();
     updateMobileBar();
@@ -119,7 +121,7 @@
     // 属于这个标签的弹层 (历史、会话历史、钩子、文件预览、端口预览、复制文本)：标签没了也一起关掉 (各自的关闭函数，连 Esc 监听一起摘掉)，
     // 不留在页面里挡快捷键
     for (const [sel, close] of [['.fpreview', () => closePreview()], ['.fwd', () => closeForward()], ['.hooksp', () => closeHooks()],
-      ['.agentsp', () => closeAgentSessions()], ['#history', () => $('#history').classList.add('hidden')], ['#copyPanel', () => closeCopyPanel()]]) {
+      ['#history', () => $('#history').classList.add('hidden')], ['#copyPanel', () => closeCopyPanel()]]) {
       const o = document.querySelector(sel);
       if (o && o.dataset.tab === s.id) try { close(); } catch {}
     }

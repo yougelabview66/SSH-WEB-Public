@@ -149,8 +149,9 @@ run(async () => {
   const t0 = Date.now(); r = await api('AWC', 'claude'); const dt = Date.now() - t0;
   ok(r.sessions[0]?.title === 'Windows 修复', `第二次读：用记住的结果 (${dt}ms)`);
   // 页面上也列得出来
-  await p.click('#btnMore'); await p.click('#btnSessions'); await p.waitForSelector('.agentsp .as-row', { timeout: 15000 });
-  ok(await p.textContent('.agentsp .as-row .as-title') === 'Windows 修复', '页面：会话历史里列出 Windows 主机上的会话');
+  await p.click('#btnHistory'); await p.waitForSelector('#history:not(.hidden)'); await p.click('#history .htabs [data-tab=agents]'); // 「🕘 历史 → 💬 会话历史」
+  await p.waitForSelector('#histAgents .as-row', { timeout: 15000 });
+  ok(await p.textContent('#histAgents .as-row .as-title') === 'Windows 修复', '页面：会话历史里列出 Windows 主机上的会话');
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
   fs.rmSync(home, { recursive: true, force: true });

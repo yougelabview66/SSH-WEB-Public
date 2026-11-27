@@ -59,7 +59,7 @@
   // restore: 服务端已有的后台会话信息 (刷新 / 重新打开浏览器时恢复)
   function openSession(params, title, connType, restore) {
     $('#empty').classList.add('hidden');
-    const s = { id: Math.random().toString(36).slice(2), params, title, connType, cli: CliInput.create(), fresh: true };
+    const s = { id: Math.random().toString(36).slice(2), params, title, connType, cli: CliInput.create(), fresh: true, chatInit: params?.chatMode === true };
     if (restore) {
       s.remoteId = restore.id;
       s.histHost = restore.histHost;
@@ -87,7 +87,8 @@
     s.fit = new FitAddon.FitAddon();
     s.term.loadAddon(s.fit);
     const rawFit = s.fit.fit.bind(s.fit);
-    s.fit.fit = () => mirrorFit(s, rawFit); // 被别的设备锁住时按它的行列镜像显示 (见 42-owner.js)
+    // 被别的设备锁住时按它的行列镜像显示 (见 42-owner.js)；对话模式显示着对话时不改行列 (终端藏着，见 67-chat.js：弹 / 收输入法不让 Agent 重画)
+    s.fit.fit = () => { if (!s.chatView) mirrorFit(s, rawFit); };
     s.term.loadAddon(new WebLinksAddon.WebLinksAddon());
     s.term.open(s.box);
     fixViewportSync(s.term);
@@ -485,6 +486,7 @@
         if (isNew) saveTabOrder();
         if (active === s) saveActive();
         reportWatching();
+        chatAttached(s); // 对话模式开着：告诉服务端 (断线重连后也要再说，见 67-chat.js)
       } else if (m.type === 'renamed') { // 这个标签命了名 (本机 / 别的设备 / 服务端还原上次的名字)
         applyTabSuffix(s, m.suffix);
         s.pendingSuffix = null;
@@ -572,6 +574,7 @@
         if (m.cols) s.srvSize = { cols: m.cols, rows: m.rows };
         updateOwnerNotice(s, m);
         if (active === s && s.box.clientWidth && !s.scrollView) s.fit.fit(); // 锁住：换成镜像；解锁：按本机排版
+        if (s.chatView) chatHead(s); // 对话里的「在本机继续」
       } else if (m.type === 'tsize') {
         s.srvSize = { cols: m.cols, rows: m.rows }; // 使用者那边尺寸变了，镜像跟着变
         if (active === s && s.mine === false && s.box.clientWidth && !s.scrollView) s.fit.fit();
@@ -587,6 +590,9 @@
         renderDeskTabs();
         gitOnState(s, m); // Agent 做完了：代码改动面板开着就刷新 (见 66-git-changes.js)
         codeOnState(s, m); // Agent 回复完：手机上先把复制面板要的代码块原文拿好 (见 60-copy-panel.js)
+        chatOnState(s); // 对话模式：运行中 / 待选择 (见 67-chat.js)
+      } else if (m.type === 'chat') { // 对话模式的对话 (见 67-chat.js、lib/session/chat.js)
+        chatOnMsg(s, m);
       } else if (m.type === 'pong') {
         if (Number.isFinite(m.t)) { s.rtt = latSample(s, 'web', Math.round(performance.now() - m.t)); if (s === active) updateLat(); }
       } else if (m.type === 'lat') {
@@ -953,7 +959,7 @@
       b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
       b.addEventListener('mousedown', (e) => e.preventDefault()); // 不抢走输入框焦点
       b.addEventListener('click', () => reconnectPress(s)); // 鼠标、键盘点的
-      s.box.appendChild(b);
+      (s.chatView && s.chatEl ? s.chatEl : s.box).appendChild(b); // 对话显示着时放在对话里 (终端框藏着，见 67-chat.js)
       s.reconnectBtn = b;
     }
     clearTimeout(s.connHintTimer); s.connHintTimer = 0;

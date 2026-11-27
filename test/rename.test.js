@@ -20,11 +20,11 @@ run(async () => {
   await wait(500);
   ok(await p.evaluate(() => document.querySelector('.tab.active .title').textContent) === '重命名测试机-1', '打开主机：标签是「重命名测试机-1」');
 
-  // 更多菜单里点「命名标签」(最后一项)
+  // 更多菜单里点「命名标签」(钩子通知后面；v1.86.0 起最后一项是「对话模式」)
   await p.click('#btnMore'); await wait(200);
   ok(await p.isVisible('#btnRename'), '「⋯ 更多」菜单里有「✏️ 命名标签」');
-  ok(await p.evaluate(() => document.querySelector('#morePop .mitem:last-of-type') === document.getElementById('btnRename')
-    && document.getElementById('btnRename').textContent.includes('命名标签')), '菜单项叫「命名标签」，在钩子通知后面 (最后一项)');
+  ok(await p.evaluate(() => { const r = document.getElementById('btnRename'); return r.previousElementSibling?.id === 'btnHooks' && r.nextElementSibling?.id === 'btnChat'
+    && document.querySelector('#morePop .mitem:last-of-type')?.id === 'btnChat' && r.textContent.includes('命名标签'); }), '菜单项叫「命名标签」，在钩子通知后面、对话模式 (最后一项) 前面');
   await p.click('#btnRename'); await wait(200);
   ok(await p.isVisible('#dialog:not(.hidden)'), '点了弹出命名对话框');
   ok(await p.inputValue('#dialogBody input[name=name]') === '1', '输入框预填当前序号「1」(主机名称保留在前面)');

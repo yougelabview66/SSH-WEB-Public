@@ -215,7 +215,6 @@ run(async () => {
       ['📁 文件面板', '#btnSftp', () => p.tap('#btnSftp'), '.term.active .sftp', () => tapIn('.term.active .sftp [data-a=close]')],
       ['📊 性能监控', '#btnMon', more('#btnMon'), '.term.active .mon', more('#btnMon')],
       ['🕘 历史命令', '#btnHistory', () => p.tap('#btnHistory'), '#history:not(.hidden)', esc],
-      ['💬 会话历史', '#btnSessions', more('#btnSessions'), '.agentsp:not(.hidden)', esc],
       ['🌐 端口预览', '#btnFwd', more('#btnFwd'), '.fwd:not(.hidden)', esc],
       ['🔔 钩子通知', '#btnHooks', more('#btnHooks'), '.hooksp:not(.hidden)', esc],
       ['✏️ 命名标签', '#btnRename', more('#btnRename'), '#dialog:not(.hidden)', esc],

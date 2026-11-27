@@ -262,6 +262,7 @@
       F.cfClientId.value = h.cfClientId || '';
     }
     F.winDaemon.checked = h ? !!h.winDaemon : true; // 新建主机默认勾上 (不是 Windows 的连接时照常开终端)
+    F.chatMode.checked = !!h?.chatMode; // 对话模式 (见 67-chat.js)：默认不勾
     const tips = [];
     if (h && h.hasSecret) tips.push('已保存登录凭据，留空则保持不变');
     if (h && h.hasCfSecret) tips.push('已保存 CF Client Secret，留空则保持不变');
@@ -288,6 +289,7 @@
     else d.password = '';
     if (d.connType !== 'cloudflare') { d.cfClientId = ''; d.cfClientSecret = ''; }
     d.winDaemon = F.winDaemon.checked;
+    d.chatMode = F.chatMode.checked;
     return d;
   }
 

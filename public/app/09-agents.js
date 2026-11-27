@@ -78,6 +78,30 @@
   };
   const agentLogo = (id) => AGENT_LOGOS[id] || '';
 
+  // 对话模式 (v1.86.0，见 67-chat.js) 里各 Agent 不一样的：名字、打断按什么键、屏幕上的模式行 / 在干活的那一行怎么认、常用的斜杠命令。
+  //  - mode：屏幕最下面几行里的模式 (Claude Code「⏵⏵ auto mode on」「⏸ manual mode on」)，点了按 Shift+Tab 切
+  //  - busy：屏幕上在干活的那一行 (Claude Code 的「✽ Spinning… (12s · ↓ 1.2k tokens)」)，对话里「正在…」后面写它
+  //  - slash：输入框打 / 时列出的命令 (照样打进终端，Agent 自己执行；列表里没有的照样能打)
+  // 没写的 Agent：Esc 打断、不显示模式、写「运行中」
+  const CLAUDE_MODES = { 'auto mode': '自动', 'manual mode': '手动确认', 'accept edits': '自动改文件', 'plan mode': '计划', 'bypass permissions': '不用确认', 'default mode': '默认' };
+  const CHAT_AGENTS = {
+    claude: {
+      name: 'Claude Code',
+      mode: (t) => { const m = /(⏵⏵|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
+      busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
+      slash: [['/compact', '压缩上下文'], ['/clear', '新开对话'], ['/model', '换模型'], ['/resume', '继续以前的对话'], ['/context', '上下文用了多少'],
+        ['/usage', '用量'], ['/rewind', '回退'], ['/init', '生成 CLAUDE.md'], ['/review', '审查代码'], ['/memory', '记忆'], ['/mcp', 'MCP'], ['/agents', '子 Agent'],
+        ['/config', '设置'], ['/help', '帮助']],
+    },
+    codex: { name: 'Codex', busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m,
+      slash: [['/model', '换模型'], ['/approvals', '确认方式'], ['/new', '新开对话'], ['/compact', '压缩上下文'], ['/diff', '改动'], ['/status', '状态'], ['/init', '生成 AGENTS.md']] },
+    grok: { name: 'Grok' },
+    opencode: { name: 'OpenCode', slash: [['/new', '新开对话'], ['/sessions', '对话列表'], ['/models', '换模型'], ['/compact', '压缩上下文'], ['/undo', '撤销'], ['/redo', '重做'], ['/help', '帮助']] },
+    pi: { name: 'Pi', slash: [['/model', '换模型'], ['/new', '新开对话'], ['/resume', '继续以前的对话'], ['/compact', '压缩上下文']] },
+    antigravity: { name: 'Antigravity' },
+  };
+  const chatAgent = (id) => ({ stop: '\x1b', slash: [], ...CHAT_AGENTS[id] });
+
   // 下方输入栏发消息前 (见 35-desk-input.js 的 submitText)：程序开着鼠标、认得出输入框在哪 (promptLine) 时，先替你点一下它的输入框。
   // Grok 的焦点停在聊天记录上 (单击过某条记录、按过 Esc / Tab) 时，打英文它会自己回到输入框，打中文却直接丢掉 (实测 Grok 1.0.70)，
   // 发中文看着就是没反应；点输入框是它说的回到输入框的办法。点在输入框里已有文字的末尾 —— 点哪光标就到哪，

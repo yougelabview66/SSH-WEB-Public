@@ -194,56 +194,61 @@ run(async () => {
   r = await api('nope');
   ok(!!r.error, '不认识的 Agent：报错');
 
-  // ---- 页面
-  await p.click('#btnMore'); await p.click('#btnSessions');
-  await p.waitForSelector('.agentsp .as-row');
-  const titles = () => p.$$eval('.agentsp .as-row .as-title', (xs) => xs.map((x) => x.textContent));
-  ok(J(await titles()) === J(['我起的名字', '登录页样式修复']) && /最近 2 个会话/.test(await p.textContent('.agentsp .as-info')), '「⋯ 更多 → 会话历史」：默认 Claude，按最近列出来');
-  const caps = await p.$$eval('.agentsp .as-row .as-meta .dp-name', (xs) => xs.map((x) => x.textContent));
+  // ---- 页面：「🕘 历史 → 💬 会话历史」(v1.86.0 起「⋯ 更多」里的「会话历史」弹窗去掉了)
+  const openAS = async (pg, tap) => {
+    if (tap) await pg.tap('#btnHistory'); else await pg.click('#btnHistory');
+    await pg.waitForSelector('#history:not(.hidden)');
+    if (tap) await pg.tap('#history .htabs [data-tab=agents]'); else await pg.click('#history .htabs [data-tab=agents]');
+  };
+  await openAS(p);
+  await p.waitForSelector('#histAgents .as-row');
+  const titles = () => p.$$eval('#histAgents .as-row .as-title', (xs) => xs.map((x) => x.textContent));
+  ok(J(await titles()) === J(['我起的名字', '登录页样式修复']) && /最近 2 个会话/.test(await p.textContent('#histAgents .as-info')), '「🕘 历史 → 💬 会话历史」：默认 Claude，按最近列出来');
+  const caps = await p.$$eval('#histAgents .as-row .as-meta .dp-name', (xs) => xs.map((x) => x.textContent));
   const tabTitle = await p.textContent('#tabs .tab.active .title');
   ok(caps.length === 0, '以前的对话 (没在命过名的标签里聊过)：不显示名字胶囊，不跟着现在的标签「' + tabTitle + '」: ' + J(caps));
-  const btns = await p.$$eval('.agentsp .as-row .as-btns', (xs) => xs.map((x) => [...x.querySelectorAll('button')].map((b) => b.textContent).join(' ')));
+  const btns = await p.$$eval('#histAgents .as-row .as-btns', (xs) => xs.map((x) => [...x.querySelectorAll('button')].map((b) => b.textContent).join(' ')));
   ok(btns.length === 2 && btns.every((b) => b === '继续 删除'), '只有「继续」「删除」(没有「复制」)，「继续」在左、「删除」在右 (同常驻会话选择框的「接上 删除」): ' + J(btns));
   await p.screenshot({ path: shot('agent-sessions.png') });
-  await p.fill('.agentsp .as-search input', '登录'); await wait(200);
+  await p.fill('#histAgents .as-search input', '登录'); await wait(200);
   ok(J(await titles()) === J(['登录页样式修复']), '打字：筛选列出来的 (标题、第一句话、目录)');
-  await p.fill('.agentsp .as-search input', 'zebra'); await wait(200);
-  ok(/回车/.test(await p.textContent('.agentsp .as-list')), '筛选不到：提示回车在全部内容里搜');
-  await p.press('.agentsp .as-search input', 'Enter'); await wait(1500);
-  ok(J(await titles()) === J(['登录页样式修复']) && /含「zebra」/.test(await p.textContent('.agentsp .as-info')), '回车：在全部会话内容里搜到');
-  await p.fill('.agentsp .as-search input', '引号'); await p.click('.agentsp [data-a=search]'); await wait(1500);
-  ok(J(await titles()) === J(['登录页样式修复']) && /含「引号」/.test(await p.textContent('.agentsp .as-info')), '点「搜索」按钮：同样在全部内容里搜');
+  await p.fill('#histAgents .as-search input', 'zebra'); await wait(200);
+  ok(/回车/.test(await p.textContent('#histAgents .as-list')), '筛选不到：提示回车在全部内容里搜');
+  await p.press('#histAgents .as-search input', 'Enter'); await wait(1500);
+  ok(J(await titles()) === J(['登录页样式修复']) && /含「zebra」/.test(await p.textContent('#histAgents .as-info')), '回车：在全部会话内容里搜到');
+  await p.fill('#histAgents .as-search input', '引号'); await p.click('#histAgents [data-a=search]'); await wait(1500);
+  ok(J(await titles()) === J(['登录页样式修复']) && /含「引号」/.test(await p.textContent('#histAgents .as-info')), '点「搜索」按钮：同样在全部内容里搜');
   got = '';
-  await p.click('.agentsp .as-row [data-a=resume]'); await wait(800);
-  ok(dialogs.some((m) => m.includes(c1.cmd)) && got === c1.cmd + '\r' && !(await p.$('.agentsp')), '「继续」：确认后在当前终端执行恢复命令，面板关掉: ' + J(got));
+  await p.click('#histAgents .as-row [data-a=resume]'); await wait(800);
+  ok(dialogs.some((m) => m.includes(c1.cmd)) && got === c1.cmd + '\r' && !(await p.$('#history:not(.hidden)')), '「继续」：确认后在当前终端执行恢复命令，面板关掉: ' + J(got));
   // 换 Agent，记住选的
-  await p.click('#btnMore'); await p.click('#btnSessions'); await p.waitForSelector('.agentsp .as-row');
-  await p.click('.agentsp .as-tabs [data-agent=grok]'); await wait(1500);
+  await openAS(p); await p.waitForSelector('#histAgents .as-row');
+  await p.click('#histAgents .as-tabs [data-agent=grok]'); await wait(1500);
   ok(J(await titles()) === J(['Grok 修 bug']), '切到 Grok：列出 Grok 的会话');
-  await p.click('.agentsp .as-tabs [data-agent=codex]'); await wait(1500);
-  ok(!/未实测/.test(await p.textContent('.agentsp .as-info')), '实测过的 Agent 不标「未实测」 (现在都实测过了)');
-  await p.click('.agentsp .as-tabs [data-agent=grok]'); await wait(1000);
+  await p.click('#histAgents .as-tabs [data-agent=codex]'); await wait(1500);
+  ok(!/未实测/.test(await p.textContent('#histAgents .as-info')), '实测过的 Agent 不标「未实测」 (现在都实测过了)');
+  await p.click('#histAgents .as-tabs [data-agent=grok]'); await wait(1000);
   await p.keyboard.press('Escape'); await wait(200);
-  ok(!(await p.$('.agentsp')), 'Esc 关掉');
-  await p.click('#btnMore'); await p.click('#btnSessions'); await wait(1500);
-  ok(await p.evaluate(() => document.querySelector('.agentsp .as-tabs .on')?.dataset.agent) === 'grok', '再打开：还是上次选的 Grok');
+  ok(!(await p.$('#history:not(.hidden)')), 'Esc 关掉');
+  await openAS(p); await wait(1500);
+  ok(await p.evaluate(() => document.querySelector('#histAgents .as-tabs .on')?.dataset.agent) === 'grok', '再打开：还是上次选的 Grok');
   // 标签里正在跑 Agent：打开时先切到它的选项卡 (屏幕最下面是 OpenCode 的「ctrl+p commands」)；自动切的不记，Agent 退出后又是上次点的
   await p.keyboard.press('Escape'); await wait(200);
   shellSt.write('\x1b[2J\x1b[H┃ 问点什么\x1b[999;1H  ctrl+p commands'); await wait(800);
-  await p.click('#btnMore'); await p.click('#btnSessions'); await wait(1500);
-  ok(await p.evaluate(() => document.querySelector('.agentsp .as-tabs .on')?.dataset.agent) === 'opencode', '标签里在跑 OpenCode：打开会话历史先切到 OpenCode');
+  await openAS(p); await wait(1500);
+  ok(await p.evaluate(() => document.querySelector('#histAgents .as-tabs .on')?.dataset.agent) === 'opencode', '标签里在跑 OpenCode：打开会话历史先切到 OpenCode');
   await p.keyboard.press('Escape'); await wait(200);
   shellSt.write('\x1b[2J\x1b[H$ '); await wait(800);
-  await p.click('#btnMore'); await p.click('#btnSessions'); await wait(1500);
-  ok(await p.evaluate(() => document.querySelector('.agentsp .as-tabs .on')?.dataset.agent) === 'grok', 'OpenCode 退出了：又是上次自己点的 Grok (自动切的没记住)');
+  await openAS(p); await wait(1500);
+  ok(await p.evaluate(() => document.querySelector('#histAgents .as-tabs .on')?.dataset.agent) === 'grok', 'OpenCode 退出了：又是上次自己点的 Grok (自动切的没记住)');
   // 再打开：先显示上次读到的列表 (接口故意慢 1.5 秒)，后台刷新
   await p.keyboard.press('Escape'); await wait(200);
   await p.route('**/api/agent-sessions', async (rt) => { await new Promise((r) => setTimeout(r, 1500)); rt.continue(); });
-  await p.click('#btnMore'); await p.click('#btnSessions'); await wait(300);
-  const quick = await p.evaluate(() => ({ rows: document.querySelectorAll('.agentsp .as-row').length, info: document.querySelector('.agentsp .as-info').textContent }));
+  await openAS(p); await wait(300);
+  const quick = await p.evaluate(() => ({ rows: document.querySelectorAll('#histAgents .as-row').length, info: document.querySelector('#histAgents .as-info').textContent }));
   ok(quick.rows === 1 && /正在刷新/.test(quick.info), '再打开：马上显示上次读到的会话，提示正在刷新: ' + J(quick));
   await wait(2500);
-  ok(!/正在刷新/.test(await p.textContent('.agentsp .as-info')) && await p.locator('.agentsp .as-row').count() === 1, '刷新完：提示消失，列表换成新读到的');
+  ok(!/正在刷新/.test(await p.textContent('#histAgents .as-info')) && await p.locator('#histAgents .as-row').count() === 1, '刷新完：提示消失，列表换成新读到的');
   await p.unroute('**/api/agent-sessions');
   await p.keyboard.press('Escape');
 
@@ -274,12 +279,6 @@ run(async () => {
   m.on('pageerror', (e) => errors.push(e.message));
   await m.goto(BASE + '/'); await m.waitForSelector('#app:not(.hidden)'); await wait(1500);
   if (await m.isVisible('.term.active .owner-notice button')) { await m.tap('.term.active .owner-notice button'); await wait(800); }
-  await m.tap('#btnMore'); await m.tap('#btnSessions'); await m.waitForSelector('.agentsp .as-row');
-  const mb = await m.evaluate(() => { const c = document.querySelector('.as-card').getBoundingClientRect(), b = document.querySelector('.as-row [data-a=resume]').getBoundingClientRect(); return { l: c.left, r: c.right, w: innerWidth, br: b.right }; });
-  ok(mb.l >= 0 && mb.r <= mb.w && mb.br <= mb.r, '手机：面板和「继续」按钮都在屏幕里: ' + J(mb));
-  await m.screenshot({ path: shot('agent-sessions-mobile.png') });
-  await m.locator('.agentsp [data-a=close]').tap(); await wait(300);
-
   // ---- 手机：历史面板先显示，历史 / 收藏在后台读 (接口慢也不等)
   await m.route('**/api/history', async (rt) => { await new Promise((r) => setTimeout(r, 2000)); rt.continue(); });
   await m.tap('#btnHistory'); await wait(300);
@@ -294,6 +293,13 @@ run(async () => {
   ok(!/加载中/.test(await m.textContent('#histList')), '读到后：「🕘 历史」换成内容');
   await m.unroute('**/api/history');
   await m.tap('#histClose'); await wait(300);
+  // 面板在屏幕里 (放在「接口慢」后面：先开过会话历史的话历史面板已经读过，测不到「加载中」)
+  await openAS(m, true); await m.waitForSelector('#histAgents .as-row');
+  const mb = await m.evaluate(() => { const c = document.querySelector('#history > .card').getBoundingClientRect(), b = document.querySelector('.as-row [data-a=resume]').getBoundingClientRect(); return { l: c.left, r: c.right, w: innerWidth, br: b.right }; });
+  ok(mb.l >= 0 && mb.r <= mb.w && mb.br <= mb.r, '手机：面板和「继续」按钮都在屏幕里: ' + J(mb));
+  await m.screenshot({ path: shot('agent-sessions-mobile.png') });
+  await m.locator('#histClose').tap(); await wait(300);
+
 
   // ---- 手机：在一个标签上打开过历史面板，切到另一个标签再打开，面板还能出来 (以前带着 tab-away 一直藏着)
   await m.tap('#btnToggle'); await m.locator('.host', { hasText: 'AS' }).first().tap(); await m.waitForSelector('.tab.active .dot.ok'); await wait(800);

@@ -15,6 +15,7 @@
   $('#btnSearch').addEventListener('click', () => { if (active) openTermSearch(active); });
 
   function openTermSearch(s) {
+    if (s.chatView) return chatSearch(s); // 对话模式：在对话里找 (见 67-chat.js)
     if (ts && ts.s === s) { ts.input.focus(); ts.input.select(); return; }
     closeTermSearch();
     const el = document.createElement('div');

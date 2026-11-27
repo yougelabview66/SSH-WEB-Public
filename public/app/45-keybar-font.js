@@ -169,7 +169,7 @@
   $('#fontInc').addEventListener('click', () => setFontSize(fontSize + 1));
 
   // 终端中间的小提示；el：放在哪里 (默认终端，历史视图盖在终端上，要放进历史视图里)
-  function fontToast(s, text, ms, el = s.box) {
+  function fontToast(s, text, ms, el = (s.chatView && s.chatEl) || s.box) { // 对话显示着时写在对话上 (终端框藏着)
     let t = el.querySelector(':scope > .font-toast');
     if (!t) { t = document.createElement('div'); t.className = 'font-toast'; el.appendChild(t); }
     t.textContent = text;
@@ -209,7 +209,7 @@
       app.classList.toggle('kb', !!want); // 键盘开着：键盘已经盖住了 iPhone 底部的小横条，输入栏不再留安全区 (style.css)
       window.scrollTo(0, 0);
     }
-    if (active && !active.scrollView) { // 历史视图打开时不重排 (见 55-local-scroll.js)
+    if (active && !active.scrollView && !active.chatView) { // 历史视图打开时、对话模式显示着对话时 (终端藏着、不改行数，见 67-chat.js) 不重排
       active.fit.fit();
       active.term.refresh(0, active.term.rows - 1);
     }

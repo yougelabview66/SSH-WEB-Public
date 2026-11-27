@@ -1048,3 +1048,148 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
   #dInput, #keyFile,
   input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px; }
 }
+
+/* ------------------------------------------------------------ 对话模式 (v1.86.0，见 public/app/67-chat.js)
+   终端框藏起来 (display: none，xterm 停下不画)，对话放在它旁边占它的位置；手机 / 电脑的输入栏藏起来 (对话有自己的输入框)。
+   颜色都用上面的主题变量，深色 / 浅色跟着变；回复的 Markdown 用文件预览的 .fp-md */
+.term-box.chat-hide { display: none !important; }
+#app.chat-on #mobileBar, #app.chat-on #deskBar { display: none !important; }
+.chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 6; background: var(--bg); color: var(--text); }
+.chat.hidden { display: none; }
+.chat .sp { flex: 1; }
+.ch-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; flex-shrink: 0; min-width: 0; }
+.ch-agent { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ch-agent .ag-logo { width: 14px; height: 14px; }
+.ch-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ch-state { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
+.ch-state:empty { display: none; }
+.ch-state.run { color: var(--warn); }
+.ch-state.bad { color: var(--danger); }
+.ch-state.done { color: var(--accent); }
+.ch-head button { padding: 2px 10px; font-size: 12px; flex-shrink: 0; }
+.ch-find { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.ch-find.hidden { display: none; }
+.ch-find input { flex: 1; min-width: 0; margin: 0; }
+.ch-find-n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ch-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ch-list { max-width: 860px; margin: 0 auto; padding: 8px 16px 12px; }
+.ch-more { text-align: center; font-size: 12px; color: var(--muted); padding: 6px 0; }
+.ch-more.hidden { display: none; }
+.ch-item { margin: 10px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
+/* 你说的话：右边的气泡 */
+.ch-user { display: flex; justify-content: flex-end; }
+.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap;
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
+.ch-user.pending .ch-bubble { opacity: .65; }
+.ch-img { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* 回复：不加框，Markdown 排版 (.fp-md)；代码块右上角「复制」 */
+.ch-text.fp-md > :first-child { margin-top: 0; }
+.ch-text.fp-md > :last-child { margin-bottom: 0; }
+.chat .fp-md pre { position: relative; }
+.ch-copy { position: absolute; top: 4px; right: 4px; padding: 1px 8px; font-size: 11px; opacity: .8; }
+/* 思考、工具：一行，点开看详情 */
+.ch-fold, .ch-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; margin: 0 -6px; border: none; background: none;
+  color: var(--muted); font-size: 13px; text-align: left; cursor: pointer; border-radius: 6px; min-width: 0; }
+.ch-fold:hover, .ch-row:hover { background: var(--hover); }
+.ch-chev { margin-left: auto; transition: transform .15s; flex-shrink: 0; }
+.open > .ch-fold .ch-chev, .open > .ch-row .ch-chev { transform: rotate(90deg); }
+.ch-body { display: none; margin: 4px 0 6px 2px; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted); font-size: 13px; white-space: pre-wrap; }
+.open > .ch-body { display: block; }
+.ch-tool { margin: 2px 0; }
+.ch-tool + .ch-tool { margin-top: 0; }
+.ch-st { width: 14px; text-align: center; flex-shrink: 0; }
+.ch-tool.st-ok .ch-st { color: var(--accent); }
+.ch-tool.st-err .ch-st { color: var(--danger); }
+.ch-name { color: var(--text); white-space: nowrap; flex-shrink: 0; }
+.ch-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ch-sum.mono, .ch-cmd, .ch-out, .ch-diff, .ch-snap, .ch-path { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: 12px; }
+.ch-count { display: inline-flex; gap: 4px; font-size: 12px; flex-shrink: 0; }
+.ch-count i { font-style: normal; }
+.ch-count .add, .ch-diff .add .mk { color: var(--git-add); }
+.ch-count .del, .ch-diff .del .mk { color: var(--git-del); }
+.ch-cmd, .ch-out, .ch-snap { margin: 4px 0; padding: 6px 10px; background: var(--panel2); border-radius: 6px; white-space: pre-wrap; overflow-x: auto; max-height: 320px; overflow-y: auto; color: var(--text); }
+.ch-out.err { color: var(--danger); }
+.ch-path { color: var(--muted); overflow-wrap: anywhere; }
+.ch-diff { margin: 4px 0; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; max-height: 420px; overflow-y: auto; white-space: pre; color: var(--text); }
+.ch-diff .dh { color: var(--muted); padding: 0 8px; background: var(--panel2); }
+.ch-diff .dl { display: flex; }
+.ch-diff .dl.add { background: color-mix(in srgb, var(--git-add) 14%, transparent); }
+.ch-diff .dl.del { background: color-mix(in srgb, var(--git-del) 14%, transparent); }
+.ch-diff .ln { width: 3.5em; flex-shrink: 0; text-align: right; padding-right: 6px; color: var(--muted); user-select: none; }
+.ch-diff .mk { width: 1.2em; flex-shrink: 0; user-select: none; }
+.ch-todos { list-style: none; margin: 2px 0 4px 22px; padding: 0; font-size: 13px; color: var(--muted); }
+.ch-todos .done { text-decoration: line-through; opacity: .7; }
+.ch-todos .doing { color: var(--text); }
+.ch-ask { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; color: var(--text); }
+.ch-ask span::before { content: '· '; color: var(--muted); }
+/* 斜杠命令、命令输出、压缩、打断、出错、每轮用时 */
+.ch-sys, .ch-done { text-align: center; color: var(--muted); font-size: 12px; }
+.ch-sys.sub-error { color: var(--danger); text-align: left; }
+.ch-sys.sub-out { text-align: left; }
+.ch-sys .ch-fold { justify-content: center; width: auto; margin: 0 auto; }
+.ch-cmd-chip { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--panel2); font-family: ui-monospace, Menlo, Consolas, monospace; }
+.ch-done { text-align: left; margin-top: 2px; }
+/* 正在干活、要你选的 */
+.ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: 10px 0; }
+.ch-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ch-spin .8s linear infinite; flex-shrink: 0; }
+@keyframes ch-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ch-spin { animation-duration: 2.4s; } }
+.ch-wait { margin: 12px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
+.ch-wait-q { font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+.ch-opts { display: flex; flex-direction: column; gap: 6px; }
+.ch-opts button { text-align: left; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; }
+.ch-opts button.cur { border-color: var(--accent); }
+.ch-opts small { color: var(--muted); font-size: 12px; }
+.ch-wait-keys { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.ch-wait-keys button { padding: 3px 10px; font-size: 12px; }
+.ch-snap { max-height: 260px; white-space: pre; }
+.ch-newpill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; z-index: 2; padding: 4px 14px; border-radius: 999px; font-size: 12px; box-shadow: 0 4px 12px var(--shadow); }
+.ch-newpill.hidden { display: none; }
+.ch-lock { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 13px; flex-shrink: 0; }
+.ch-lock.hidden { display: none; }
+/* 输入框：圆角的一块，下面一排小按钮 */
+.ch-compose { flex-shrink: 0; padding: 6px 12px 10px; max-width: 860px; width: 100%; margin: 0 auto; box-sizing: border-box; position: relative; }
+.ch-box { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); padding: 6px 8px 4px; }
+.ch-box:focus-within { border-color: var(--muted); }
+.ch-input { display: block; width: 100%; box-sizing: border-box; margin: 0; border: none; outline: none; background: none; color: var(--text); resize: none;
+  font: inherit; font-size: 14px; line-height: 1.5; padding: 4px 2px; max-height: 220px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+div.ch-input:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
+.ch-tools { display: flex; align-items: center; gap: 4px; margin-top: 2px; overflow-x: auto; scrollbar-width: none; } /* 很窄的手机上放不下：左右滑 */
+.ch-tools button { padding: 2px 9px; font-size: 13px; min-width: 32px; height: 30px; flex-shrink: 0; }
+.ch-tools button.on { border-color: var(--accent); color: var(--accent); }
+.ch-tools [data-a=mode] { font-size: 12px; }
+.ch-tools .hidden { display: none; }
+.ch-send { border-radius: 999px !important; min-width: 34px; font-weight: 700; }
+.ch-send.stop { background: var(--danger); border-color: var(--danger); }
+.ch-attach { position: relative; padding: 0 !important; }
+.ch-attach::before { content: '📎'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.ch-attach img { display: block; box-sizing: content-box; width: 0; height: 0; padding: 15px 16px; } /* 同 #mAttach：iPhone 选照片前不闪白块 */
+.ch-slash, .ch-keys { position: absolute; left: 12px; right: 12px; bottom: calc(100% - 4px); z-index: 3; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 6px 20px var(--shadow); padding: 4px; max-height: 260px; overflow-y: auto; }
+.ch-slash.hidden, .ch-keys.hidden { display: none; }
+.ch-slash button { display: flex; gap: 10px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; }
+.ch-slash button b { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+.ch-slash button span { color: var(--muted); }
+.ch-slash button.sel, .ch-slash button:hover { background: var(--hover); }
+.ch-slash-none { padding: 6px 8px; color: var(--muted); font-size: 12px; }
+.ch-keys { display: flex; flex-wrap: wrap; gap: 6px; max-height: none; }
+.ch-keys.hidden { display: none; }
+.ch-keys button { padding: 4px 10px; font-size: 13px; }
+/* 对话显示着：连接状态在对话右下角 (从终端框挪过来的，见 10-session.js 的 showReconnect) */
+.chat > .reconnect { position: absolute; right: 16px; bottom: 110px; z-index: 4; }
+/* 终端左上角的小条：对话模式开着、显示的是终端时 (电脑上主机状态卡片浮在右边，窗口窄时连正中也盖住) */
+.chat-chip { position: absolute; top: 6px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 8; padding: 3px 10px; font-size: 12px; border-radius: 999px; opacity: .9; box-shadow: 0 2px 8px var(--shadow); }
+/* 更多菜单里「对话模式」开着时打勾 */
+#btnChat .ck { margin-left: 6px; color: var(--accent); }
+@media (pointer: coarse) {
+  .ch-list { padding: 6px 12px 10px; }
+  .ch-item { font-size: 15px; }
+  .ch-fold, .ch-row { min-height: 34px; font-size: 14px; }
+  .ch-tools button { height: 36px; min-width: 38px; font-size: 15px; }
+  .ch-input { font-size: 16px; } /* 16px 以下 iPhone 会自动放大页面 */
+  .ch-compose { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  #app.kb .ch-compose { padding-bottom: 6px; }
+  .ch-opts button { padding: 10px 12px; }
+  .ch-wait-keys button, .ch-keys button { padding: 6px 12px; font-size: 14px; }
+}

@@ -1,44 +1,11 @@
   // ------------------------------------------------------------ Agent 会话历史 (服务端见 lib/agent-sessions.js)
-  // 「⋯ 更多 → 会话历史」弹窗，和「历史」面板里的「💬 会话历史」选项卡 (见 50-history.js) 用的是同一个部件 (agentSessionsView)：
+  // 「🕘 历史」面板里的「💬 会话历史」选项卡 (见 50-history.js)。v1.86.0 起「⋯ 更多」里的「会话历史」弹窗去掉了 (主界面的 🕘 里有)：
   // 这台主机上 Claude Code / Grok / Codex / Antigravity / OpenCode / pi 以前的会话，按最近排；
   // 打字筛选列出来的 (标题、第一句话、目录)，回车或点「搜索」在全部会话内容里搜；「继续」在当前终端执行恢复命令；
 // 「删除」点两下：服务端先查有没有 Agent 在用 (钩子报的、主机上的进程、文件刚写过)，在用就问要不要强制，会话文件移到主机的 ~/.ssh-web/trash/
-  let asEl = null;
   const AS_AGENTS = [['claude', 'Claude'], ['grok', 'Grok'], ['codex', 'Codex'], ['antigravity', 'Antigravity'], ['opencode', 'OpenCode'], ['pi', 'Pi']];
   // 上次读到的会话列表 (主机 + Agent → { items, info })：再打开时先显示它，后台再刷新
   const asCache = new Map();
-
-  $('#btnSessions').addEventListener('click', () => { if (active?.sid) openAgentSessions(active); });
-
-  function closeAgentSessions() {
-    if (!asEl) return;
-    asEl.remove();
-    asEl = null;
-    document.removeEventListener('keydown', asKey, true);
-  }
-  function asKey(e) {
-    if (e.key !== 'Escape' || !$('#dialog').classList.contains('hidden') || asEl?.classList.contains('tab-away')) return; // 上面开着确认框：Esc 只关确认框
-    e.preventDefault();
-    e.stopPropagation();
-    closeAgentSessions();
-  }
-
-  function openAgentSessions(s) {
-    closeAgentSessions();
-    $('#history').classList.add('hidden'); // 「🕘 历史」面板开着就先关掉，不叠着开 (见 50-history.js 的 openHistory)
-    const el = asEl = document.createElement('div');
-    el.className = 'overlay agentsp tab-panel';
-    el.dataset.tab = s.id; // 手机上同性能监控 (见 tabPanels)
-    el.innerHTML = `<div class="card wide as-card">
-      <div class="hist-head"><h3>💬 会话历史</h3><button type="button" data-a="close" title="关闭 (Esc)" aria-label="关闭">×</button></div>
-    </div>`;
-    const view = agentSessionsView(s, closeAgentSessions);
-    $('.as-card', el).appendChild(view.el);
-    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-a=close]')) closeAgentSessions(); });
-    document.addEventListener('keydown', asKey, true);
-    document.body.appendChild(el);
-    if (!isTouch) view.focus();
-  }
 
   // 会话历史部件：返回 { el, focus }。done = 点了「继续」以后关掉外面的面板
   function agentSessionsView(s, done) {

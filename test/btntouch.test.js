@@ -3,7 +3,7 @@
 // 项目负责人 2026-11-28「历史会话界面点击关闭按钮第一次没有反应，但是选中了按钮，第二次点击才关闭」「所有的按钮过一遍」：
 // 另一根手指搭在屏幕上 (拿手机时拇指、手掌碰着) 时浏览器不发 click，按钮亮了却没反应。
 // 也不能多点：正常点一下只算一次 (开关类的按钮不会开了又关)；按键栏、↵ 自己处理过的不再点一次；从按钮上开始滑的不算点。
-// 另外「🕘 历史」面板和「⋯ 更多 → 会话历史」弹窗不叠着开 (手机上面板不盖顶栏，两个能叠着开，点 × 关掉上面那个，底下那个还在)。
+// v1.85.93 还修了「🕘 历史」面板和「⋯ 更多 → 会话历史」弹窗叠着开；v1.86.0 起那个弹窗去掉了，只查菜单里没有它。
 // 安卓手机、安卓平板 (Chromium，能模拟两根手指)，iPhone (WebKit，正常点)，电脑 (鼠标点，不受影响)
 const fs = require('fs');
 const os = require('os');
@@ -46,7 +46,6 @@ run(async () => {
   const wk = await webkit.launch();
   const errors = [];
   const seen = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'), sel);
-  const sessionPanels = (p) => p.evaluate(() => ['#history', '.agentsp'].filter((s) => { const e = document.querySelector(s); return e && !e.classList.contains('hidden') && getComputedStyle(e).display !== 'none'; }));
   const openPage = async (who, b, dev) => {
     const ctx = await b.newContext(dev);
     if (b === wk) await ctx.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; });
@@ -61,24 +60,9 @@ run(async () => {
     await wait(800);
     return { ctx, p };
   };
-  // 「🕘 历史 → 💬 会话历史」和「⋯ 更多 → 会话历史」不叠着开 (press：这台设备上怎么点)
-  const stackCheck = async (who, p, press) => {
-    await press('#btnHistory'); await p.waitForSelector('#history:not(.hidden)');
-    await press('#history .htabs [data-tab=agents]'); await p.waitForSelector('#histAgents .as-row', { timeout: 8000 }).catch(() => {});
-    await press('#btnMore'); await p.waitForSelector('#morePop:not(.hidden)'); await press('#btnSessions');
-    await p.waitForSelector('.agentsp .as-row', { timeout: 8000 }).catch(() => {});
-    let shown = await sessionPanels(p);
-    ok(J(shown) === J(['.agentsp']), `${who}：历史面板开着时打开「⋯ 更多 → 会话历史」，历史面板先关掉，不叠着开: ${J(shown)}`);
-    await press('.agentsp [data-a=close]'); await wait(400);
-    shown = await sessionPanels(p);
-    ok(!shown.length, `${who}：点一下 × 就都关掉了，底下没有留着一个: ${J(shown)}`);
-    await press('#btnMore'); await p.waitForSelector('#morePop:not(.hidden)'); await press('#btnSessions');
-    await p.waitForSelector('.agentsp .as-row', { timeout: 8000 }).catch(() => {});
-    await press('#btnHistory'); await wait(500);
-    shown = await sessionPanels(p);
-    ok(J(shown) === J(['#history']), `${who}：会话历史弹窗开着时点「🕘 历史」，弹窗先关掉: ${J(shown)}`);
-    await press('#histClose'); await wait(400);
-    ok(!(await sessionPanels(p)).length, `${who}：点一下 × 关掉`);
+  // 会话历史只在「🕘 历史」面板里 (v1.86.0 起「⋯ 更多」里的弹窗去掉了，v1.85.93 那种两个叠着开的情况没有了)
+  const stackCheck = async (who, p) => {
+    ok(!(await p.locator('#btnSessions').count()) && !(await p.locator('.agentsp').count()), `${who}：「⋯ 更多」里没有「会话历史」`);
   };
 
   // ---- 安卓手机、安卓平板：另一根手指搭在屏幕上时点各个按钮
@@ -154,7 +138,7 @@ run(async () => {
     await touch('touchEnd', []); await wait(400);
     ok(!(await seen(p, '#history')), `${who}：手指从「🕘 历史」上开始滑走，不算点`);
 
-    await stackCheck(who, p, (sel) => p.tap(sel));
+    await stackCheck(who, p);
     await ctx.close();
   }
 
@@ -172,7 +156,7 @@ run(async () => {
     ok(!(await seen(p, '#morePop')), `${who}：再点一下，菜单收起`);
     got = ''; await p.tap('#mobileBar .mkeys [data-k="esc"]'); await wait(400);
     ok(got === '\x1b', `${who}：点一下 Esc，只发一个: ${J(got)}`);
-    await stackCheck(who, p, (sel) => p.tap(sel));
+    await stackCheck(who, p);
     await ctx.close();
   }
 
