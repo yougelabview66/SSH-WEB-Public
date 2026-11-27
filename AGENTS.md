@@ -299,6 +299,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 以前查到的留作参考 (再做时不用重新查)：真的 Claude Code 2.1 普通模式终端变矮约 10ms 后发一整块擦掉重画、变高不重画；xterm 变矮先删掉光标下面的行 (输入框下边线、状态行会先没了等重画再出来，一来一回闪两下)、变高光标不在最后一行就在底下加空行；iOS 弹键盘第一次可能晚一步把页面往上推 (v1.85.84 修的空白)。收键盘时具体卡在哪没查清 (iOS 晚通知 / 2.1.332 变高会不会重画 / 0.4 秒后的重活)，没在真机上量过。
   - 测试：viewport、mobheight、mob、keytouch、keys、lspanel、lscroll、copy、copyblock、tabsw、tabkey、tabbar、status、attach、inresend、wakescroll、resize、lift、desk、owner、ownerlock、connlost、winresize、hfloat、sendgap、version 两台测试机一起跑：connlost 在测试机2 上「另一根手指搭在屏幕上时点：照样马上重连」319ms 没过 (看时间的一项)，两台各重跑一次都通过，其余全过。
   - 项目负责人 2026-11-27 更新 v1.85.92 后说「暂时先按这种用吧」。
+  - 项目负责人 2026-11-27 在 v1.85.92 上又试了双指缩放，说「双指缩放的没有问题」(v1.85.85 那条回退后照样好)。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
