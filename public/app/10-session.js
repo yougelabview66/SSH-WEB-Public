@@ -463,6 +463,7 @@
         s.lastOut = Date.now();
         if (pipWin && s.lastOut - (lastStatusPaint || 0) > 300) { lastStatusPaint = s.lastOut; renderDeskTabs(); }
         const replay = s.muteOsc52;
+        if (s.kbHold) { kbHoldOut(s, new Uint8Array(ev.data), replay); return; } // 弹键盘：等程序按新的行数重画完再一起换上 (见 45-keybar-font.js)
         if (document.hidden) { holdOut(s, new Uint8Array(ev.data), replay); return; }
         writeOut(s, new Uint8Array(ev.data), replay);
         return;
@@ -867,6 +868,7 @@
   }
   // 还原服务端保存的画面和滚动记录
   function applySnapshot(s, data) {
+    kbDrop(s); // 弹键盘时在等程序重画：攒的都在快照里了
     predClear(s, false);
     s.term.reset();
     // 画完停在最底下：几千行的快照手机上要画好一会儿，期间滚动区被滚上去过的话 xterm 不会跟到底，停在中间的旧画面上
@@ -923,7 +925,7 @@
 
   // 让服务端终端尺寸与当前显示一致 (其他设备可能改过尺寸)
   function syncSize(s) {
-    if (!s.box.clientWidth) return;
+    if (!s.box.clientWidth || s.kbHold) return; // 弹键盘时在等程序重画：新的大小已经发过了，换上时再量 (见 45-keybar-font.js 的 kbRelease)
     if (!s.scrollView) s.fit.fit();
     sendSize(s, s.term.cols, s.term.rows);
   }

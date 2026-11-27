@@ -14,8 +14,27 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   }));
 }).listen(2267, '127.0.0.1');
 
+// 像 Claude Code 的界面：上面是回答，最下面是输入框 (上下两条线) 和状态行，光标停在输入框那一行 (下面还有两行)；
+// 终端改大小后隔 60ms 整屏重画一次 (一整块，同真的 Claude Code 2.1：光标回左上角、逐行擦掉重画)
+let ccRows = 0, ccResizes = 0;
+const ccDraw = (st, r) => {
+  let o = '\x1b[H\x1b[2J';
+  for (let i = 1; i <= r - 4; i++) o += `回答第 ${i} 行\r\n`;
+  st.write(o + '────────────\r\n❯ 输入\r\n────────────\r\n  STATUS 状态行\x1b[2A\x1b[5G');
+};
+new Server({ hostKeys: [hostKey()] }, (c) => {
+  c.on('authentication', (ctx) => ctx.accept());
+  c.on('ready', () => c.on('session', (acc) => {
+    const s = acc(); let st = null;
+    s.on('pty', (a, r, info) => { ccRows = info.rows; a(); });
+    s.on('window-change', (a, r, info) => { ccRows = info.rows; ccResizes++; a && a(); if (st) setTimeout(() => ccDraw(st, ccRows), 60); });
+    s.on('shell', (a) => { st = a(); ccDraw(st, ccRows); });
+  }));
+}).listen(2268, '127.0.0.1');
+
 run(async () => {
   await addHost('VP', 2267);
+  await addHost('CC', 2268);
   const browser = await launch(['--disable-webgl', '--disable-webgl2']); // 用 DOM 画终端：数得出整屏重画了几次
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const m = await ctx.newPage();
@@ -204,6 +223,42 @@ run(async () => {
   await d.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await wait(800);
   x = await dl();
   ok(x.style === '' && Math.abs(x.appH - 600) < 2 && rows < r0, `电脑：窗口变小 / 恢复显示后，页面和终端跟着调整 (终端 ${r0} → ${rows} 行)`);
+
+  // 手机上弹键盘、终端变矮 (项目负责人 2026-11-27「展开输入法之后终端刷新画面，感觉还是有点闪烁，好像闪了几下才稳定」)：
+  // 以前停稳后网页先改行数，xterm 删掉光标下面的两行 (输入框下边线、状态行)，等重画传回来才又出来 —— 一来一回跳两下。
+  // 现在先告诉主机、等重画到了再一起换上：每一帧终端里看得到的最后一行都是状态行
+  await m.tap('#btnToggle'); await m.locator('.host', { hasText: 'CC' }).tap(); await wait(1500);
+  await m.evaluate(() => { document.getElementById('mInput').blur(); delete window.visualViewport.height; });
+  await wait(1000);
+  const cr0 = ccResizes, crows0 = ccRows;
+  const flick = await m.evaluate(async () => {
+    const box = document.querySelector('.term.active .term-box'), rowsEl = document.querySelector('.term.active .xterm-rows');
+    const lastRow = () => {
+      const b = box.getBoundingClientRect();
+      let t = '';
+      // 一行的中线在终端框里就算看得到 (fit 把框上面 4px 内边距也算进去了，最后一行有时往下多出几像素被裁掉，以前就这样)
+      for (const r of rowsEl.children) { const rr = r.getBoundingClientRect(), c = (rr.top + rr.bottom) / 2; if (c >= b.top && c <= b.bottom && r.textContent.trim()) t = r.textContent.trim(); }
+      return t;
+    };
+    const before = lastRow(), frames = [], t0 = performance.now();
+    document.getElementById('mInput').focus();
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => 400 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+    await new Promise((done) => {
+      const loop = () => {
+        const x = document.querySelector('.term.active .xterm'), b = box.getBoundingClientRect(), last = rowsEl.lastElementChild.getBoundingClientRect();
+        frames.push([Math.round(performance.now() - t0), lastRow().slice(0, 16), rowsEl.children.length, x.style.translate || '-', Math.round(last.bottom - b.bottom)]);
+        if (performance.now() - t0 < 1500) next(); else done();
+      };
+      // 每一帧画完 (浏览器把这一帧显示出来) 以后再看：在 requestAnimationFrame 里直接看可能排在 xterm 自己画之前，看到的是还没画完的中间状态
+      const next = () => requestAnimationFrame(() => setTimeout(loop));
+      next();
+    });
+    return { before, bad: frames.filter(([, t]) => !t.startsWith('STATUS')), n: frames.length, after: lastRow(), tr: document.querySelector('.term.active .xterm').style.translate };
+  });
+  ok(flick.before.startsWith('STATUS') && flick.n > 30 && !flick.bad.length && flick.after.startsWith('STATUS') && !flick.tr,
+    `弹键盘终端变矮：每一帧最后一行都是状态行，不先没了再出来 (${flick.n} 帧，不是的 ${flick.bad.length} 帧 ${JSON.stringify(flick.bad.slice(0, 4))} … ${JSON.stringify(flick.bad.slice(-2))}；最后 ${JSON.stringify(flick.after)} ${flick.tr})`);
+  ok(ccResizes - cr0 === 1 && ccRows < crows0, `主机上只改了一次大小 (${crows0} → ${ccRows} 行)`);
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await browser.close();
 });

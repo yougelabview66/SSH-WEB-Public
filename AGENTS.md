@@ -21,7 +21,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.85.88（跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.85.89（跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 109 组（v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -66,7 +66,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.85.88）
+## 最近完成（v1.84.37 ~ v1.85.89）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -280,6 +280,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 测试机上模拟安卓平板 (Galaxy Tab S4 横屏，3000 行带颜色的历史) 量的：打开时处理整段历史、先放最后 100 行约 0.1 秒 (CPU 调慢 4 倍)；输入栏收完 (约 0.1 ~ 0.25 秒) 后 `fill` 一次生成、放进剩下约 2900 行，主线程卡 0.7 ~ 1.1 秒 (不调慢 0.3 秒)，其中生成约 0.25 秒、放进页面后排版约 0.45 秒；这时打开它的那一下滑动还在由网页自己跟着手指滚 (57-touch-scroll.js)，一卡就停住。之后历史都在页面里了，滑起来是浏览器自己滚，很顺。
   - 改法 (`55-local-scroll.js`，只在 `LS_TABLET`：触屏、屏幕短边 600px 以上，同 `10-session.js` 的 deviceName；安卓平板、iPad，App 和浏览器都算)：剩下的历史每帧生成 6ms 左右 (`requestAnimationFrame` → `setTimeout`)，攒在 `built` 里，全生成完再一次放进页面 (同手机只放一次，手指在历史画面上滑时照旧先不放)；每块 `content-visibility: auto` (`lazyBlock`)，屏幕外的块先不排版，没排之前的高度 `contain-intrinsic-size` 按换行数 × 行高算 (一行一个换行，切开长行插的也是换行，行高固定，算出来就是排出来的高度：iPad 的 Safari 不会自己保持滚动位置，估得不准往上翻时会跳)。复制面板要整段历史时 (`lsRest`) 连同还没放进去的一起放。模拟里加 content-visibility 后排版那一截从 0.45 秒降到 0.03 秒、卡住从 0.71 秒降到 0.26 秒，再分帧生成就没有长时间卡住了。手机走原来的路，一点没改。
   - 测试 lscroll 的「手机 / 平板」那组加了安卓平板 (Galaxy Tab S4 横屏)：平板 (iPad、安卓) 打开后最长一次卡不到 120ms、补上的块都是 content-visibility，关掉浏览器保持滚动位置 (像 Safari) 一路往上翻到第一行、翻到还没排过的块时看着的那行不跳；手机 (iPhone、安卓) 照旧一次补完、不加 content-visibility。旧代码上平板的「没有长时间卡住」失败 (最长一次 153 / 174ms，0 块 content-visibility)；「不跳」那项故意把高度估大 10% 时失败 (翻 637px 看着的那行只挪 452px)，等打开它的那一下滑动的惯性停了才量 (不然新旧代码都多挪 10 ~ 14px，量的不是排版)。lscroll、lsgrid、lspanel、search、copy、copyblock、copywrap、copycolor、selcopy、wakescroll、mob、keytouch、viewport、grokhist、version 两台测试机通过。真平板没实测；iPad 的 Safari 上 content-visibility 在 v1.86.0 时 (快速翻每块刚露出来那一帧没排出来) 遇到过，这次没在真 iPad 上看。
+- v1.85.89：手机弹输入法后终端不再闪两下 (项目负责人 2026-11-27 更新 v1.85.87 后「展开输入法之后，观察到终端这个时候刷新画面，刷新的时候感觉还是有点闪烁，好像闪了几下才稳定的」)。
+  - 查到的：测试机上跑真的 Claude Code 2.1.319 (普通模式，`tui: default`，同项目负责人主机上的 2.1.332：存的 1.3MB 输出里没有备用屏幕、清屏、同步输出)，终端变矮后约 10ms 发一整块 (约 2KB：光标回左上角、逐行擦掉重画)，变高不重画；重画本身是一整块，不会有空的一帧。闪的是网页这边：v1.85.87 停稳后网页先 fit 改行数，xterm 变矮时先删掉光标下面的行 (Buffer.resize 从底下 pop，`@xterm/headless` 上验证过)，Claude Code 的光标在输入框里，下面的输入框下边线、状态行一下子没了，画面往下跳；新的行数传到主机、重画传回来，那几行又出来、跳回去。
+  - 改法 (方案 A，项目负责人选的；另一个方案是键盘开着时不改行数，只挪)：`45-keybar-font.js` 的 `kbSettled` 在终端要变矮 (列数不变、行数变少，这台设备在用、连着) 时不 fit，`kbHold`：先 `sendSize` 告诉主机新的行数，终端照旧挪着 (kbAnchor)、ResizeObserver 照旧不排 (kbSettling)，这期间收到的输出攒着 (`10-session.js` 的 onmessage → `kbHoldOut`)；输出停 40ms (KB_HOLD_QUIET) 或者等了 400ms (KB_HOLD_MAX，普通 shell 不重画) 就 `kbRelease`：等 xterm 写入队列里排着的处理完 (`write('', cb)` 里 `queueMicrotask`)，在同一个任务里去掉挪动、`term.resize`、用 xterm 内部的 `_core._writeBuffer.writeSync` 写攒下的，之后照常量一次 —— xterm 的 write 处理满 12ms 就让出来，改行数本身就要好几毫秒，先试的「排在队列里改行数、紧跟着写」改完行数就让出、先画了一帧删掉两行的；队列正在处理一半 (`_bufferOffset` 不是 0 且还有排着的) 或内部接口没了时退回照常 `writeOut`，换上之前到的输出照样攒着 (`releasing`)，不然它按旧的行数排在重画前面。键盘高度又变了 / 切标签：马上换上 (`kbRelease(s, true)`)；中途换成整屏快照 (`applySnapshot`)：攒的不要了 (`kbDrop`)；在等的时候 `syncSize` 不量。终端变高 (收键盘) 不等：xterm 变高是从上面补回滚出去的行，底下不动。
+  - 测试 viewport 加了一台像 Claude Code 的模拟主机 (最下面输入框 + 两条线 + 状态行，光标在输入框那一行，改大小后隔 60ms 整屏重画一整块)：手机上弹键盘，每一帧画完以后 (`requestAnimationFrame` → `setTimeout`；直接在 requestAnimationFrame 里看可能排在 xterm 画之前，看到没画完的中间状态) 终端里看得到的最后一行 (行的中线在框里；fit 多算 4px 内边距，最后一行底下常被裁掉几像素) 都是状态行、最后终端回到原位，主机上只改了一次大小。v1.85.88 上这项失败 (键盘弹出后 168 ~ 216ms 有 4 帧最后一行是输入框，状态行没了)。原来的检查 (只告诉主机一次、停稳前挪着、停稳以后回到原位) 照旧。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

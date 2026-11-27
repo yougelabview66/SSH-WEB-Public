@@ -218,6 +218,7 @@
       const typing = !!document.activeElement?.matches?.('input, textarea, [contenteditable]');
       const want = typing && h > 0 && h < full - 1 && vv.scale <= 1.01 ? h + 'px' : '';
       if (app.style.height !== want) {
+        for (const x of sessions) if (x.kbHold) kbRelease(x, true); // 还在等上一次的重画：先换上，下面按换上后的样子挪
         // 镜像显示 (别的设备在用，终端整体缩放放进来，见 42-owner.js) 不挪，停稳后照常重新缩放
         if (!force && !kbAnchor && s && s.mine !== false && s.term.element) kbAnchor = { s, h0: s.box.clientHeight };
         app.style.height = want;
@@ -230,23 +231,92 @@
         else pullLater();
       }
     }
-    if (force) return kbSettled();
+    if (force) return kbSettled(true);
     if (!moved) return;
     kbSettling = true;
     if (kbAnchor) kbAnchor.s.term.element.style.translate = `0 ${kbAnchor.s.box.clientHeight - kbAnchor.h0}px`;
     clearTimeout(kbSettleT);
     kbSettleT = setTimeout(kbSettled, KB_SETTLE_MS);
   }
-  // 高度停稳了 (或切了标签)：终端回到原位，重新量行列 (变了才告诉服务端)、整屏重画一次
-  function kbSettled() {
+  // 高度停稳了 (或切了标签)：终端回到原位，重新量行列 (变了才告诉服务端)、整屏重画一次。
+  // 弹键盘、终端要变矮时不马上在网页上改行数 (kbHold)：xterm 变矮时先删掉光标下面的几行 —— Claude Code 的光标停在输入框里，
+  // 下面的输入框下边线、状态行一下子没了，画面往下跳一截；新的行数传到主机，Claude Code 整屏重画再传回来，那几行又出来、跳回去
+  // (项目负责人 2026-11-27「展开输入法之后终端刷新画面，感觉还是有点闪烁，好像闪了几下才稳定」，选了「等重画到了再一起换」)。
+  // 所以先只告诉主机新的行数，网页上终端照旧挪着贴着底、这期间的输出先攒着；重画到了 (攒的输出停了 KB_HOLD_QUIET)、
+  // 或者等了 KB_HOLD_MAX 还没有 (普通 shell 不重画)，改行数和写攒下的在同一个任务里做完 (见 kbRelease)，
+  // 下一帧画出来的就是重画好的画面。终端变高 (收键盘) 不攒：xterm 变高是从上面补回滚出去的行，底下不动，Claude Code 也不重画
+  const KB_HOLD_MAX = 400, KB_HOLD_QUIET = 40;
+  function kbSettled(force) {
     clearTimeout(kbSettleT);
     kbSettleT = 0;
+    for (const x of sessions) if (x.kbHold) kbRelease(x, true); // 上一次还在等 (键盘高度又变了 / 切了标签)：先马上换上
+    const s = active && !active.scrollView ? active : null;
+    if (!force && s && kbAnchor?.s === s && s.mine !== false && s.sid && s.ws?.readyState === WebSocket.OPEN
+      && !s.awaitScreen && s.hold == null && !document.hidden) {
+      const d = s.fit.proposeDimensions();
+      if (d?.rows && d.cols === s.term.cols && d.rows < s.term.rows) {
+        s.kbHold = { cols: d.cols, rows: d.rows, buf: [], quietT: 0, maxT: setTimeout(() => kbRelease(s), KB_HOLD_MAX) };
+        sendSize(s, d.cols, d.rows);
+        return; // 终端照旧挪着 (kbAnchor)、ResizeObserver 照旧不排 (kbSettling)，换上时再收
+      }
+    }
     kbSettling = false;
     if (kbAnchor) { kbAnchor.s.term.element.style.translate = ''; kbAnchor = null; }
-    if (active && !active.scrollView) {
-      active.fit.fit();
-      active.term.refresh(0, active.term.rows - 1);
+    if (s) {
+      s.fit.fit();
+      s.term.refresh(0, s.term.rows - 1);
     }
+  }
+  // 攒着时收到的输出 (见 10-session.js 的 onmessage)：停了 KB_HOLD_QUIET 就换上
+  function kbHoldOut(s, data, replay) {
+    const h = s.kbHold;
+    h.buf.push([data, replay]);
+    if (h.releasing) return; // 已经在换了，一起写
+    clearTimeout(h.quietT);
+    h.quietT = setTimeout(() => kbRelease(s), KB_HOLD_QUIET);
+  }
+  // 换上：终端回到原位、改成新的行数、写攒下的输出，在同一个任务里做完，中间不画一帧。
+  // xterm 的 write 是排进队列慢慢处理的，处理满 12ms 就让出来 (浏览器可以先画一帧)：改行数本身就要好几毫秒，
+  // 排在队列里改完行数、还没处理重画就可能先画出删掉两行的那一帧 (测试里遇到过)。所以先等前面排着的输出处理完，
+  // 再直接改行数、用 xterm 自己的同步写入 (_writeBuffer.writeSync，内部接口，没有了 / 正在处理一半时退回照常排队) 写攒下的。
+  // now = 马上改 (键盘高度又变了、切标签：接着要按新的样子量)
+  function kbRelease(s, now) {
+    const h = s.kbHold;
+    if (!h || (h.releasing && !now)) return;
+    clearTimeout(h.quietT);
+    clearTimeout(h.maxT);
+    h.releasing = true; // 换上之前到的输出照样攒着 (见 kbHoldOut)：不然它按旧的行数、排在攒下的重画前面写进去
+    const wb = s.term._core?._writeBuffer;
+    const swap = () => {
+      if (s.kbHold !== h) return; // 已经换上了 / 换成整屏快照了 (kbDrop)
+      s.kbHold = null;
+      if (s.closed) return;
+      const anchored = kbAnchor?.s === s;
+      if (anchored) { s.term.element.style.translate = ''; kbAnchor = null; }
+      if (s.term.cols !== h.cols || s.term.rows !== h.rows) s.term.resize(h.cols, h.rows);
+      if (!kbAnchor) kbSettling = false;
+      // 队列是空的、或者排着的还没开始处理才同步写 (处理到一半时同步写会把处理过的再处理一遍)；补发的帧 (replay) 要关剪贴板，照常写
+      const sync = typeof wb?.writeSync === 'function' && (!wb._writeBuffer?.length || !wb._bufferOffset) && !h.buf.some(([, r]) => r);
+      if (sync) {
+        for (const [data] of h.buf) wb.writeSync(data);
+        checkCapture(s);
+        predCheck(s);
+      } else for (const [data, replay] of h.buf) writeOut(s, data, replay);
+      // 之后照常量一次 (攒着的时候输入栏的高度可能也变了)
+      s.term.write('', () => { if (active === s && !s.scrollView && !kbSettling) s.fit.fit(); });
+    };
+    if (now) swap();
+    else s.term.write('', () => queueMicrotask(swap)); // 前面排着的处理完、这一轮处理结束以后 (画下一帧之前)
+  }
+  // 换成整屏快照了 (见 10-session.js 的 applySnapshot)：攒的都包含在快照里，不要了，照快照的大小排
+  function kbDrop(s) {
+    const h = s.kbHold;
+    if (!h) return;
+    s.kbHold = null;
+    clearTimeout(h.quietT);
+    clearTimeout(h.maxT);
+    if (kbAnchor?.s === s) { s.term.element.style.translate = ''; kbAnchor = null; }
+    if (!kbAnchor) kbSettling = false;
   }
   if (window.visualViewport) {
     const vv = window.visualViewport;
