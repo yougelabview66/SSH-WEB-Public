@@ -448,7 +448,8 @@ const WHEEL_UP = '\x1b[<64;';
   // 两种都测：模拟成 iPhone (Safari 不会自己保持滚动位置，补进去只能自己改 scrollTop) 和安卓
   await ctx.close();
   // 平板：屏幕大，以前补历史正好卡在输入栏往下收的动画中间，输入栏停在收了一半的地方 (项目负责人反馈)
-  for (const [who, dev, fakeIphone] of [['手机 (iPhone)', 'Pixel 7', true], ['手机 (安卓)', 'Pixel 7', false], ['平板', 'iPad Pro 11 landscape', false]]) {
+  for (const [who, dev, fakeIphone] of [['手机 (iPhone)', 'Pixel 7', true], ['手机 (安卓)', 'Pixel 7', false], ['平板', 'iPad Pro 11 landscape', false], ['安卓平板', 'Galaxy Tab S4 landscape', false]]) {
+    const tablet = !dev.startsWith('Pixel'); // 平板 (iPad、安卓平板) 统一：分几帧生成、屏幕外的块不排版
     const ictx = await browser.newContext({ ...devices[dev] });
     if (fakeIphone) await ictx.addInitScript(() => { const sup = CSS.supports.bind(CSS); CSS.supports = (a, b) => (/overflow-anchor/.test(a) ? false : sup(a, b)); });
     const im = await ictx.newPage(); im.on('pageerror', (e) => errors.push(e.message));
@@ -464,7 +465,8 @@ const WHEEL_UP = '\x1b[<64;';
     };
     // 1. 小滑一下打开：不等停手，马上一次补完 (块数一下子到齐，不是一块块加)，看着的那行不动
     await im.evaluate(() => {
-      window.__lsAdds = [];
+      window.__lsAdds = []; window.__lt = [];
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push([e.startTime, e.duration]); }).observe({ type: 'longtask' });
       new MutationObserver(() => {
         const pre = document.querySelector('.term.active .ls-body');
         if (pre && !pre.__obs) { pre.__obs = true; window.__lsT0 = performance.now(); new MutationObserver(() => window.__lsAdds.push([Math.round(performance.now() - window.__lsT0), pre.children.length, document.querySelector('#mobileBar').offsetHeight])).observe(pre, { childList: true }); }
@@ -477,6 +479,38 @@ const WHEEL_UP = '\x1b[<64;';
     // 一次补完 (不是一块块地加)；这台测试机慢 (一个 CPU)，一次生成全部历史本身要一两秒，真手机快得多
     ok(full && adds.length === 1 && adds[0][0] < 3000, `${who}：小滑一下打开后马上把前面的历史一次补完 (补了 ${adds.length} 次: ${JSON.stringify(adds)})`);
     ok(adds[0]?.[2] === 0, `${who}：输入栏收完了才补历史，收的动画不被打断 (补的时候输入栏高 ${adds[0]?.[2]}px)`);
+    // 平板 (项目负责人 2026-11-27 安卓平板上「进入历史画面的前几帧非常卡顿，完全进入之后就非常顺滑」，让平板统一)：
+    // 前面的历史分几帧生成、屏幕外的块不排版，打开以后主线程不再一下子卡住几百毫秒
+    // (以前一次生成、排版 2900 行，这台测试机上 0.3 秒、CPU 调慢 4 倍 0.7 ~ 1.1 秒)；手机照旧一次补完、不加 content-visibility (项目负责人要求手机的效果不变)
+    const perf = await im.evaluate(() => {
+      const pre = document.querySelector('.term.active .ls-body');
+      return { maxLT: Math.round(Math.max(0, ...window.__lt.filter(([t]) => t > window.__lsT0).map(([, d]) => d))),
+        cv: [...pre.children].filter((c) => c.style.contentVisibility === 'auto').length, n: pre.children.length };
+    });
+    if (tablet) {
+      ok(perf.maxLT < 120 && perf.cv >= perf.n - 3, `${who}：打开后没有长时间卡住 (最长一次 ${perf.maxLT}ms)，前面补上的块屏幕外先不排版 (${perf.cv} / ${perf.n} 块)`);
+      // 往上翻到还没排过的块：它排出来的高度和事先估的一样，看着的那行不被挤走。关掉浏览器自己保持滚动位置 (iPad 的 Safari 不会)，
+      // 每次往上翻大半屏，看翻之前最上面那行挪的距离是不是正好等于翻的距离
+      const jumps = await im.evaluate(async () => {
+        const pre = document.querySelector('.term.active .ls-body'), bad = [];
+        pre.style.overflowAnchor = 'none';
+        const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        // 先等打开它的那一下滑动松手后的惯性 (网页自己接着滚，见 57-touch-scroll.js) 停下：不然每次都多挪一截，量的不是排版
+        for (let i = 0, last = -1; i < 40 && pre.scrollTop !== last; i++) { last = pre.scrollTop; await new Promise((r) => setTimeout(r, 150)); }
+        let steps = 0;
+        while (pre.scrollTop > 0 && steps < 200) {
+          const r = pre.getBoundingClientRect(), ref = document.elementFromPoint(r.left + 30, r.top + 20);
+          const y0 = ref.getBoundingClientRect().top, d = Math.min(pre.scrollTop, Math.round(pre.clientHeight * 0.8));
+          pre.scrollTop -= d; await frame(); steps++;
+          const moved = ref.getBoundingClientRect().top - y0;
+          if (Math.abs(moved - d) > 1) bad.push([steps, d, Math.round(moved)]);
+        }
+        pre.style.overflowAnchor = '';
+        return { steps, bad: bad.slice(0, 5), top: pre.scrollTop, first: pre.textContent.slice(0, 16) };
+      });
+      ok(jumps.steps > 20 && !jumps.bad.length && jumps.top === 0 && jumps.first.startsWith('line 1 '),
+        `${who}：不保持滚动位置也一路往上翻到第一行，翻到还没排过的块时看着的那行不跳 (翻了 ${jumps.steps} 次，跳了的 ${JSON.stringify(jumps.bad)})`);
+    } else ok(perf.cv === 0, `${who}：照旧一次补完，不加 content-visibility (${perf.cv} / ${perf.n} 块；最长一次卡 ${perf.maxLT}ms)`);
     await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
     // 2. 手指按在历史视图上 (在滑)：先不补；松手、惯性停了才补，补完看着的那行不动
     await im.evaluate(() => {

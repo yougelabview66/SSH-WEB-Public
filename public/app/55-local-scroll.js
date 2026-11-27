@@ -16,6 +16,11 @@
   // iPhone 的 Safari 不会)，而且不是手机 (手机上惯性滑动中往上插内容、改滚动位置会闪出一大片空白，用户只在手机上遇到，电脑上没有)
   const TOUCH = matchMedia('(pointer: coarse)').matches;
   const FILL_WHILE_SCROLL = !!window.CSS?.supports?.('overflow-anchor', 'auto') && !TOUCH;
+  // 平板 (触屏、屏幕短边 600px 以上：安卓平板、iPad，App 和浏览器都算，同 10-session.js 的 deviceName)：
+  // 前面的历史分几帧生成、屏幕外的块先不排版 (见 fill)。打开后一次补完几千行要卡 0.3 ~ 1 秒 (屏幕大、每行字多，排版比手机重；
+  // App 的 WebView 更慢)，正好卡在打开后的头几帧 (项目负责人 2026-11-27「安卓平板上进入历史画面的前几帧非常卡顿，完全进入之后就非常顺滑」，
+  // 让平板统一这样)。手机照旧 (项目负责人要求手机的效果不变)
+  const LS_TABLET = TOUCH && Math.min(screen.width, screen.height) >= 600;
 
 
   // 常驻会话 (sshwebd)：程序没开鼠标 (比如 Claude Code) 也走历史视图，同 tmux 里的用法
@@ -253,11 +258,34 @@
       if (pre.scrollTop === selfTop) return; // 补内容自己挪的
       if (!TOUCH || touching || performance.now() - touchEndAt < 3000) busyUntil = performance.now() + 250;
     }, { passive: true });
+    // 平板 (LS_TABLET)：每帧生成几毫秒，攒在 built 里，全生成完再一次放进页面 (和手机一样只放一次，看着的那行不动)；
+    // 每块 content-visibility: auto，屏幕外的块浏览器先不排版、滑到附近才排。没排之前的高度按行数 × 行高算：
+    // 一行一个换行 (切开长行插的也是换行)、行高固定，算出来就是排出来的高度 —— 往上翻到它、真的排出来时不变高变矮，
+    // 上面的内容不会把看着的那行挤走 (iPad 的 Safari 不会自己保持滚动位置，估得不准就会跳)
+    let built = null;
+    const lazyBlock = (c) => {
+      const el = block(c);
+      el.style.contentVisibility = 'auto';
+      el.style.containIntrinsicSize = `auto ${(Math.max(1, el.textContent.split('\n').length - 1) * lh).toFixed(2)}px`;
+      return el;
+    };
     const fill = () => {
-      if (s.scrollView !== v || next < 0) return;
+      if (s.scrollView !== v || (next < 0 && !built)) return;
       // 手机 / 平板：输入栏正在往下收 (0.2 秒的动画，见 syncLsBars)，等它收完再补。一次补完要排几千行，
       // 慢的设备上要卡大半秒，正好卡在动画中间，输入栏停在收了一半的地方 (平板上项目负责人反馈)
       if (barAnim) { setTimeout(fill, 40); return; }
+      if (LS_TABLET) {
+        if (next >= 0) { // 生成不动页面，手指在滑也照样做
+          built ??= document.createDocumentFragment();
+          for (const t0 = performance.now(); next >= 0 && performance.now() - t0 < 6;) built.prepend(lazyBlock(chunks[next--]));
+          if (next >= 0) { requestAnimationFrame(() => setTimeout(fill)); return; }
+        }
+        if (touching || performance.now() < busyUntil) { setTimeout(fill, 100); return; } // 放进页面同手机：在滑的时候先不放
+        const f = built;
+        built = null;
+        addAbove(f);
+        return;
+      }
       const near = FILL_WHILE_SCROLL && pre.scrollTop < pre.clientHeight;
       if (!near && (touching || performance.now() < busyUntil)) { setTimeout(fill, 100); return; }
       const f = document.createDocumentFragment(), budget = TOUCH ? Infinity : 8;
@@ -267,8 +295,9 @@
     };
     // 复制面板要整段历史：剩下的一次补完
     v.lsRest = () => {
-      if (next < 0) return;
-      const f = document.createDocumentFragment();
+      if (next < 0 && !built) return;
+      const f = built || document.createDocumentFragment(); // 平板上已经生成好、还没放进去的 (都比剩下的新，接在后面)
+      built = null;
       while (next >= 0) f.prepend(block(chunks[next--]));
       addAbove(f);
     };
