@@ -78,22 +78,12 @@
   };
   const agentLogo = (id) => AGENT_LOGOS[id] || '';
 
-  // 对话模式 (v1.86.0，见 67-chat.js) 里各 Agent 不一样的：名字、屏幕上的模式行 / 在干活的那一行怎么认。
-  //  - mode：屏幕最下面几行里的模式 (Claude Code「⏵⏵ auto mode on」「⏸ manual mode on」)，点了按 Shift+Tab 切
-  //  - busy：屏幕上在干活的那一行 (Claude Code 的「✽ Spinning… (12s · ↓ 1.2k tokens)」)，对话里「正在…」后面写它
-  // 没写的 Agent：不显示模式、写「运行中」。v1.86.1 起输入用下方输入栏 (同 CLI 模式)，不再列斜杠命令、没有停止按钮
-  const CLAUDE_MODES = { 'auto mode': '自动', 'manual mode': '手动确认', 'accept edits': '自动改文件', 'plan mode': '计划', 'bypass permissions': '不用确认', 'default mode': '默认' };
+  // 对话模式 (v1.86.0，见 67-chat.js) 里各 Agent 不一样的：busy = 屏幕上在干活的那一行 (Claude Code 的「✽ Spinning… (12s · ↓ 1.2k tokens)」)，
+  // 对话最下面「正在…」后面写它；没写的 Agent 写钩子报的在做什么 / 「运行中」。
+  // v1.86.1 起输入用下方输入栏 (同 CLI 模式)，不再列斜杠命令、没有停止按钮；v1.86.2 起去掉顶上那条 (Agent 名字、模式)
   const CHAT_AGENTS = {
-    claude: {
-      name: 'Claude Code',
-      mode: (t) => { const m = /(⏵⏵|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
-      busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
-    },
-    codex: { name: 'Codex', busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
-    grok: { name: 'Grok' },
-    opencode: { name: 'OpenCode' },
-    pi: { name: 'Pi' },
-    antigravity: { name: 'Antigravity' },
+    claude: { busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m },
+    codex: { busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
   };
   const chatAgent = (id) => CHAT_AGENTS[id] || {};
 

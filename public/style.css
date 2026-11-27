@@ -1050,23 +1050,13 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 }
 
 /* ------------------------------------------------------------ 对话模式 (v1.86.0，见 public/app/67-chat.js)
-   终端框藏起来 (display: none，xterm 停下不画)，对话放在它旁边占它的位置；手机 / 电脑的下方输入栏照旧 (同 CLI 模式，v1.86.1 起)。
-   颜色都用上面的主题变量，深色 / 浅色跟着变；回复的 Markdown 用文件预览的 .fp-md */
+   终端框藏起来 (display: none，xterm 停下不画)，对话放在它旁边占它的位置；手机 / 电脑的下方输入栏照旧 (同 CLI 模式，v1.86.1 起)，
+   往上翻着 (历史画面) 时藏起来 (同 CLI 模式的 #app.ls-open)。颜色都用上面的主题变量，深色 / 浅色跟着变；回复的 Markdown 用文件预览的 .fp-md */
 .term-box.chat-hide { display: none !important; }
+#app.chat-hist #deskBar, #app.chat-hist #mobileBar { display: none; }
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 6; background: var(--bg); color: var(--text); }
 .chat.hidden { display: none; }
 .chat .sp { flex: 1; }
-.ch-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); font-size: 13px; flex-shrink: 0; min-width: 0; }
-.ch-agent { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.ch-agent .ag-logo { width: 14px; height: 14px; }
-.ch-title { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ch-state { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
-.ch-state:empty { display: none; }
-.ch-state.run { color: var(--warn); }
-.ch-state.bad { color: var(--danger); }
-.ch-state.done { color: var(--accent); }
-.ch-head button { padding: 2px 10px; font-size: 12px; flex-shrink: 0; }
-.ch-head [data-a=mode] { border-radius: 999px; }
 .ch-find { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .ch-find.hidden { display: none; }
 .ch-find input { flex: 1; min-width: 0; margin: 0; }
@@ -1159,7 +1149,6 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
   .ch-list { padding: 6px 12px 10px; }
   .ch-item { font-size: 15px; }
   .ch-fold, .ch-row { min-height: 34px; font-size: 14px; }
-  .ch-head button { min-height: 30px; padding: 2px 12px; font-size: 13px; }
   .ch-opts button { padding: 10px 12px; }
   .ch-wait-keys button { padding: 6px 12px; font-size: 14px; }
   .ch-main:has(> .ch-bottom:not(.hidden)) > .reconnect { right: 28px; bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 54px); }

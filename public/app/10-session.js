@@ -59,7 +59,7 @@
   // restore: 服务端已有的后台会话信息 (刷新 / 重新打开浏览器时恢复)
   function openSession(params, title, connType, restore) {
     $('#empty').classList.add('hidden');
-    const s = { id: Math.random().toString(36).slice(2), params, title, connType, cli: CliInput.create(), fresh: true, chatInit: params?.chatMode === true };
+    const s = { id: Math.random().toString(36).slice(2), params, title, connType, cli: CliInput.create(), fresh: true };
     if (restore) {
       s.remoteId = restore.id;
       s.histHost = restore.histHost;
@@ -574,7 +574,7 @@
         if (m.cols) s.srvSize = { cols: m.cols, rows: m.rows };
         updateOwnerNotice(s, m);
         if (active === s && s.box.clientWidth && !s.scrollView) s.fit.fit(); // 锁住：换成镜像；解锁：按本机排版
-        if (s.chatView) chatHead(s); // 对话里的「在本机继续」
+        if (s.chatView) chatLock(s); // 对话里的「在本机继续」
       } else if (m.type === 'tsize') {
         s.srvSize = { cols: m.cols, rows: m.rows }; // 使用者那边尺寸变了，镜像跟着变
         if (active === s && s.mine === false && s.box.clientWidth && !s.scrollView) s.fit.fit();
