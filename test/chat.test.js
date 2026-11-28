@@ -210,9 +210,9 @@ run(async () => {
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
     const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
-    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：实色的蓝底白字
+    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」「气泡蓝色不好看，换成绿色的，但比之前的绿色颜色要深一点」：实色的深绿底白字
     const bub = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color }; });
-    ok(bub.bg === 'rgb(29, 91, 216)' && bub.fg === 'rgb(255, 255, 255)', `${who}：你说的话：蓝底白字的气泡: ${JSON.stringify(bub)}`);
+    ok(bub.bg === 'rgb(21, 128, 61)' && bub.fg === 'rgb(255, 255, 255)', `${who}：你说的话：深绿底白字的气泡: ${JSON.stringify(bub)}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const col = await p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
@@ -302,7 +302,7 @@ run(async () => {
     ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：下方输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
     ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('#dInput').inputValue() === '', `${who}：发出去后输入框清空、对话里先显示一条还没进对话记录的`);
     const pb = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-user.pending .ch-bubble'), c = getComputedStyle(b); return { op: c.opacity, fg: c.color, bg: c.backgroundColor }; });
-    ok(pb.op === '1' && pb.fg === 'rgb(255, 255, 255)' && pb.bg !== 'rgb(29, 91, 216)', `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
+    ok(pb.op === '1' && pb.fg === 'rgb(255, 255, 255)' && pb.bg !== 'rgb(21, 128, 61)', `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
     add(U('hello chat'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
