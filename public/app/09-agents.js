@@ -217,7 +217,7 @@
   // 通用的状态栏读法 (没有自己读法的 Agent 用，见 67-chat.js 的 chatStatusSync)：屏幕最下面「横线 / 输入框 / 横线」(Claude Code、agy、pi 都是这样)
   // 下面有字的那几行。找不到、下面超过 8 行 (弹着列表、帮助)、有 bad 认出来的行时返回 null (显示上一次的)
   function ruledStatus(term, bad) {
-    const str = termRow(term), sep = (y) => /^\s*─{8,}\s*$/.test(str(y));
+    const str = termRow(term), sep = (y) => /^\s*─{8,}(?:\s.*─)?\s*$/.test(str(y)); // 中间可能嵌着字 (「──── 名字 ─」，Claude Code 2.1.332 那样)
     let last = -1, top = -1;
     for (let y = term.rows - 1; y > 0; y--) if (sep(y)) { last = y; break; }
     for (let y = last - 1; y >= Math.max(0, last - 9); y--) if (sep(y)) { top = y; break; }
