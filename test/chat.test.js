@@ -43,7 +43,12 @@ add(U('看一下目录然后写个文件'),
 
 // ---- 模拟主机
 let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false;
-let slashT = null, slashCur = 0, slashLong = false; // slashLong：命令列表像真的 Claude Code 那样有 20 多行 // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
+let slashT = null, slashCur = 0, slashLong = false; // slashLong：命令列表像真的 Claude Code 那样有 20 多行
+// slashPage：命令多、一页只画 10 个 (同 Claude Code 2.1.332：指着的停在一页中间，底下「↑ n more  ↓ m more」)；slashRan：回车执行了哪个
+let slashPage = false, slashRan = '';
+const PAGE_CMDS = Array.from({ length: 40 }, (_, i) => [`/cmd-${String(i).padStart(2, '0')}`, `第 ${i} 个命令`]);
+// askOn：Claude Code 问你问题的多选题 (2.1.332 实测的样子：上面「← ☒ 数据库 ☐ 功能 ✔ Submit →」，选项下面不带编号的 Submit、横线下面「5. Chat about this」)
+let askOn = false, askCur = 0, askEnter = -1; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
@@ -74,8 +79,17 @@ function draw(st) {
   }
   else if (slashT != null) { // 打了 /：输入框下面弹出命令列表 (说明太长折到下一行)
     bottom.push('─'.repeat(cols), ptr + ' ' + slashT, '─'.repeat(cols));
-    SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
+    if (slashPage) {
+      const st = Math.max(0, Math.min(PAGE_CMDS.length - 10, slashCur - 5));
+      PAGE_CMDS.slice(st, st + 10).forEach(([c, d], j) => bottom.push(`${st + j === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`));
+      const dn = PAGE_CMDS.length - st - 10;
+      bottom.push('        ' + [st && `↑ ${st} more`, dn && `↓ ${dn} more`].filter(Boolean).join('  '));
+    } else SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
     if (slashLong) for (let i = 0; i < 22; i++) bottom.push(`    ${('/filler-' + i).padEnd(28)}Filler command ${i}`);
+  } else if (askOn) {
+    const o = (i, t) => `${askCur === i ? '❯' : ' '} ${t}`;
+    bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, '1. [ ] 登录'), '         账号密码', o(1, '2. [ ] 导出'), '         CSV', o(2, '3. [ ] 通知'), '         推送',
+      o(3, '4. [ ] Type something'), askCur === 4 ? '❯    Submit' : '     Submit', '─'.repeat(cols), o(5, '5. Chat about this'), '', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel');
   } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
   else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
   else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? ptr + '\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : ptr + ' ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
@@ -104,10 +118,16 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
         const str = String(d);
         if (up && slashT != null) { // 命令列表开着：↑ ↓ 挪、回车 / Esc 收起
           const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
-          if (dn || upn) { slashCur = Math.max(0, Math.min(SLASH.length - 1, slashCur + dn - upn)); return redraw(); }
+          if (dn || upn) { slashCur = Math.max(0, Math.min((slashPage ? PAGE_CMDS.length : SLASH.length) - 1, slashCur + dn - upn)); return redraw(); }
+          if (str.includes('\r') && slashPage) slashRan = PAGE_CMDS[slashCur][0];
           if (str.includes('\r') || str === '\x1b') { slashT = null; slashCur = 0; return redraw(); }
           if (/^[\w-]+$/.test(str)) { slashT += str; return redraw(); }
           if (str === '\x7f') { slashT = slashT.slice(0, -1) || null; slashCur = 0; return redraw(); } // 退格：删光了命令列表收起
+        }
+        if (up && askOn) {
+          const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
+          if (dn || upn) { askCur = Math.max(0, Math.min(5, askCur + dn - upn)); return redraw(); }
+          if (str === '\r') { askEnter = askCur; return redraw(); }
         }
         if (up && !prompt && !panelOn && str === '/') { slashT = '/'; return redraw(); }
         if (up && escRestore) {
@@ -410,6 +430,10 @@ run(async () => {
     add(A([{ type: 'text', text: 'LIVEFINAL 最后的回复' }]), D(800));
     await waitFor(p, () => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t?.textContent || '') && getComputedStyle(t).display !== 'none'; }, null, 5000).catch(() => {});
     ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t.textContent) && getComputedStyle(t).display !== 'none' && !t.classList.contains('in-proc'); }), `${who}：这一轮做完了 (用时)：最后的回复照常显示`);
+    // 回复下面的复制按钮：复制这段回复的原文
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-text .ch-tcopy').last().click(); await wait(300);
+    ok(await p.evaluate(() => window.__copied) === 'LIVEFINAL 最后的回复', `${who}：回复下面的复制：复制这段回复的原文: ${JSON.stringify(await p.evaluate(() => window.__copied))}`);
     got = ''; await p.locator('#dInput').press('Escape'); await wait(300);
     ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     got = ''; await p.locator('#dInput').press('Shift+Tab'); await wait(300);
@@ -441,6 +465,33 @@ run(async () => {
       const left = { wait: await p.locator('.term.active .ch-wait').count(), cmd: await p.evaluate(() => document.getElementById('deskBar').classList.contains('cmd')) };
       ok(on === 1 && !left.wait && !left.cmd, `${who}：它输入框里的 / 没了 (别处删的)：退出命令模式、那块收起: ${JSON.stringify({ on, ...left })}`);
       slashLong = false; busy = b0; redraw(); await wait(400); }
+    // 命令多 (同真的 Claude Code：一页只画一部分，底下「↑ n more ↓ m more」；项目负责人「/ 触发出来的命令不全」)：
+    // 在后台一页页挪着读全，读全了挪回第一个；点后面的照样执行它
+    { const b0 = busy; busy = false; slashPage = true; slashCur = 0; redraw(); await wait(300);
+      await p.locator('#dInput').click(); await p.keyboard.type('/');
+      await waitFor(p, () => /共 40 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 8000).catch(() => {});
+      await wait(400);
+      const pg = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent, names: [...document.querySelectorAll('.term.active .ch-slash-opts button b')].map((b) => b.textContent),
+        cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')) }));
+      ok(pg.names.length === 40 && pg.names[39] === '/cmd-39' && pg.cur === 0 && slashCur === 0, `${who}：命令一页只画 10 个：在后台读全了 40 个、挪回了第一个: ${JSON.stringify({ q: pg.q, n: pg.names.length, cur: pg.cur, host: slashCur })}`);
+      slashRan = ''; await p.locator('.term.active .ch-slash-opts button').nth(33).click(); await wait(700);
+      ok(slashRan === '/cmd-33' && !(await p.locator('.term.active .ch-cmdview').count()), `${who}：点第 34 个：挪过去回车，执行的就是它，命令模式结束: ${JSON.stringify(slashRan)}`);
+      slashPage = false; slashT = null; busy = b0; redraw(); await wait(400); }
+    // Claude Code 问你问题的多选题 (项目负责人要的 bug 修复)：「Submit」做成按钮 (以前当成上一项的说明，勾完交不出去)、横线下面的「Chat about this」也在、上面写着第几题
+    { const b0 = busy; busy = false; askOn = true; askCur = 0; askEnter = -1; redraw();
+      await p.waitForSelector('.term.active .ch-wait .ch-opts button', { timeout: 5000 }).catch(() => {});
+      const aq = await p.evaluate(() => ({ opts: [...document.querySelectorAll('.term.active .ch-wait .ch-opts button')].map((b) => b.textContent.trim()), tabs: document.querySelector('.term.active .ch-wait-tabs')?.textContent || '', q: document.querySelector('.term.active .ch-wait-q')?.textContent }));
+      ok(aq.opts.length === 6 && /提交这一题/.test(aq.opts[4]) && /Chat about this/.test(aq.opts[5]) && /☒ 数据库 · ☐ 功能/.test(aq.tabs) && aq.q === '要哪些功能？', `${who}：多选题：6 个按钮 (含提交这一题、Chat about this)，写着第几题: ${JSON.stringify(aq)}`);
+      got = ''; await p.locator('.term.active .ch-wait .ch-opts button.submit').click(); await wait(500);
+      ok(askEnter === 4 && got === '\x1b[B'.repeat(4) + '\r', `${who}：点「提交这一题」：挪到 Submit 回车: ${JSON.stringify({ askEnter, got })}`);
+      askOn = false; busy = b0; redraw(); await wait(600); }
+    // bash 模式 (输入框里「!」开头，你自己执行的命令；项目负责人要的 bug 修复)：显示成「你执行的命令」一行 + 输出，不是两个带标签的气泡
+    add(J({ ...base, type: 'user', uuid: 'bash1', message: { role: 'user', content: '<bash-input>echo hi-bash</bash-input>' }, origin: { kind: 'human' } }),
+      J({ ...base, type: 'user', uuid: 'bash2', message: { role: 'user', content: '<bash-stdout>hi-bash</bash-stdout><bash-stderr></bash-stderr>' }, origin: { kind: 'human' } }));
+    await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool .ch-name')].some((x) => /你执行的命令/.test(x.textContent)), null, 5000).catch(() => {});
+    const bs = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-tool')].find((x) => /你执行的命令/.test(x.textContent));
+      return { row: t?.textContent.replace(/\s+/g, ' ').trim().slice(0, 80), ok: t?.classList.contains('st-ok'), tags: [...document.querySelectorAll('.term.active .ch-user .ch-bubble')].some((b) => /bash-/.test(b.textContent)) }; });
+    ok(bs.row && /echo hi-bash/.test(bs.row) && bs.ok && !bs.tags, `${who}：bash 模式：显示成「你执行的命令 echo hi-bash」✓，没有带标签的气泡: ${JSON.stringify(bs)}`);
     // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
     // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
     await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);
@@ -526,6 +577,25 @@ run(async () => {
     const odt = Date.now() - ot;
     ok(o0 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()) && odt < 1200, `${who}：它报 idle (按 Esc 停了)：${odt}ms 就不再转圈，屏幕上还画着转圈也一样 (不靠看屏幕)`);
     busy = false; redraw();
+    // 待办：干活时一直显示在对话最下面 (CLI 里在转圈下面；以前只能点开执行过程里那个工具看)，做完了收起
+    busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: '列个待办' });
+    add(U('列个待办'), A([{ type: 'tool_use', id: 'toolu_todo1', name: 'TodoWrite', input: { todos: [{ content: '第一步', status: 'completed' }, { content: '第二步', status: 'in_progress' }, { content: '第三步', status: 'pending' }] } }]));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-todolive'), null, 5000).catch(() => {});
+    const tl = await p.evaluate(() => ({ h: document.querySelector('.term.active .ch-todolive-h')?.textContent, rows: [...document.querySelectorAll('.term.active .ch-todolive .td')].map((x) => x.className.replace('td ', '') + ':' + x.textContent) }));
+    ok(tl.h === '待办 1 / 3' && tl.rows.length === 3 && tl.rows[1] === 'in_progress:◐第二步', `${who}：干活时待办一直显示在最下面: ${JSON.stringify(tl)}`);
+    emit({ hook_event_name: 'Stop' }); add(D(500)); busy = false; redraw();
+    await waitFor(p, () => !document.querySelector('.term.active .ch-todolive'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-todolive').count()), `${who}：做完了：待办收起`);
+    // 它输入框里有字、对话里看不到 (Ctrl+R 搜到的、在终端里直接打的)：对话最下面写出来；「拿过来改」= 清掉它的、放进下方输入框
+    fin = '搜到的那句'; redraw();
+    await waitFor(p, () => /搜到的那句/.test(document.querySelector('.term.active .ch-agentinp')?.textContent || ''), null, 4000).catch(() => {});
+    const ain = await p.locator('.term.active .ch-agentinp').count();
+    got = ''; await p.locator('.term.active .ch-agentinp [data-k=take]').click(); await wait(400);
+    const ainv = await p.locator('#dInput').inputValue();
+    fin = ''; redraw(); await wait(1000);
+    ok(ain === 1 && got.includes('\x15') && ainv === '搜到的那句' && !(await p.locator('.term.active .ch-agentinp').count()),
+      `${who}：它输入框里有字：对话最下面写出来，拿过来改 = 清掉它的、放进下方输入框: ${JSON.stringify({ ain, got, ainv })}`);
+    await p.locator('#dInput').fill('');
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -914,7 +984,9 @@ run(async () => {
     }
     // 复制面板 (按键栏「复制」，同 CLI 模式)：里面是终端的字
     await p.tap('#mobileBar .mkeys button[data-k=copy]'); await wait(400);
-    ok(await shown(p, '#copyPanel') && /这是 Claude 画在终端里的回答/.test(await p.locator('#copyText').textContent()), `${who}：按键栏「复制」打开复制面板，是终端里的字`);
+    const cpt = await p.locator('#copyText').textContent();
+    ok(await shown(p, '#copyPanel') && /看一下目录然后写个文件/.test(cpt) && !/这是 Claude 画在终端里的回答/.test(cpt) && /对话/.test(await p.locator('#copyInfo').textContent()),
+      `${who}：显示着对话时按键栏「复制」：复制面板里是对话里的字 (以前是藏着的终端的)`);
     await p.tap('#copyClose'); await wait(300);
     // ⇄ CLI：光标切到终端 (对话显示着就先换成终端)；点下方输入框切回、换回对话
     await p.tap('#mobileBar .mkeys button[data-k=cli]'); await wait(600);

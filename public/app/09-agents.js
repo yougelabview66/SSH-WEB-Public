@@ -228,8 +228,9 @@
   }
   // agy (Antigravity CLI) 底下和 Claude Code 一样：横线、「> 」输入框、横线，下面是 statusLine 配的几行和模式那一行
   // (项目负责人 2026-11-28 截图「agy 在对话模式的时候不显示状态栏」：agy 1.5.18，Windows 主机，「►► bypass permissions on (shift+tab to cycle)」)。
-  // 状态栏、模式照 Claude Code 读；在干活那一行、正在写的、输入框认不认得出没看过 (不给 inputBox：认错了会出「打开了界面」的黄框)
-  CHAT_AGENTS.antigravity = { mode: CHAT_AGENTS.claude.mode, status: CHAT_AGENTS.claude.status };
+  // v1.86.28 起整套照 Claude Code 读 (项目负责人「其他的 bug 跟功能你按照计划全改了」：在干活那一行、正在写的、输入框 (打开了界面、
+  // Esc 拿回刚发的话、命令列表)、消息预测、状态栏、模式)。agy 干活时的样子没看过：认不出的那几样不起作用 (不显示)，不会乱出东西
+  CHAT_AGENTS.antigravity = { ...CHAT_AGENTS.claude };
   const chatAgent = (id) => CHAT_AGENTS[id] || {};
 
   // 下方输入栏发消息前 (见 35-desk-input.js 的 submitText)：程序开着鼠标、认得出输入框在哪 (promptLine) 时，先替你点一下它的输入框。

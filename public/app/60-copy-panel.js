@@ -87,6 +87,9 @@
       // 换回原始文本的行号 (见 domLineToTextLine 的说明)。必须用历史视图切行时的格数 (lsCols)：
       // 它是按历史视图实际宽度量的，比终端列数小 (手机上小好几格)，拿 term.cols 换算会少数显示行、定位偏到后面
       line = domLineToTextLine(text.split('\n'), s.scrollView.lsCols || s.term?.cols || 80, domLine);
+    } else if (s.chatView && s.chat) { // 对话模式显示着对话：复制的是对话里的字 (以前是藏着的终端的)
+      text = chatPlainText(s);
+      data = text;
     } else {
       const t = terminalText(s, at ? terminalRowAt(s, at.y) : -1);
       text = t.text;
@@ -94,7 +97,7 @@
       if (at) line = t.line;
     }
     const n = text ? text.split('\n').length : 0;
-    $('#copyInfo').textContent = hist ? `${n} 行 (tmux 历史)`
+    $('#copyInfo').textContent = hist ? `${n} 行 (tmux 历史)` : s.chatView && s.chat ? `${n} 行 (对话)`
       : s.term.buffer.active.type === 'alternate' ? `${n} 行 (全屏程序只有当前画面)` : `${n} 行`;
     mInput.blur();
     $('#copyPanel').dataset.tab = s.id; // 手机上同性能监控 (见 tabPanels)

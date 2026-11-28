@@ -1,0 +1,224 @@
+'use strict';
+// 对话模式 × 真的 Claude Code 2.1.332 (测试机上装在缓存目录 /cache/cc332，没有就跳过)：模拟的 SSH 主机的 shell 是 python 伪终端 (test/ptywrap.py)
+// 里的 claude，钩子事件 (它的 settings.json 里配的命令写进文件) 转给 SSH-WEB，会话文件走 SFTP，接口是假的 (按你说的话照剧本回)。
+// 用浏览器 (电脑 Chromium、iPhone WebKit) 操作对话模式，核对项目负责人反复提的几样在真的 Claude Code 上对不对：
+// 打 / 的命令列表读全、点了执行的就是它、删掉 / 收起；bash 模式 (!命令)；问你问题的多选题能提交；按 Esc 马上不转圈 (它自己报的 OSC 7501)
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
+const { spawn } = require('child_process');
+const { Server, utils: { sftp: { STATUS_CODE } } } = require('ssh2');
+const { Terminal } = require('@xterm/headless');
+const { BASE, ok, wait, run, hostKey, addHost, launch, waitFor, devices } = require('./helpers');
+const CLAUDE = '/cache/cc332/node_modules/.bin/claude';
+const WRAP = path.join(__dirname, 'ptywrap.py');
+const J = JSON.stringify;
+const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rw-')));
+const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rh-')));
+const HOOKS = path.join(home, 'hooks.jsonl');
+fs.writeFileSync(HOOKS, '');
+
+// ---- 假的 Anthropic 接口：按你说的话 (SCRIPT 的键) 依次回
+const SCRIPT = {
+  '说一句话': [{ t: '好的，说完了。' }],
+  '问我问题': [{ u: ['AskUserQuestion', { questions: [{ question: '用哪个数据库？', header: '数据库', multiSelect: false, options: [{ label: 'PostgreSQL', description: '关系型' }, { label: 'SQLite', description: '文件型' }] },
+    { question: '要哪些功能？', header: '功能', multiSelect: true, options: [{ label: '登录', description: '账号密码' }, { label: '导出', description: 'CSV' }, { label: '通知', description: '推送' }] }] }] }, { t: '收到你的选择了。' }],
+  '慢慢说': [{ t: '这句不该看到。', slow: 15000 }],
+};
+const SLOW = {};
+const srv = http.createServer((req, res) => {
+  let body = ''; req.on('data', (d) => body += d); req.on('end', () => {
+    let j = {}; try { j = JSON.parse(body || '{}'); } catch {}
+    if (!/\/v1\/messages/.test(req.url) || /count_tokens/.test(req.url)) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(J({ input_tokens: 10 })); return; }
+    const model = j.model || 'claude-opus-5-5', tools = (j.tools || []).map((t) => t.name), msgs = j.messages || [];
+    let pi = -1, prompt = '';
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i]; if (m.role !== 'user') continue;
+      const c = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content || [];
+      if (c.some((b) => b.type === 'tool_result')) continue;
+      const txt = c.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+      const key = Object.keys(SCRIPT).find((k) => txt.includes(k));
+      if (key) { pi = i; prompt = key; break; }
+    }
+    const k = pi < 0 ? 0 : msgs.slice(pi + 1).filter((m) => m.role === 'assistant').length;
+    const lastU = (() => { const m = msgs[msgs.length - 1]; const c = m && (typeof m.content === 'string' ? m.content : (m.content || []).map((x) => x.text || '').join(' ')); return String(c || ''); })();
+    const main = tools.includes('Bash') && prompt && !/\[SUGGESTION MODE/.test(lastU);
+    const step = main ? (SCRIPT[prompt][k] || { t: '（脚本完了）' }) : { t: '好的' };
+    const ev = (t, d) => res.write(`event: ${t}\ndata: ${J({ type: t, ...d })}\n\n`);
+    if (!j.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(J({ id: 'msg_n', type: 'message', role: 'assistant', model, content: [{ type: 'text', text: step.t || '好的' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } })); return; }
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      ev('message_start', { message: { id: 'msg_' + Date.now(), type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+      let idx = 0;
+      if (step.t) { ev('content_block_start', { index: idx, content_block: { type: 'text', text: '' } }); ev('content_block_delta', { index: idx, delta: { type: 'text_delta', text: step.t } }); ev('content_block_stop', { index: idx }); idx++; }
+      if (step.u) { ev('content_block_start', { index: idx, content_block: { type: 'tool_use', id: 'toolu_' + Date.now() + idx, name: step.u[0], input: {} } }); ev('content_block_delta', { index: idx, delta: { type: 'input_json_delta', partial_json: J(step.u[1]) } }); ev('content_block_stop', { index: idx }); idx++; }
+      ev('message_delta', { delta: { stop_reason: step.u ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 30 } });
+      ev('message_stop', {}); res.end();
+    }, main ? (step.slow || SLOW[prompt] || 0) : 0);
+  });
+});
+
+// ---- Claude Code 的家目录：跳过第一次的问答；钩子事件写进 hooks.jsonl (测试转给 SSH-WEB)
+const KEY = 'sk-ant-api03-' + 'x'.repeat(70) + 'ABCDEFGHIJKLMNOPQRST';
+fs.writeFileSync(path.join(home, '.claude.json'), J({ hasCompletedOnboarding: true, lastOnboardingVersion: '2.1.332', numStartups: 5,
+  customApiKeyResponses: { approved: [KEY.slice(-20)], rejected: [] }, projects: { [work]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, allowedTools: [] } } }));
+fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+const EVS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
+fs.writeFileSync(path.join(home, '.claude', 'settings.json'), J({ tui: 'default', theme: 'dark', permissions: { defaultMode: 'default' },
+  hooks: Object.fromEntries(EVS.map((e) => [e, [{ ...(e === 'PreToolUse' || e === 'PostToolUse' || e === 'PermissionRequest' || e === 'PostToolUseFailure' ? { matcher: '*' } : {}), hooks: [{ type: 'command', command: `sh -c 'cat >> ${HOOKS}; echo >> ${HOOKS}'` }] }]])),
+  }));
+
+let tailCh = null, sid = '', shellProc = null, tails = 0;
+const screen = { term: null };
+const scr = () => { const t = screen.term; if (!t) return ''; const b = t.buffer.active, out = []; for (let y = 0; y < t.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) || ''); return out.filter((l, i, a) => l.trim() || a[i - 1]?.trim()).join('\n'); };
+// 钩子事件：hooks.jsonl 新加的行 → SSH-WEB 的读钩子通道 (同 hook.sh 写的格式)
+let hookPos = 0;
+setInterval(() => {
+  const sz = fs.statSync(HOOKS).size; if (sz <= hookPos || !tailCh) return;
+  const buf = Buffer.alloc(sz - hookPos); const fd = fs.openSync(HOOKS, 'r'); fs.readSync(fd, buf, 0, buf.length, hookPos); fs.closeSync(fd);
+  const text = buf.toString('utf8'); const end = text.lastIndexOf('\n'); if (end < 0) return; hookPos += Buffer.byteLength(text.slice(0, end + 1));
+  for (const l of text.slice(0, end).split('\n')) { if (!l.trim()) continue; let e; try { e = JSON.parse(l); } catch { continue; } tailCh.write(J({ v: 1, t: 1, tabs: sid, pane: '', proj: work, ...e }) + '\n'); }
+}, 80).unref();
+
+new Server({ hostKeys: [hostKey()] }, (conn) => {
+  conn.on('authentication', (ctx) => ctx.accept());
+  conn.on('ready', () => conn.on('session', (acc) => {
+    const s = acc(); const size = { rows: 40, cols: 110 }; let proc = null;
+    s.on('pty', (a, r, info) => { size.rows = info.rows; size.cols = info.cols; a(); });
+    s.on('window-change', (a, r, info) => { size.rows = info.rows; size.cols = info.cols; a && a(); if (proc) { proc.stdio[3].write(`${info.rows} ${info.cols}\n`); screen.term?.resize(info.cols, info.rows); } });
+    s.on('shell', (a) => {
+      const st = a();
+      proc = shellProc = spawn('python3', ['-u', WRAP, String(size.rows), String(size.cols), CLAUDE], { cwd: work, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+        env: { ...process.env, HOME: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + srv.address().port, ANTHROPIC_API_KEY: KEY, TERM: 'xterm-256color', LANG: 'C.UTF-8', DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } });
+      screen.term = new Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, scrollback: 2000 });
+      proc.stdout.on('data', (d) => { st.write(d); screen.term.write(d); });
+      proc.stderr.on('data', (d) => process.stderr.write(d));
+      st.on('data', (d) => { try { proc.stdin.write(d); } catch {} });
+      proc.on('exit', () => { try { st.exit(0); st.end(); } catch {} });
+      st.on('close', () => { try { proc.kill(); } catch {} });
+    });
+    s.on('exec', (a, r, info) => {
+      const ch = a();
+      if (info.command.includes('tail -n 0 -F')) { tailCh = ch; ch.write('SSHWEB_HOOKS=1\n'); return; }
+      const tm = /tail -c \+(\d+) -F -- '([^']+)'/.exec(info.command);
+      if (tm) {
+        tails++; let pos = +tm[1] - 1;
+        const pump = () => { try { const sz = fs.statSync(tm[2]).size; if (sz > pos) { const fd = fs.openSync(tm[2], 'r'), buf = Buffer.alloc(sz - pos); fs.readSync(fd, buf, 0, buf.length, pos); fs.closeSync(fd); pos = sz; ch.write(buf); } } catch {} };
+        pump(); const iv = setInterval(pump, 50); ch.on('close', () => clearInterval(iv)); return;
+      }
+      ch.exit(1); ch.end();
+    });
+    s.on('sftp', (accept) => {
+      const sf = accept(); const hs = new Map(); let next = 1;
+      const abs = (p) => path.resolve(home, p);
+      const handle = (v) => { const h = Buffer.alloc(4); h.writeUInt32BE(next); hs.set(next++, v); return h; };
+      const get = (h) => hs.get(h.readUInt32BE());
+      const err = (id, e) => sf.status(id, e && e.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE);
+      const attrs = (st) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: st.atimeMs / 1000 | 0, mtime: st.mtimeMs / 1000 | 0 });
+      sf.on('REALPATH', (id, p) => { const x = abs(p); sf.name(id, [{ filename: x, longname: x, attrs: {} }]); });
+      sf.on('STAT', (id, p) => { try { sf.attrs(id, attrs(fs.statSync(abs(p)))); } catch (e) { err(id, e); } });
+      sf.on('LSTAT', (id, p) => { try { sf.attrs(id, attrs(fs.lstatSync(abs(p)))); } catch (e) { err(id, e); } });
+      sf.on('OPENDIR', (id, p) => { try { sf.handle(id, handle({ dir: abs(p), list: fs.readdirSync(abs(p)), done: false })); } catch (e) { err(id, e); } });
+      sf.on('READDIR', (id, h) => { const d = get(h); if (!d || d.done) return sf.status(id, STATUS_CODE.EOF); d.done = true; sf.name(id, d.list.map((n) => ({ filename: n, longname: n, attrs: attrs(fs.statSync(path.join(d.dir, n))) }))); });
+      sf.on('OPEN', (id, p) => { try { sf.handle(id, handle({ fd: fs.openSync(abs(p), 'r') })); } catch (e) { err(id, e); } });
+      sf.on('READ', (id, h, off, len) => { const buf = Buffer.alloc(len); const n = fs.readSync(get(h).fd, buf, 0, len, off); if (!n) return sf.status(id, STATUS_CODE.EOF); sf.data(id, buf.subarray(0, n)); });
+      sf.on('CLOSE', (id, h) => { const f = get(h); if (f && f.fd != null) fs.closeSync(f.fd); hs.delete(h.readUInt32BE()); sf.status(id, STATUS_CODE.OK); });
+    });
+  }));
+}).listen(2431, '127.0.0.1');
+
+const SPY = () => {
+  window.__copied = undefined;
+  const w = async (t) => { window.__copied = t; };
+  try { if (navigator.clipboard) navigator.clipboard.writeText = w; else Object.defineProperty(navigator, 'clipboard', { value: { writeText: w } }); } catch {}
+  const g = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); };
+};
+
+
+const start = async (browser, dev, first) => {
+  const ctx = await browser.newContext(dev); await ctx.addInitScript(SPY);
+  const p = await ctx.newPage(); p.on('pageerror', (e) => ok(false, '页面出错: ' + e.message));
+  await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)'); await wait(800);
+  if (first) await p.evaluate(() => [...document.querySelectorAll('.host')].find((h) => h.textContent.includes('REAL'))?.click());
+  else { await p.waitForSelector('.tab', { timeout: 10000 }).catch(() => {}); await p.locator('.tab').first().click().catch(() => {}); } // 别的设备：接上同一个标签
+  await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 20000).catch(() => {});
+  for (let i = 0; i < 40 && !sid; i++) { sid = ((await (await fetch(BASE + '/api/sessions')).json()).find((x) => x.status === 'connected')?.id) || ''; if (!sid) await wait(250); }
+  for (let i = 0; i < 60 && !/❯|>/.test(scr().split('\n').slice(-12).join('\n')); i++) await wait(250); // 等它画出输入框
+  await wait(1500);
+  return { ctx, p };
+};
+const cmdInfo = (p) => p.evaluate(() => ({ q: document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || '', names: [...document.querySelectorAll('.term.active .ch-slash-opts button b')].map((b) => b.textContent),
+  cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')), waits: document.querySelectorAll('.term.active .ch-wait').length }));
+
+run(async () => {
+  if (!fs.existsSync(CLAUDE)) { ok(true, '没有 Claude Code 2.1.332 (/cache/cc332)，跳过'); process.exit(0); }
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await addHost('REAL', 2431);
+  await fetch(BASE + '/api/settings/chat', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: J({ on: true }) });
+  const { webkit } = require('playwright-core');
+  for (const [who, mk, dev] of [['电脑', () => launch(), { viewport: { width: 1280, height: 860 } }], ['iPhone', () => webkit.launch(), devices['iPhone 13']]]) {
+    const browser = await mk();
+    const { ctx, p } = await start(browser, dev, who === '电脑');
+    const mobile = who === 'iPhone';
+    const typeIn = async (t) => { if (mobile) { await p.tap('#mInput'); await p.keyboard.type(t); } else { await p.locator('#dInput').click(); await p.keyboard.type(t); } };
+    const sendIt = async (t) => { await typeIn(t); if (mobile) await p.tap('#mForm button[type=submit]'); else await p.keyboard.press('Enter'); };
+    if (!mobile) {
+      await sendIt('说一句话');
+      await waitFor(p, () => /好的，说完了/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 25000).catch(() => {});
+    }
+    await waitFor(p, () => !!document.querySelector('.term.active .chat:not(.hidden) .ch-item'), null, 25000).catch(() => {});
+    ok(await p.evaluate(() => !!document.querySelector('.term.active .chat:not(.hidden) .ch-item')), `${who}：对话模式显示出对话`);
+    // 打 /：Claude Code 一页只画 20 来个 (底下「↑ n more ↓ m more」)，在后台读全了 (80 多个)，它那边挪回第一个
+    await typeIn('/');
+    await waitFor(p, () => /共 \d+ 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 15000).catch(() => {});
+    await wait(500);
+    const v = await cmdInfo(p), sel = scr().split('\n').find((l) => /^\s+❯ \//.test(l)) || '';
+    ok(v.names.length >= 70 && v.cur === 0 && /\/add-dir/.test(sel) && v.names.length === new Set(v.names).size && /共 \d+ 个/.test(v.q),
+      `${who}：打 / ：全部命令都读出来了 (${v.names.length} 个，不重复)，Claude Code 那边挪回了第一个: ${JSON.stringify({ q: v.q, first: v.names.slice(0, 2), last: v.names.slice(-2), sel: sel.trim().slice(0, 20) })}`);
+    // 删掉 /：命令列表那块收起，不留黄框
+    if (mobile) await p.tap('#mobileBar .mkeys button[data-k=bs]'); else await p.keyboard.press('Backspace');
+    await waitFor(p, () => !document.querySelector('.term.active .ch-wait'), null, 4000).catch(() => {});
+    const after = await cmdInfo(p);
+    ok(!after.waits && !(await p.evaluate(() => document.querySelector('#deskBar.cmd, #mobileBar.cmd'))), `${who}：删掉 /：命令列表那块收起，没有黄框: ${JSON.stringify(after.waits)}`);
+    // 再打 /，点后面的 /output-style：执行的就是它
+    await typeIn('/');
+    await waitFor(p, () => /共 \d+ 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 15000).catch(() => {});
+    await wait(400);
+    const v2 = await cmdInfo(p), idx = v2.names.indexOf('/output-style');
+    if (idx >= 0) await p.locator('.term.active .ch-slash-opts button').nth(idx).click();
+    await waitFor(p, () => false, null, 2500).catch(() => {});
+    ok(idx >= 0 && /output styles?|Available styles/i.test(scr()), `${who}：点后面的 /output-style：执行的就是它 (第 ${idx + 1} 个)`);
+    if (!mobile) {
+      // bash 模式：在下方输入框打「!echo hi-bash」回车：显示成「你执行的命令」+ 输出，不是带标签的气泡
+      await sendIt('!echo hi-bash');
+      await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool')].some((x) => /你执行的命令/.test(x.textContent) && x.classList.contains('st-ok')), null, 15000).catch(() => {});
+      const bs = await p.evaluate(() => ({ row: [...document.querySelectorAll('.term.active .ch-tool')].find((x) => /你执行的命令/.test(x.textContent))?.textContent.replace(/\s+/g, ' ').trim().slice(0, 60), tags: [...document.querySelectorAll('.term.active .ch-user .ch-bubble')].some((b) => /bash-/.test(b.textContent)) }));
+      ok(/echo hi-bash/.test(bs.row || '') && !bs.tags, `${who}：bash 模式：「你执行的命令 echo hi-bash」✓，没有带标签的气泡: ${JSON.stringify(bs)}`);
+      // 问你问题：单选点一个 → 多选勾一个、点「提交这一题」→ 最后一屏点「Submit answers」→ 它收到了
+      await sendIt('问我问题');
+      await waitFor(p, () => /PostgreSQL/.test(document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || ''), null, 20000).catch(() => {});
+      await p.locator('.term.active .ch-wait .ch-opts button', { hasText: 'PostgreSQL' }).click();
+      await waitFor(p, () => /登录/.test(document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || ''), null, 8000).catch(() => {});
+      await p.locator('.term.active .ch-wait .ch-opts button', { hasText: '登录' }).click();
+      await waitFor(p, () => /\[✔\] 登录/.test(document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || ''), null, 5000).catch(() => {});
+      const ticked = await p.evaluate(() => document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || '');
+      await p.locator('.term.active .ch-wait .ch-opts button.submit').click();
+      await waitFor(p, () => /Submit answers/.test(document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || ''), null, 8000).catch(() => {});
+      const review = await p.evaluate(() => document.querySelector('.term.active .ch-wait-q')?.textContent || '');
+      await p.locator('.term.active .ch-wait .ch-opts button', { hasText: 'Submit answers' }).click();
+      await waitFor(p, () => /收到你的选择了/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 15000).catch(() => {});
+      ok(/\[✔\] 登录/.test(ticked) && /PostgreSQL/.test(review) && /登录/.test(review) && /收到你的选择了/.test(await p.evaluate(() => document.querySelector('.term.active .ch-items')?.textContent || '')),
+        `${who}：问你问题：单选、多选勾上、点「提交这一题」、最后一屏「Submit answers」都用按钮做完了，它收到了: ${JSON.stringify({ review: review.slice(0, 80) })}`);
+      // 按 Esc 打断：它自己报 (OSC 7501) 停了，对话里马上不转圈
+      await sendIt('慢慢说');
+      await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 15000).catch(() => {});
+      await wait(2500);
+      const sp0 = await p.locator('.term.active .ch-busy .ch-spin').count();
+      const te = Date.now(); await p.locator('#dInput').press('Escape');
+      await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 8000).catch(() => {});
+      const ted = Date.now() - te;
+      ok(sp0 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()) && ted < 2000, `${who}：按 Esc 打断：${ted}ms 就不再转圈`);
+    }
+    await ctx.close(); await browser.close();
+  }
+  process.exit(0);
+});

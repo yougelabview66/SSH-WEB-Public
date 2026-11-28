@@ -1087,6 +1087,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-ucopy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ch-ucopy:hover, .ch-ucopy:active { opacity: 1; background: var(--hover); }
 .ch-ucopy.done { opacity: 1; color: var(--accent); }
+.ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */
+.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
+.ch-item.in-proc .ch-tact { display: none; } /* 执行过程里的说明不要 */
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
@@ -1214,7 +1217,21 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-cmdview { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .ch-cmdview .ch-wait-q { font-weight: 400; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); margin-bottom: 4px; }
 .ch-cmdview .ch-snap { margin: 0; }
-.ch-slash-opts { max-height: 260px; overflow-y: auto; }
+.ch-slash-opts { max-height: min(260px, 40vh); overflow-y: auto; }
+.ch-slash-opts.walking { opacity: .7; }
+.ch-agentinp { margin: 6px 0; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .92em; } /* 它输入框里的字 */
+.ch-agentinp-t { white-space: pre-wrap; word-break: break-word; }
+.ch-agentinp .lbl { color: var(--muted); font-size: .85em; margin-right: 8px; }
+.ch-agentinp-b { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.ch-agentinp-b button { padding: 3px 10px; font-size: .9em; }
+.ch-todolive { margin: 4px 0 6px; padding: 6px 10px; border-left: 2px solid var(--border); font-size: .92em; } /* 干活时的待办 */
+.ch-todolive-h { color: var(--muted); font-size: .9em; margin-bottom: 2px; }
+.ch-todolive .td { display: flex; gap: 6px; line-height: 1.5; }
+.ch-todolive .tdi { width: 1.1em; flex-shrink: 0; text-align: center; }
+.ch-todolive .td.completed { color: var(--muted); text-decoration: line-through; }
+.ch-todolive .td.in_progress { font-weight: 600; }
+.ch-wait-tabs { font-size: .85em; color: var(--muted); margin: -2px 0 6px; } /* 一次问好几题：哪几题、答了没有 */
+.ch-opts button.submit { font-weight: 600; color: var(--accent); }
 .ch-slash-opts button { flex-direction: row; align-items: baseline; gap: 10px; }
 .ch-slash-opts button b { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; white-space: nowrap; }
 /* 终端左上角的小条：对话模式开着、显示的是终端时 (电脑上主机状态卡片浮在右边，窗口窄时连正中也盖住) */

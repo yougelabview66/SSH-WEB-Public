@@ -100,6 +100,23 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   ok(mu.length === 2 && mu[0].id === 'at1' && mu[0].t === '中途说一句' && mu[1].t === '看这张' && mu[1].img === 1 && Array.isArray(mu[1].ref)
     && m1.some((x) => x.k === 'queue' && x.gone) && bg?.st === 'ok' && m1.some((x) => x.k === 'sys' && x.t === '子 Agent「查一下」做完了') && !J(m1).includes('交回来的') && m1.length === 6,
   'Claude：干活中途插进这一轮的话显示成你说的话 (带图片的也是)，后台任务做完的通知标成做完，子 Agent 交回来的、别的附件不显示: ' + J(m1));
+
+  // bash 模式 (输入框里「!」开头，你自己执行的命令，2.1.332 实测的记法)：「你执行的命令」一条 (同一个 id，有了输出更新成 ✓)，不当成你说的话
+  const bm = A.parse(lines(
+    { ...base, type: 'user', uuid: 'b1', message: { role: 'user', content: '<bash-input>echo hi-bash</bash-input>' }, origin: { kind: 'human' } },
+    { ...base, type: 'user', uuid: 'b2', message: { role: 'user', content: '<bash-stdout>hi-bash</bash-stdout><bash-stderr></bash-stderr>' }, origin: { kind: 'human' } },
+    { ...base, type: 'user', uuid: 'b3', message: { role: 'user', content: '<bash-input>ls /nope</bash-input>' }, origin: { kind: 'human' } },
+    { ...base, type: 'user', uuid: 'b4', message: { role: 'user', content: '<bash-stdout></bash-stdout><bash-stderr>ls: cannot access</bash-stderr>' }, origin: { kind: 'human' } }), {});
+  const b1 = by(bm, 'b1'), b3 = by(bm, 'b3');
+  ok(!bm.some((x) => x.k === 'user') && b1?.k === 'tool' && b1.mine && b1.name === '你执行的命令' && b1.cmd === 'echo hi-bash' && b1.st === 'ok' && b1.out === 'hi-bash' && b3?.st === 'err' && /cannot access/.test(b3.out),
+    'Claude：bash 模式 (!命令) 显示成「你执行的命令」+ 输出，出错的标成出错，不当成你说的话: ' + J(bm));
+  // 新版的待办 (TaskCreate 建、TaskUpdate 改状态)：记下任务名、编号 (结果里的 #1)、改成什么状态
+  const tk = A.parse(lines(
+    { ...base, type: 'assistant', uuid: 'tk1', message: { id: 'mt1', role: 'assistant', content: [{ type: 'tool_use', id: 'tu_t1', name: 'TaskCreate', input: { subject: '写代码', description: '写' } }] } },
+    { ...base, type: 'user', uuid: 'tk2', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_t1', content: 'Task #1 created successfully: 写代码' }] } },
+    { ...base, type: 'assistant', uuid: 'tk3', message: { id: 'mt2', role: 'assistant', content: [{ type: 'tool_use', id: 'tu_t2', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } }] } }), {});
+  const t1 = tk.filter((x) => x.task).pop(), t2 = tk.filter((x) => x.taskUpd).pop();
+  ok(t1?.task === '写代码' && t1.taskId === '1' && t2?.taskUpd?.id === '1' && t2.taskUpd.s === 'in_progress', 'Claude：TaskCreate / TaskUpdate 记下任务名、编号、状态: ' + J({ t1, t2 }));
 }
 
 // ---- 没装钩子 (不知道对话号) 时找哪个会话文件：同一个目录最近写过好几个，按这个标签终端上出现的你说的话认 (lib/agents/claude.js 的 chatFile)

@@ -146,7 +146,7 @@
         if (it.k === 'queue') { if (!it.gone && !c.queue.has(it.id)) chatDropPending(s, it.t); chatPut(c, it); continue; } // 排队的：画在最下面 (chatRefreshLive)
         const old = c.byId.get(it.id), isNew = !old;
         if (old && JSON.stringify(old) === JSON.stringify(it)) continue; // 没变 (服务端整份重发的)：不重画 —— 手机上几百条重画一遍要好一阵
-        chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
+        chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t); if (isNew && it.mine) chatDropPending(s, '!' + (it.cmd || '')); // 你执行的命令 (「!」开头发的)
       }
       if (s.chatStream && s.chatView) chatScan(s); // 正在写的那段记进来了：马上再看一次 (对上了就不显示了，不和正式的那条同时显示)
       if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }
@@ -386,7 +386,8 @@
   // 还在干活的那一轮整个折着 (说明也在里面，一条也折)：以前最后的说明先显示在折叠下面，接着用工具时又收进去，界面一会上移一会下移
   // (项目负责人「执行过程过程显示下方会突然出文字，之后又消失」)；做完了 (用时 / 不在运行了) 再把最后的回复放出来
   const chatIt = (s, el) => (el?.dataset?.id ? s.chat?.byId.get(el.dataset.id) : null);
-  const chatBound = (it) => !!it && (it.k === 'user' || (it.k === 'sys' && it.sub === 'cmd'));
+  // 一轮从这些开始：你说的话、斜杠命令、你自己执行的命令 (bash 模式「!」，见 lib/agents/claude.js)
+  const chatBound = (it) => !!it && (it.k === 'user' || (it.k === 'sys' && it.sub === 'cmd') || (it.k === 'tool' && it.mine));
   function chatFold(s, el) {
     if (!el?.parentElement || !s.chat) return;
     let a = el;
@@ -513,6 +514,8 @@
       el.classList.add('fp-md');
       el.innerHTML = renderMarkdown(it.t);
       chatCodeButtons(el, it.t);
+      // 回复下面一个复制按钮 (同你说的话左边那个)：复制这段回复的原文 (Markdown)
+      el.insertAdjacentHTML('beforeend', `<div class="ch-tact"><button type="button" class="ch-ucopy ch-tcopy" data-a="tcopy" title="复制这段回复" aria-label="复制">${CH_ICON_COPY}</button></div>`);
     } else if (it.k === 'think') {
       el.innerHTML = `<button type="button" class="ch-fold" data-a="fold">💭 思考 <span class="ch-chev">›</span></button><div class="ch-body">${esc(it.t)}</div>`;
       el.classList.toggle('open', !!open);
@@ -628,6 +631,30 @@
 
 
 
+  // 对话里的字 (按键栏「复制」在显示着对话时打开的复制面板用，见 60-copy-panel.js)：你说的话、回复原文、工具一行、提示，思考不要
+  function chatPlainText(s) {
+    const out = [];
+    for (const it of s.chat?.items || []) {
+      if (it.k === 'user') out.push('› ' + String(it.t || '').replace(/\n/g, '\n  '));
+      else if (it.k === 'text') out.push(String(it.t || ''));
+      else if (it.k === 'tool') out.push(`· ${it.name || it.tool}${it.cmd || it.sum || it.path ? ' ' + (it.cmd || it.sum || it.path) : ''}`);
+      else if (it.k === 'sys' && it.t) out.push(`— ${it.t}`);
+    }
+    return out.join('\n\n');
+  }
+  // 待办：TodoWrite 最新的那一份整个清单；新版的 TaskCreate / TaskUpdate 一条条记，按建出来的编号 (没有就按建的先后) 改状态 (见 lib/agents/claude.js)
+  function chatTodoList(c) {
+    let last = null, seq = 0;
+    const tasks = new Map();
+    for (const it of c?.items || []) {
+      if (it.k !== 'tool') continue;
+      if (it.todos) last = it.todos;
+      else if (it.task) tasks.set(String(it.taskId || ++seq), { t: it.task, s: 'pending' });
+      else if (it.taskUpd) { const x = tasks.get(String(it.taskUpd.id)); if (x) { if (it.taskUpd.s) x.s = it.taskUpd.s; if (it.taskUpd.t) x.t = it.taskUpd.t; } }
+    }
+    const list = tasks.size ? [...tasks.values()].filter((x) => x.s !== 'deleted') : last;
+    return list?.length ? list : null;
+  }
   // 列表最下面：还没进对话记录的、刚发的话；正在干活；命令模式的终端画面；要你选的
   function chatRefreshLive(s) {
     const live = s.chatEl && $('.ch-live', s.chatEl);
@@ -650,6 +677,12 @@
     if (s.chatStream && !liveProc) h += '<div class="ch-item ch-proc live ch-streamrow"><div class="ch-fold"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-proc-t">执行过程</span><span class="ch-proc-now"></span></div></div>';
     // 最下面一行：正在干活 (转圈 + 中文的用时、token) + 右边现在的模式 (顶上那条去掉以后放这里；闲着也写模式)。
     // 字 (每秒都在变) 只换字，不整块重画 (见下面)
+    // 待办 (CLI 里干活时一直显示在转圈下面；以前只能点开执行过程里那个工具看)：还在干活、还有没做完的就显示
+    const todos = busy ? chatTodoList(c) : null;
+    if (todos && todos.some((x) => x.s !== 'completed')) {
+      const n = todos.filter((x) => x.s === 'completed').length;
+      h += `<div class="ch-todolive"><div class="ch-todolive-h">待办 ${n} / ${todos.length}</div>${todos.map((x) => `<div class="td ${/^(completed|in_progress)$/.test(x.s) ? x.s : 'pending'}"><span class="tdi">${x.s === 'completed' ? '☑' : x.s === 'in_progress' ? '◐' : '☐'}</span>${esc(x.t)}</div>`).join('')}</div>`;
+    }
     const mode = c?.conv?.live && !(s.chatStatusHtml && !chatStatusFold()) ? s.chatModeText || '' : '';
     if (busy || mode) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
@@ -657,23 +690,34 @@
     if (cmdMode?.s === s && c?.conv?.live) {
       const cm = chatSlashMenu(s);
       h += '<div class="ch-wait ch-cmdview">' + (cm?.opts.length
-        ? `<div class="ch-wait-q">命令 · 点了就执行 (Agent 在干活时排队，这一轮做完执行)</div><div class="ch-opts ch-slash-opts">${cm.opts.map((o, i) => `<button type="button" data-a="slashpick" data-i="${i}" class="${i === cm.cur ? 'cur' : ''}"><b>${esc(o.c)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`
+        ? `<div class="ch-wait-q">命令 · ${cm.walking ? `正在读全部命令… (${cm.opts.length} / ${cm.total})` : `共 ${cm.opts.length} 个`} · 点了就执行 (Agent 在干活时排队，这一轮做完执行)</div><div class="ch-opts ch-slash-opts${cm.walking ? ' walking' : ''}">${cm.opts.map((o, i) => `<button type="button" data-a="slashpick" data-i="${i}" class="${i === cm.cur ? 'cur' : ''}"${cm.walking ? ' disabled' : ''}><b>${esc(o.c)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`
         : `<div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(cm?.snap || chatCmdRows(s))}</pre>`) + '</div>';
     }
     const w = s.chatWait;
     if (w && c?.conv?.live) {
-      h += `<div class="ch-wait"><div class="ch-wait-q">${esc(w.q || '需要你选择')}</div>`;
-      if (w.opts.length) h += `<div class="ch-opts">${w.opts.map((o, i) => `<button type="button" data-a="opt" data-i="${i}" class="${i === w.cur ? 'cur' : ''}">${esc(o.t)}${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`;
+      h += `<div class="ch-wait"><div class="ch-wait-q">${esc(w.q || '需要你选择')}</div>${w.tabs ? `<div class="ch-wait-tabs">${esc(w.tabs)}</div>` : ''}`;
+      // 多选题的「Submit」：画成「提交这一题」(点选项只是勾上 / 去掉，要点它才交)
+      if (w.opts.length) h += `<div class="ch-opts">${w.opts.map((o, i) => `<button type="button" data-a="opt" data-i="${i}" class="${i === w.cur ? 'cur' : ''}${o.submit ? ' submit' : ''}">${o.submit ? '✔ 提交这一题 (Submit)' : esc(o.t)}${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`;
       h += `<div class="ch-wait-keys"><button type="button" data-a="wkey" data-k="up">↑</button><button type="button" data-a="wkey" data-k="down">↓</button>`
         + `<button type="button" data-a="wkey" data-k="enter">回车</button><button type="button" data-a="wkey" data-k="esc">Esc</button>`
         + `<span class="sp"></span><button type="button" data-a="snap">${s.chatSnapOpen ? '收起终端画面' : '看终端画面'}</button></div>`;
       if (s.chatSnapOpen) h += `<pre class="ch-snap">${esc(w.snap)}</pre>`;
       h += '</div>';
     }
+    if (s.chatInpText && c?.conv?.live && !w) {
+      h += `<div class="ch-agentinp"><div class="ch-agentinp-t"><span class="lbl">它的输入框里</span>${esc(s.chatInpText)}</div><div class="ch-agentinp-b">`
+        + '<button type="button" data-a="ainp" data-k="send">回车发出</button><button type="button" data-a="ainp" data-k="take">拿过来改</button><button type="button" data-a="ainp" data-k="clear">清掉</button></div></div>';
+    }
     if (c?.conv && !c.conv.live) h += '<div class="ch-item ch-sys"><span>— Agent 已退出 —</span></div>';
     // 结构变了才整块换；正在干活那一行只换字。高度变了、在实时画面：贴到最底下 (手指 / 惯性 / 回弹还在动时等它停，见 chatKeepBottom)
     const h0 = live.offsetHeight;
-    if (live._h !== h) { live._h = h; live.innerHTML = h; }
+    if (live._h !== h) { // 换内容时命令列表 / 选项的滚动位置留着 (不然按 ↓ 挪一下就跳回顶上)
+      const keep = [...live.querySelectorAll('.ch-opts')].map((x) => x.scrollTop);
+      live._h = h; live.innerHTML = h;
+      live.querySelectorAll('.ch-opts').forEach((x, i) => { if (keep[i]) x.scrollTop = keep[i]; });
+      const cur = live.querySelector('.ch-slash-opts:not(.walking) button.cur');
+      if (cur && !keep.some(Boolean)) { const box = cur.parentElement, r = cur.getBoundingClientRect(), br = box.getBoundingClientRect(); if (r.bottom > br.bottom || r.top < br.top) box.scrollTop += r.top - br.top - (br.height - r.height) / 2; } // 只滚列表自己，不带着对话滚
+    }
     const sr = $('.ch-streamrow', live);
     if (sr) { sr.dataset.now = ''; chatProcNow(s, sr); }
     if (liveProc) chatProcNow(s, liveProc);
@@ -685,7 +729,9 @@
   }
   // 命令模式里 Agent 的输入框和下面弹出的命令列表 (Claude Code：上面一条横线、「❯ /co」那一行，下面「❯ /config   Open settings」
   // 「  /context   Visualize …」，说明太长折到下一行、缩进更深)。按输入框的位置找，不按光标 (在干活时光标常在转圈那一行，以前截错了地方，列表没出来)
-  function chatSlashMenu(s) {
+  // 命令列表现在画着的这一页：Claude Code 一次只画 20 来个，底下「↑ 15 more  ↓ 46 more」(2.1.332 实测一共 80 多个)。
+  // key：它输入框里打的 (「/」「/co」，变了列表就变)；win：这一页的命令；sel：指着的是这一页第几个；up / down：上面 / 下面还有几个
+  function chatSlashWindow(s) {
     const rows = chatScreen(s);
     // 输入框那一行：上下都是横线 (列表里选中的那项「❯ /config」也紧挨着输入框下面那条横线，下面却不是横线)；找不到上下都是的，取最上面那个
     const sep = (r) => /^\s*─{8,}/.test(r || '');
@@ -693,27 +739,79 @@
     for (let i = Math.max(1, rows.length - 40); i < rows.length; i++) if (/^\s*[❯›>]\s*\//.test(rows[i]) && sep(rows[i - 1])) cand.push(i);
     const at = cand.find((i) => sep(rows[i + 1])) ?? cand[0] ?? -1;
     if (at < 0) return null;
-    const opts = [];
-    let cur = -1;
+    const win = [];
+    let sel = -1, up = 0, down = 0;
     for (let i = at + 1; i < rows.length; i++) {
       const r = rows[i];
-      if (/^\s*─{8,}/.test(r) || !r.trim()) { if (opts.length) break; continue; }
-      const m = /^\s*([❯›>]\s+)?(\/[\w:.-]+(?: \([^)]*\))?)(?:\s{2,}(\S.*))?$/.exec(r);
-      if (m) { if (m[1]) cur = opts.length; opts.push({ c: m[2], d: (m[3] || '').trim() }); continue; }
-      if (opts.length && /^\s{8,}\S/.test(r)) { const o = opts[opts.length - 1]; o.d = (o.d + ' ' + r.trim()).trim(); continue; } // 说明折过来的
+      if (/^\s*─{8,}/.test(r) || !r.trim()) { if (win.length) break; continue; }
+      // 底下那行「↑ 15 more  ↓ 46 more」(到头了只有一边)
+      const ind = /^\s*(?:↑\s*(\d+)\s*more)?\s*(?:↓\s*(\d+)\s*more)?\s*$/.exec(r);
+      if (ind && (ind[1] || ind[2])) { up = +(ind[1] || 0); down = +(ind[2] || 0); break; }
+      // 命令：终端窄时太长的名字前面截成「…」(「…mission-prompts」= /fewer-permission-prompts，2.1.332 实测)，照样算一个 (点的时候按位置挪过去)
+      const m = /^\s*([❯›>]\s+)?((?:\/|…)[\w:.-]+(?: \([^)]*\))?)(?:\s{2,}(\S.*))?$/.exec(r);
+      if (m) { if (m[1]) sel = win.length; win.push({ c: m[2], d: (m[3] || '').trim() }); continue; }
+      if (win.length && /^\s{8,}\S/.test(r)) { const o = win[win.length - 1]; o.d = (o.d + ' ' + r.trim()).trim(); continue; } // 说明折过来的
       break;
     }
+    const key = rows[at].replace(/^\s*[❯›>]\s*/, '').trim();
     const snap = rows.slice(at - 1).filter((r, i, a) => r.trim() || a[i - 1]?.trim()).join('\n');
-    return { opts, cur: cur < 0 ? 0 : cur, snap };
+    return { key, win, sel: sel < 0 ? 0 : sel, up, down, snap };
   }
-  // 点了命令列表里的第 i 个：从指着的那个按 ↑ / ↓ 挪过去，回车执行 (同 CLI 里选)
+  // 全部命令 (项目负责人「/ 触发出来的命令不全，完善 / 相关功能」：以前只把画着的那一页做成按钮)：
+  // 读到的每一页按位置记在 s.slash.all (第 up + j 个)，没读全就在后台往下挪一页、等它画出来再读 (chatSlashSync)，读全了挪回原来指着的那个
+  function chatSlashMenu(s) {
+    const w = chatSlashWindow(s), st = s.slash;
+    if (!w) return null;
+    if (!st || st.key !== w.key) return { opts: w.win, cur: w.sel, snap: w.snap, walking: w.up + w.down > 0, total: w.win.length + w.up + w.down };
+    const opts = [];
+    for (let i = 0; i < st.total; i++) if (st.all[i]) opts.push({ ...st.all[i], gi: i });
+    return { opts, cur: opts.findIndex((o) => o.gi === (st.walking ? st.home : st.pos)), snap: w.snap, walking: st.walking, total: st.total };
+  }
+  // 每次看屏幕 (chatScan) 时：记下这一页，还有没读到的就挪过去 (一次挪一页，挪到了再接着挪)，读全了挪回原来的
+  function chatSlashSync(s) {
+    if (cmdMode?.s !== s || !s.chatView) { s.slash = null; return; }
+    const w = chatSlashWindow(s);
+    if (!w || !w.win.length) return;
+    let st = s.slash;
+    if (!st || st.key !== w.key) st = s.slash = { key: w.key, all: [], home: w.up + w.sel, walking: false, done: false, steps: 0 };
+    st.total = w.up + w.win.length + w.down;
+    w.win.forEach((it, j) => { st.all[w.up + j] = it; });
+    st.pos = w.up + w.sel;
+    if (st.waitPos != null) {
+      // 还没挪到 (还没画出来)：过一会儿再看 (它画完那一下可能正好没看到，之后没有新输出就不会再看)
+      if (st.pos !== st.waitPos && Date.now() - st.waitAt < 2500) { clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, 150); return; }
+      st.waitPos = null; // 到了 / 等太久了
+      if (!st.walking) return;
+    }
+    if (st.done) return;
+    let miss = -1;
+    for (let i = 0; i < st.total; i++) if (!st.all[i]) { miss = i; break; }
+    const move = (to) => {
+      const d = to - st.pos;
+      if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
+      st.waitPos = to; st.waitAt = Date.now();
+      clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, 150);
+    };
+    if (miss >= 0 && st.steps < 30 && !inputLocked(s)) {
+      // 它让指着的那个停在这一页中间 (2.1.332 实测：21 个一页，指着的是第 11 个；到头了才贴边)：
+      // 要这一页从没读到的那个开始，就挪到它往后半页 (这一页里指着的那个前面有几个)
+      const half = w.up > 0 && w.down > 0 ? w.sel : Math.floor(w.win.length / 2);
+      st.walking = true; st.steps++;
+      move(Math.min(st.total - 1, Math.max(0, miss + half)));
+    } else if (st.walking || miss >= 0) {
+      st.walking = false; st.done = true;
+      move(st.home); // 读全了：挪回原来指着的那个
+    } else st.done = true;
+  }
+  // 点了命令列表里的第 i 个：从现在指着的那个按 ↑ / ↓ 挪过去，回车执行 (同 CLI 里选)。还在读全部命令时先不动
   function chatSlashPick(s, i) {
-    const cm = chatSlashMenu(s);
-    if (!cm?.opts[i] || inputLocked(s)) return;
-    const d = i - cm.cur;
+    const cm = chatSlashMenu(s), o = cm?.opts[i];
+    if (!o || cm.walking || inputLocked(s)) return;
+    const st = s.slash, d = (o.gi ?? i) - (o.gi != null && st ? st.pos : cm.cur);
     if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
     setTimeout(() => send(s, { type: 'data', data: '\r' }), d ? 80 : 0);
     if (cmdMode?.s === s) setCmdMode(false);
+    s.slash = null;
     chatScanSoon(s);
   }
   function chatCmdRows(s) {
@@ -852,6 +950,16 @@
       : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null);
     if (s.chatPanelN === 1) chatScanSoon(s); // 再看一次
     chatTakeBack(s, rows);
+    chatSlashSync(s); // 命令模式：读全部命令 (见上面)
+    // 它输入框里有字、对话里看不到 (Ctrl+R 搜到的那句、在终端里直接打的、Esc 放回去没拿走的)：对话最下面写出来，能回车发出 / 拿过来改 / 清掉。
+    // 停了 0.8 秒还在才算 (下方输入框发消息时字会先显示在它输入框里一下再回车)；淡色的预测、排队提示、正在发的不算
+    let ai = '';
+    if (A.inputBox && !cmdMode && !s.chatWait) {
+      const inp = chatAgentInput(rows);
+      if (inp?.t && inp.t !== s.chatSuggest && !/press up to edit queued/i.test(inp.t) && !(s.chat?.pending || []).some((p) => chatNorm(p.t) === chatNorm(inp.t))) ai = inp.t;
+    }
+    if (ai !== (s.chatInpRaw || '')) { s.chatInpRaw = ai; s.chatInpAt = Date.now(); clearTimeout(s.chatInpT); if (ai) s.chatInpT = setTimeout(() => { if (s.chatView) chatScan(s); }, 850); }
+    s.chatInpText = ai && Date.now() - s.chatInpAt >= 800 ? ai : '';
     // 命令模式里它输入框的「/」没了 (删掉了、在别的设备上删的、选了命令执行了)：退出命令模式，命令列表那块收起
     // (项目负责人「我触发 / 命令之后，删除掉 /，那个黄色框应该自动去掉才对」；以前只靠这台设备上数退格，没数对就一直开着)。
     // 先要看到过它输入框里是 / 开头 (刚打的 / 它还没显示出来时不算)
@@ -884,8 +992,10 @@
     const deeper = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && x[1].length > col ? x[2] : null; };
     const opts = [];
     let top = at;
+    const isSubmit = (r) => /^\s+Submit\s*$/.test(r || ''); // Claude Code 问你问题的多选题：选项下面不带编号的「Submit」(2.1.332 实测，↓ 挪得到)
     for (let i = at - 1; i >= from; i--) { // 往上找同一组的
       if (!rows[i].trim()) break;
+      if ((/^\s*[─━╌—-]{6,}/.test(rows[i]) && (isOpt(rows[i - 1]) != null || isSubmit(rows[i - 1]))) || isSubmit(rows[i])) continue; // 「Chat about this」上面的分隔线、Submit
       if (deeper(rows[i]) != null) continue;
       const t = isOpt(rows[i]);
       if (t == null || /\?$|？$/.test(t)) break;
@@ -897,7 +1007,8 @@
       if (/^\s*[─━╌—-]{6,}/.test(r)) continue; // 中间的分隔线 (Claude 的「Chat about this」上面)
       if (!r.trim()) { if (opts.length && !/^\s+\S/.test(rows[i + 1] || '')) break; continue; }
       const sel = PT.exec(r);
-      if (sel && sel[1].length === ind) { cur = opts.length; opts.push({ t: sel[2].trim(), d: '' }); continue; }
+      if (sel && sel[1].length === ind) { cur = opts.length; opts.push({ t: sel[2].trim(), d: '', ...(sel[2].trim() === 'Submit' && { submit: true }) }); continue; }
+      if (isSubmit(r) && opts.length) { opts.push({ t: 'Submit', d: '', submit: true }); continue; } // 多选题的「Submit」：一个按钮 (挪过去回车 = 交这一题)
       // 更深的缩进：上一行写满了一行 (终端宽度) 是这一项折过来的，接回去；不然是说明 (选择题选项下面的那行)
       if (deeper(r) != null && opts.length) {
         const o = opts[opts.length - 1], t = deeper(r).trim();
@@ -910,13 +1021,22 @@
       opts.push({ t: t.trim(), d: '' });
     }
     const hint = rows.slice(at, Math.min(n, at + 14)).some((r) => /enter(\/\S+)? to (select|confirm)|to navigate|esc to (cancel|exit|clear|close|go back)|tab to amend|type to filter/i.test(r));
-    // 一定要有提示：对话区里以前说的话也画成「❯ …」，回答里也常有「1. 2.」的列表，光看编号会认错
-    if (opts.length < 2 || !hint) return null;
+    // Claude Code 问你问题 (AskUserQuestion)：上面一行「←  ☒ 数据库  ☐ 功能  ✔ Submit  →」(☒ 答过的)
+    let tabsRow = -1;
+    for (let i = top - 1; i >= Math.max(0, top - 14); i--) if (/^\s*←\s.*→\s*$/.test(rows[i])) { tabsRow = i; break; }
+    // 一定要有提示：对话区里以前说的话也画成「❯ …」，回答里也常有「1. 2.」的列表，光看编号会认错。
+    // 问你问题的最后一屏「Review your answers」底下没有提示 (2.1.332 实测)，有上面那行也算
+    if (opts.length < 2 || (!hint && tabsRow < 0)) return null;
     // 问题：选项上面最近一行有字的 (不是分隔线)
     let q = '';
     for (let i = top - 1; i >= Math.max(0, top - 6); i--) { const t = rows[i].trim(); if (t && !/^[─━╌—-]{6,}/.test(t)) { q = t.replace(/^[☐☒■□◆●]\s*/, ''); break; } }
+    // 一次问好几题：那一行写在问题下面，看得到哪几题、答了没有；最后一屏「Review your answers」把答了什么接在后面
+    const tabs = tabsRow < 0 ? '' : rows[tabsRow].trim().replace(/^←\s*|\s*→$/g, '').replace(/\s{2,}/g, ' · ');
+    if (tabsRow >= 0 && rows.slice(tabsRow, top).some((r) => /Review your answers/.test(r))) {
+      q = 'Review your answers：' + rows.slice(tabsRow + 1, top).map((r) => r.trim()).filter((t) => /^[●→]/.test(t)).map((t) => t.replace(/^●\s*/, '')).join(' ');
+    }
     const snap = rows.slice(Math.max(0, top - 12)).filter((r, i, a) => r.trim() || a[i - 1]?.trim()).join('\n');
-    return { q, opts, cur, snap };
+    return { q, opts, cur, snap, tabs };
   }
   // 点了第 i 项：从现在指着的那项按 ↑ / ↓ 挪过去，再回车
   function chatPick(s, i) {
@@ -957,6 +1077,21 @@
       const pre = b.previousElementSibling, open = !pre?.classList.contains('open');
       pre?.classList.toggle('open', open);
       b.textContent = open ? '收起' : `展开全部 (${b.dataset.n} 行)`;
+    }
+    else if (a === 'ainp') { // 它输入框里的字：回车发出 / 拿到下方输入框 (清掉它的) / 清掉
+      if (inputLocked(s)) return;
+      const t = s.chatInpText, k = b.dataset.k, n = (t.match(/\n/g) || []).length;
+      if (k === 'send') send(s, { type: 'data', data: '\r' });
+      else send(s, { type: 'data', data: '\x15\x7f'.repeat(n) + '\x15' });
+      if (k === 'take' && t) { if (isTouch) setMobileText(t); else { setDeskText(t); dInput.focus(); dInput.setSelectionRange(t.length, t.length); } }
+      s.chatInpText = ''; s.chatInpRaw = t; chatRefreshLive(s); chatScanSoon(s);
+    }
+    else if (a === 'tcopy') { // 回复下面的复制：这段回复的原文
+      const it = s.chat?.byId.get(b.closest('.ch-item')?.dataset.id || '');
+      const ok = !!it?.t && await copyText(it.t);
+      b.innerHTML = ok ? CH_ICON_OK : CH_ICON_COPY; b.classList.toggle('done', ok);
+      fontToast(s, ok ? '已复制' : '复制失败', 1000);
+      clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = CH_ICON_COPY; b.classList.remove('done'); }, 1200);
     }
     else if (a === 'ucopy') { // 你说的话左边的复制：复制这句原话 (不带下面「已发送」「🖼 图片」这些小字)
       const bub = b.parentElement?.querySelector('.ch-bubble');
