@@ -479,7 +479,13 @@
     const mode = c?.conv?.live ? s.chatModeText || '' : '';
     if (busy || mode) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
-    if (cmdMode?.s === s && c?.conv?.live) h += `<div class="ch-wait ch-cmdview"><div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(chatCmdRows(s))}</pre></div>`;
+    // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
+    if (cmdMode?.s === s && c?.conv?.live) {
+      const cm = chatSlashMenu(s);
+      h += '<div class="ch-wait ch-cmdview">' + (cm?.opts.length
+        ? `<div class="ch-wait-q">命令 · 点了就执行 (Agent 在干活时排队，这一轮做完执行)</div><div class="ch-opts ch-slash-opts">${cm.opts.map((o, i) => `<button type="button" data-a="slashpick" data-i="${i}" class="${i === cm.cur ? 'cur' : ''}"><b>${esc(o.c)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`
+        : `<div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(cm?.snap || chatCmdRows(s))}</pre>`) + '</div>';
+    }
     const w = s.chatWait;
     if (w && c?.conv?.live) {
       h += `<div class="ch-wait"><div class="ch-wait-q">${esc(w.q || '需要你选择')}</div>`;
@@ -499,6 +505,39 @@
     const md = $('.ch-mode', live), mtxt = mode ? `${mode}模式` : '';
     if (md && md.textContent !== mtxt) md.textContent = mtxt;
     if (!s.chatHist && live.offsetHeight !== h0) chatKeepBottom(s);
+  }
+  // 命令模式里 Agent 的输入框和下面弹出的命令列表 (Claude Code：上面一条横线、「❯ /co」那一行，下面「❯ /config   Open settings」
+  // 「  /context   Visualize …」，说明太长折到下一行、缩进更深)。按输入框的位置找，不按光标 (在干活时光标常在转圈那一行，以前截错了地方，列表没出来)
+  function chatSlashMenu(s) {
+    const rows = chatScreen(s);
+    // 输入框那一行：上下都是横线 (列表里选中的那项「❯ /config」也紧挨着输入框下面那条横线，下面却不是横线)；找不到上下都是的，取最上面那个
+    const sep = (r) => /^\s*─{8,}/.test(r || '');
+    const cand = [];
+    for (let i = Math.max(1, rows.length - 40); i < rows.length; i++) if (/^\s*[❯›]\s*\//.test(rows[i]) && sep(rows[i - 1])) cand.push(i);
+    const at = cand.find((i) => sep(rows[i + 1])) ?? cand[0] ?? -1;
+    if (at < 0) return null;
+    const opts = [];
+    let cur = -1;
+    for (let i = at + 1; i < rows.length; i++) {
+      const r = rows[i];
+      if (/^\s*─{8,}/.test(r) || !r.trim()) { if (opts.length) break; continue; }
+      const m = /^\s*([❯›]\s+)?(\/[\w:.-]+(?: \([^)]*\))?)(?:\s{2,}(\S.*))?$/.exec(r);
+      if (m) { if (m[1]) cur = opts.length; opts.push({ c: m[2], d: (m[3] || '').trim() }); continue; }
+      if (opts.length && /^\s{8,}\S/.test(r)) { const o = opts[opts.length - 1]; o.d = (o.d + ' ' + r.trim()).trim(); continue; } // 说明折过来的
+      break;
+    }
+    const snap = rows.slice(at - 1).filter((r, i, a) => r.trim() || a[i - 1]?.trim()).join('\n');
+    return { opts, cur: cur < 0 ? 0 : cur, snap };
+  }
+  // 点了命令列表里的第 i 个：从指着的那个按 ↑ / ↓ 挪过去，回车执行 (同 CLI 里选)
+  function chatSlashPick(s, i) {
+    const cm = chatSlashMenu(s);
+    if (!cm?.opts[i] || inputLocked(s)) return;
+    const d = i - cm.cur;
+    if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
+    setTimeout(() => send(s, { type: 'data', data: '\r' }), d ? 80 : 0);
+    if (cmdMode?.s === s) setCmdMode(false);
+    chatScanSoon(s);
   }
   function chatCmdRows(s) {
     const rows = chatScreen(s), y = s.term.buffer.active.cursorY;
@@ -640,6 +679,7 @@
     else if (a === 'fprev' || a === 'fnext') chatFindGo(s, a === 'fprev' ? -1 : 1);
     else if (a === 'fclose') chatFindClose(s);
     else if (a === 'opt') chatPick(s, +b.dataset.i);
+    else if (a === 'slashpick') chatSlashPick(s, +b.dataset.i);
     else if (a === 'wkey') { if (!inputLocked(s)) send(s, { type: 'data', data: keySeq(b.dataset.k, {}) }); chatScanSoon(s); }
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }
   }

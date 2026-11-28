@@ -42,7 +42,9 @@ add(U('看一下目录然后写个文件'),
   D(1496), J({ type: 'ai-title', aiTitle: '整理目录' }));
 
 // ---- 模拟主机
-let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
+let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false;
+let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
+const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
   const { rows, cols } = st.size;
@@ -55,12 +57,16 @@ function draw(st) {
     const cut = full.lastIndexOf(' ', cols - 1);
     bottom.push(' Create file', ' a.txt', ' Do you want to create a.txt?', ' ❯ 1. Yes', full.slice(0, cut), '      ' + full.slice(cut + 1).trim(), '   3. No', '', ' Esc to cancel · Tab to amend');
   }
-  else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
+  else if (slashT != null) { // 打了 /：输入框下面弹出命令列表 (说明太长折到下一行)
+    bottom.push('─'.repeat(cols), '❯ ' + slashT, '─'.repeat(cols));
+    SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
+  } else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
   else bottom.push('─'.repeat(cols), '❯ ', '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
-  if (!prompt) out += `\x1b[${top + (busy ? 3 : 1)};3H`;
+  if (slashT != null) out += `\x1b[${rows};1H`; // 光标不在输入框那一行 (Claude Code 在干活时常这样)
+  else if (!prompt) out += `\x1b[${top + (busy ? 3 : 1)};3H`;
   st.write(out);
 }
 const redraw = () => { for (const st of shells) draw(st); };
@@ -74,7 +80,18 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
     s.on('shell', (a) => {
       const st = a(); st.size = size; shells.add(st); draw(st);
       // 打的字像 Claude Code 那样显示出来 (控制序列不显示)，服务端看到显示了才写回车
-      st.on('data', (d) => { got += d; const t = String(d).replace(/\x1b\[[<\d;]*[A-Za-z~]|\x1b./g, '').replace(/[\x00-\x1f]/g, ''); if (t) st.write(t); });
+      st.on('data', (d) => {
+        got += d;
+        const str = String(d);
+        if (up && slashT != null) { // 命令列表开着：↑ ↓ 挪、回车 / Esc 收起
+          const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
+          if (dn || upn) { slashCur = Math.max(0, Math.min(SLASH.length - 1, slashCur + dn - upn)); return redraw(); }
+          if (str.includes('\r') || str === '\x1b') { slashT = null; slashCur = 0; return redraw(); }
+          if (/^[\w-]+$/.test(str)) { slashT += str; return redraw(); }
+        }
+        if (up && !prompt && !panelOn && str === '/') { slashT = '/'; return redraw(); }
+        const t = str.replace(/\x1b\[[<\d;]*[A-Za-z~]|\x1b./g, '').replace(/[\x00-\x1f]/g, ''); if (t) st.write(t);
+      });
       st.on('close', () => shells.delete(st));
     });
     s.on('exec', (a, r, info) => {
@@ -229,12 +246,18 @@ run(async () => {
     ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     got = ''; await p.locator('#dInput').press('Shift+Tab'); await wait(300);
     ok(got === '\x1b[Z', `${who}：下方输入框里 Shift+Tab 切模式 (同 CLI 模式): ${JSON.stringify(got)}`);
-    // 命令模式：空输入框打 / 字直接进终端 (同 CLI 模式)，终端藏着，对话最下面跟着显示终端画面 (Agent 的命令列表在那里)
-    got = ''; await p.keyboard.type('/'); await wait(600);
-    const cmdv = await p.locator('.term.active .ch-cmdview pre').textContent().catch(() => '');
-    ok(got === '/' && /❯ \//.test(cmdv) && /auto mode on/.test(cmdv), `${who}：打 / 进命令模式，对话最下面显示终端画面: ${JSON.stringify(got)} ${JSON.stringify(cmdv)}`);
+    // 命令模式：空输入框打 / 字直接进终端 (同 CLI 模式)，Agent 在干活也照样：它弹出的命令列表在对话最下面做成按钮
+    // (项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」：在干活时光标不在输入框那一行，以前按光标截终端画面截错了地方)
+    got = ''; await p.keyboard.type('/co'); await wait(700);
+    const sm = await texts(p, '.term.active .ch-cmdview .ch-slash-opts button');
+    ok(got === '/co' && sm.length === 3 && /^\/config\s*Open settings/.test(sm[0]) && /current context usage as a colored grid/.test(sm[1]) && /^\/compact/.test(sm[2])
+      && await p.locator('.term.active .ch-cmdview .ch-slash-opts button.cur').count() === 1, `${who}：在干活时打 / ：命令列表做成按钮 (说明折行接回): ${JSON.stringify(got)} ${JSON.stringify(sm)}`);
+    got = ''; await p.locator('.term.active .ch-cmdview .ch-slash-opts button').nth(2).click(); await wait(500);
+    ok(got === '\x1b[B\x1b[B\r' && !(await p.locator('.term.active .ch-cmdview').count()), `${who}：点 /compact：往下两次再回车 (同 CLI 里选)，命令模式结束: ${JSON.stringify(got)}`);
+    await p.locator('#dInput').click(); await p.keyboard.type('/'); await wait(600);
+    ok(await p.locator('.term.active .ch-cmdview .ch-slash-opts button').count() === 3, `${who}：再打 / 又弹出来`);
     await p.keyboard.press('Escape'); await wait(500);
-    ok(!(await p.locator('.term.active .ch-cmdview').count()), `${who}：Esc 退出命令模式，终端画面收起`);
+    ok(!(await p.locator('.term.active .ch-cmdview').count()), `${who}：Esc 退出命令模式，列表收起`);
     // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
     // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
     await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);

@@ -1159,6 +1159,9 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 .ch-cmdview { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .ch-cmdview .ch-wait-q { font-weight: 400; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); margin-bottom: 4px; }
 .ch-cmdview .ch-snap { margin: 0; }
+.ch-slash-opts { max-height: 260px; overflow-y: auto; }
+.ch-slash-opts button { flex-direction: row; align-items: baseline; gap: 10px; }
+.ch-slash-opts button b { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; white-space: nowrap; }
 /* 终端左上角的小条：对话模式开着、显示的是终端时 (电脑上主机状态卡片浮在右边，窗口窄时连正中也盖住) */
 .chat-chip { position: absolute; top: 6px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 8; padding: 3px 10px; font-size: 12px; border-radius: 999px; opacity: .9; box-shadow: 0 2px 8px var(--shadow); }
 @media (pointer: coarse) {
