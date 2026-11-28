@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.22（对话模式：气泡换配色、左边加复制按钮；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.23（对话模式：状态栏重新搭界面时马上画上；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.22）
+## 最近完成（v1.84.37 ~ v1.86.23）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -378,6 +378,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 中途插进来的话：看了本机真的 Claude Code 2.1.332 的会话文件 (这个对话自己的)：干活中途你又说的，`queue-operation` enqueue → remove (`reason: absorbed_mid_turn`) → `type: attachment`、`attachment.type: queued_command` (`prompt`、`origin.kind: human`、`commandMode: prompt`)，不记 type=user。`lib/agents/claude.js` 认它当你说的话 (prompt 是数组时取字、数图片、记位置；`chatImg` 也从 attachment.prompt 取图)；`origin.kind: task-notification` 的照通知处理 (抽出 `taskNote`)；peer (子 Agent 交回来的) 和别的附件不显示。
   - 黄框去不掉：截图里是 /exit 之后，Claude Code 打了「Resume this session with: / claude --resume …」回到 shell，退出事件没送到 (钩子报的还当它在跑)，对话模式把 shell 画面当成斜杠命令的界面 (`chatScan` 的 panel)。`lib/status.js` 的 `claudeExitedOnScreen`：光标上面 (中间只有空行、最多一行不带框线的两行式提示符上半行) 是那两行 (号码被折了也认) 就算退出；`hooks.js` 的 `watchAgentGone` / `checkAgentGone` 对 Claude Code 也看 (输出停 1.5 秒后，认出来 `agentGone`)，`chat.js` 的 `chatTarget` 也不再算它；网页认出这两行时不当成界面。
   - 测试：新加 chatload (慢线路转发、3 个标签各 6MB：3 秒内显示、小条「正在读对话…」、看着的先叫别的排队、后台往前读接在上面还在最下面、切到别的标签已经在了、关了再开 400ms 内画出且只补了不到 64KB、退出事件没送到时认出 Claude Code 退出了 (换回终端、钩子报的 Agent 清掉)、页面没报错)；chat 加了底色字色同终端、字大一号 (终端 14 对话 15、手机 12 对 13)、正在写的写在折叠那一行 (一行)、记进来后收在执行过程里、接着用工具 / 说明时对话高度一直不变且折叠下面没出过字、中途插进来的话显示成你说的话 (子 Agent 交回来的不显示、前面那段不再转圈)、做完了最后的回复放出来；chatparse 加了插进来的话 (带图片)、插进来的通知标成做完、peer / 别的附件不显示。
+- v1.86.23：对话模式的状态栏又一处会空着 (项目负责人 2026-11-28「刚开始显示状态栏，过段时间不显示状态栏的问题解决了吗」；v1.86.20 修了读到空的 / 重画到一半就藏起来)：`chatSync` 换成对话时 (chatBuild 新搭的 `.ch-status` 是 hidden) 以前不读，要等终端下一次输出 (onWriteParsed → chatScan)，Agent 闲着时关了再开对话模式就一直没有 —— 现在马上 `chatStatusSync` + `chatScanSoon`；`chatStatusSync` 只有换成别的 Agent (都不是空的) 才清，conv 一会儿是 null (连上时说的 Agent 对不上、none) 不清。chat 加了 Agent 闲着时关了再开对话模式状态栏马上就有 (旧代码 null)。chat、chatstatus、chatload、mob、desk、version 两台测试机通过。
 - v1.86.22：对话模式你说的话的气泡 (项目负责人 2026-11-28「发送消息的气泡中的文字有时候难看清」「气泡左边快速复制按钮，像其他 agent 一样」「气泡的颜色跟文字的颜色能不能再优化」)：
   - 配色：测试机上 Pixel 7 模拟、深色 / 浅色各截了 4 种 (v1.86.18 的主题色 30% + 绿边框、深青绿 #005c4b / 浅绿 #d9fdd3 不要边框、Tailwind 的 green-900 / green-100、另一种深绿) 比，挑了第二种：深色 #005c4b 底 + #e9edef 字，浅色 #d9fdd3 底 + #111b21 字 (浅色的放在 :root 浅色那两处的 `--bubble-bg-t` / `--bubble-fg-t`，去掉了 `--bubble-ink`)，不要边框。刚发的 / 排队的照旧底色和终端底色 78% 混。
   - 复制按钮：`67-chat.js` 的 `CH_UCOPY` (svg 两个叠起来的方框) 放在你说的话 / 刚发的 / 排队的气泡前面 (`.ch-user` 右对齐、底对齐，按钮在气泡左边)，`data-a=ucopy`：复制气泡里的文字节点 (不带 .ch-img 的「已发送」「🖼 图片」)，用 60-copy-panel.js 的 copyText，变成 ✓ (`.done`) 1.2 秒、fontToast「已复制」。28px (触屏 34px)，平时 opacity .7。

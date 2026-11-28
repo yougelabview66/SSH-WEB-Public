@@ -197,6 +197,8 @@
       chatSyncSize(s); // 别的设备在用：藏着的终端照它的行列排 (见 42-owner.js)
       if (s.reconnectBtn) $('.ch-main', s.chatEl).appendChild(s.reconnectBtn);
       chatRenderAll(s);
+      // 状态栏马上画上 (手里记着的 / 现在读到的)：以前要等 Agent 下一次往终端里写东西才读，它闲着时关了再开对话模式就一直没有
+      chatStatusSync(s, chatAgent(s.chat?.conv?.agent)); chatScanSoon(s);
       if (active === s && wasFocus) chatFocus(s); // 光标在终端里 (连按两下 Alt 切过去的)：终端藏起来了，回到下方输入框
     } else {
       s.chatEl?.classList.add('hidden');
@@ -741,7 +743,8 @@
     const el = s.chatEl && $('.ch-status', s.chatEl);
     if (!el) return;
     const conv = s.chat?.conv, live = !!conv?.live;
-    if (s.chatStatusAgent !== (conv?.agent || '')) { s.chatStatusAgent = conv?.agent || ''; s.chatStatusHtml = ''; s.chatStatusCand = ''; } // 换了 Agent
+    // 换了别的 Agent 才清掉 (对话一会儿对不上、没有对话那一下不算：以前那一下就清了，要等下次读到)
+    if (conv?.agent && s.chatStatusAgent !== conv.agent) { if (s.chatStatusAgent) { s.chatStatusHtml = ''; s.chatStatusCand = ''; } s.chatStatusAgent = conv.agent; }
     let h = s.chatStatusHtml || '';
     let ys = null;
     if (live) try { ys = (A.status || ruledStatus)(s.term); } catch { ys = null; }

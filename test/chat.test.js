@@ -626,6 +626,9 @@ run(async () => {
     await p.click('#btnMore'); await p.click('#btnChat');
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
     ok(await shown(p, '.term.active .chat'), `${who}：再打开，对话又出来了`);
+    // Agent 闲着 (终端里没有新的输出)：再打开时状态栏马上就有 (项目负责人「刚开始显示状态栏，过段时间不显示状态栏」：以前要等它下次往终端里写东西)
+    const sbo = await p.evaluate(() => { const e = document.querySelector('.term.active .ch-status'); return e && !e.classList.contains('hidden') ? [...e.children].map((d) => d.textContent) : null; });
+    ok(sbo?.length >= 1 && /auto mode on/.test(sbo.at(-1)), `${who}：Agent 闲着时关了再开对话模式：状态栏马上就有: ${JSON.stringify(sbo)}`);
     await p.reload(); await p.waitForSelector('#app:not(.hidden)');
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
     ok(await shown(p, '.term.active .chat'), `${who}：刷新页面后还是对话模式 (记在服务端)`);
