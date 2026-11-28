@@ -62,6 +62,17 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   const all = text.split('\n');
   const a1 = A.parse(all.slice(0, 6).join('\n') + '\n', st2), a2 = A.parse(all.slice(6).join('\n'), st2);
   ok(a1.some((x) => x.id === 'toolu_1' && x.st === 'run') && a2.some((x) => x.id === 'toolu_1' && x.st === 'ok'), 'Claude：分两次读，工具的结果在后一次也对得上');
+  // 子 Agent (照真的 2.1.319)：Agent 工具的结果是「在后台启动了」(toolUseResult.agentId、async_launched) → 算在跑；
+  // 做完写一条 task-notification (origin.kind = task-notification) → 那个工具标成做完、写一行；读子 Agent 自己的文件 (isSidechain) 要 st.side
+  const sa = { off: 0 };
+  const ag1 = A.parse([J({ type: 'assistant', uuid: 'ag', message: { id: 'mag', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ag', name: 'Agent', input: { description: '列出文件', prompt: '子任务请列出文件', subagent_type: 'general-purpose' } }] } }),
+    J({ type: 'user', uuid: 'agr', message: { role: 'user', content: [{ tool_use_id: 'toolu_ag', type: 'tool_result', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'a123', description: '列出文件' } })].join('\n') + '\n', sa);
+  const ag2 = A.parse(J({ type: 'user', uuid: 'tn', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<task-id>a123</task-id>\n<tool-use-id>toolu_ag</tool-use-id>\n<status>completed</status>\n<summary>Agent "列出文件" finished</summary>\n</task-notification>' } }) + '\n', sa);
+  const agl = ag1.filter((x) => x.id === 'toolu_ag').at(-1);
+  ok(agl?.name === '子任务' && agl.agent === 'a123' && agl.st === 'run' && agl.bg === '在后台运行' && ag2[0]?.st === 'ok' && ag2[1]?.k === 'sys' && ag2[1].t === '子 Agent「列出文件」做完了',
+    'Claude：子 Agent 在后台跑算在跑、记下编号，做完的通知把它标成做完、写一行 (不当成你说的话): ' + J(agl) + J(ag2));
+  const side = J({ type: 'assistant', isSidechain: true, uuid: 's2', message: { id: 'sm2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_s1', name: 'Bash', input: { command: 'echo sub-hi' } }] } }) + '\n';
+  ok(!A.parse(side, { off: 0 }).length && A.parse(side, { off: 0, side: true }).length === 1, 'Claude：子 Agent 的行平常不显示，读它自己的文件时 (side) 照样解析');
   // 不是你打的 (斜杠命令自己写进来的，origin.kind 不是 human)：不当成你说的话
   const nh = A.parse(J({ type: 'user', uuid: 'nh', origin: { kind: 'command' }, message: { role: 'user', content: '## Context Usage' } }) + '\n', { off: 0 });
   ok(!nh.length, 'Claude：不是你打的 (origin 不是 human) 不显示成你说的话: ' + J(nh));

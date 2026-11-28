@@ -403,7 +403,7 @@
       el.classList.add('st-' + (it.st || 'run'));
       const sum = it.sum || it.cmd || it.path || '';
       const count = it.diff ? chatDiffCount(it.diff) : '';
-      el.innerHTML = `<button type="button" class="ch-row" data-a="fold"><span class="ch-st">${DONE_ICON[it.st] || DONE_ICON.run}</span><span class="ch-name">${esc(it.name || it.tool)}</span>`
+      el.innerHTML = `<button type="button" class="ch-row" data-a="fold"><span class="ch-st">${DONE_ICON[it.st] || DONE_ICON.run}</span><span class="ch-name">${esc(it.name || it.tool)}${it.bg ? ` · ${esc(it.bg)}` : ''}</span>`
         + `<span class="ch-sum${!it.sum && it.cmd ? ' mono' : ''}">${esc(sum)}</span>${count}<span class="ch-chev">›</span></button>`;
       if (it.todos?.length) el.insertAdjacentHTML('beforeend', chatTodos(it.todos)); // 待办直接显示
       el.classList.toggle('open', !!open);
@@ -450,6 +450,7 @@
     if (it.ask?.length) h += it.ask.map((q) => `<div class="ch-ask"><b>${esc(q.q)}</b>${q.o.map((o) => `<span>${esc(o)}</span>`).join('')}</div>`).join('');
     if (it.plan) h += `<div class="fp-md ch-plan">${renderMarkdown(it.plan)}</div>`;
     if (it.out) h += `<pre class="ch-out${it.err ? ' err' : ''}">${esc(it.out)}</pre>`;
+    if (it.agent) h += `<div class="ch-sub" data-agent="${esc(it.agent)}">${chatSubHtml(chatSubs.get(it.agent))}</div>`; // 子 Agent 做了什么 (点开时去读)
     if (!h) h = `<div class="ch-path">${it.st === 'run' ? '还没有结果' : '没有输出'}</div>`;
     b.innerHTML = h;
     if (it.plan) chatCodeButtons(b, it.plan);
@@ -723,6 +724,7 @@
       if (open) s.chat.open.add(id); else s.chat.open.delete(id);
       const it = s.chat.byId.get(id);
       if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
+      if (open && it?.agent) chatSubLoad(s, it.agent);
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
     else if (a === 'img' && item) { // 点开你说的话里的图片：问服务端要 (见 lib/session/chat.js 的 chatImg)
       (s.chatImgs ||= new Map()).set(item.dataset.id, 'loading');
@@ -802,6 +804,31 @@
     const last = users.at(-1);
     if (last && same(last.t)) { (s.chatBack ||= new Set()).add(last.id); if (s.chatEl) chatRenderItem(s, last, false); }
     fontToast(s, mine ? '已打断' : '已打断，刚才的话放回了输入框', 1800);
+  }
+
+  // ---- 子 Agent (Claude Code 的 Agent 工具)：点开那一行时问服务端要它做了什么 (它自己的会话文件，见 lib/session/chat.js 的 chatSub)；
+  // 还在后台跑时开着就每 3 秒再要一次 (项目负责人 2026-11-28 让把分析里的「子 Agent 的过程完全看不到」也做了)
+  const chatSubs = new Map(); // 子 Agent 编号 → { items } / 'loading' / { error }
+  function chatSubLoad(s, agent) {
+    if (!chatSubs.has(agent)) chatSubs.set(agent, 'loading');
+    send(s, { type: 'chat-sub', agent });
+  }
+  function chatSubHtml(v) {
+    if (!v || v === 'loading') return '<div class="ch-path">正在读子 Agent 做了什么…</div>';
+    if (v.error) return `<div class="ch-path">读不到子 Agent 的记录 (${esc(v.error)})</div>`;
+    if (!v.items.length) return '<div class="ch-path">子 Agent 还没开始</div>';
+    return v.items.map((x) => (x.k === 'tool'
+      ? `<div class="ch-sub-row"><span class="ch-st">${DONE_ICON[x.st] || DONE_ICON.run}</span><span class="ch-name">${esc(x.name || x.tool)}</span> <span class="ch-sum">${esc(x.sum || x.cmd || x.path || '')}</span></div>`
+      : `<div class="ch-sub-text">${esc(x.t)}</div>`)).join('');
+  }
+  function chatOnSub(s, m) {
+    chatSubs.set(m.agent, m.error ? { error: m.error } : { items: m.items || [] });
+    const box = s.chatEl?.querySelector(`.ch-sub[data-agent="${CSS.escape(m.agent)}"]`);
+    if (box) box.innerHTML = chatSubHtml(chatSubs.get(m.agent));
+    // 还在跑、开着：过 3 秒再要
+    const it = [...(s.chat?.items || [])].find((x) => x.agent === m.agent);
+    clearTimeout(s.chatSubT);
+    if (box && it?.st === 'run') s.chatSubT = setTimeout(() => { if (s.chatEl?.querySelector(`.ch-sub[data-agent="${CSS.escape(m.agent)}"]`)) chatSubLoad(s, m.agent); }, 3000);
   }
 
   // 服务端送来的图片 (点开看的，见 chat 的 img)

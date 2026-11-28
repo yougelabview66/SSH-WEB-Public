@@ -46,7 +46,8 @@ let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, s
 let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
-let streamT = ''; // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
+let streamT = '';
+let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
@@ -111,6 +112,17 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
     s.on('exec', (a, r, info) => {
       const ch = a();
       if (info.command.includes('tail -n 0 -F')) { tailCh = ch; ch.write('SSHWEB_HOOKS=1\n'); return; }
+      // 对话模式跟着读会话文件 (tail -c +位置 -F，见 lib/session/chat.js 的 chatTail)：从那个位置起送过去，之后有新加的接着送
+      const tm = /tail -c \+(\d+) -F -- '([^']+)'/.exec(info.command);
+      if (tm) {
+        tails++;
+        let pos = +tm[1] - 1;
+        const pump = () => { try { const sz = fs.statSync(tm[2]).size; if (sz > pos) { const fd = fs.openSync(tm[2], 'r'), buf = Buffer.alloc(sz - pos); fs.readSync(fd, buf, 0, buf.length, pos); fs.closeSync(fd); pos = sz; ch.write(buf); } } catch {} };
+        pump();
+        const iv = setInterval(pump, 50);
+        ch.on('close', () => clearInterval(iv));
+        return;
+      }
       ch.exit(1); ch.end();
     });
     s.on('sftp', (accept) => {
@@ -122,7 +134,7 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
       const err = (id, e) => sf.status(id, e && e.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE);
       const attrs = (st) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: st.atimeMs / 1000 | 0, mtime: st.mtimeMs / 1000 | 0 });
       sf.on('REALPATH', (id, p) => { const x = abs(p); sf.name(id, [{ filename: x, longname: x, attrs: {} }]); });
-      sf.on('STAT', (id, p) => { try { sf.attrs(id, attrs(fs.statSync(abs(p)))); } catch (e) { err(id, e); } });
+      sf.on('STAT', (id, p) => { stats++; try { sf.attrs(id, attrs(fs.statSync(abs(p)))); } catch (e) { err(id, e); } });
       sf.on('LSTAT', (id, p) => { try { sf.attrs(id, attrs(fs.lstatSync(abs(p)))); } catch (e) { err(id, e); } });
       sf.on('OPENDIR', (id, p) => { try { sf.handle(id, handle({ dir: abs(p), list: fs.readdirSync(abs(p)), done: false })); } catch (e) { err(id, e); } });
       sf.on('READDIR', (id, h) => {
@@ -220,6 +232,15 @@ run(async () => {
     await p.locator('.term.active .ch-text pre .ch-copy').last().click(); await wait(200);
     ok(await p.evaluate(() => window.__copied) === 'cat a.txt | grep 第', `${who}：代码块「复制」复制的是原文: ${JSON.stringify(await p.evaluate(() => window.__copied))}`);
 
+    // 主机推过来 (tail -F)：开起来以后新写的马上到，不再每 0.7 秒去问 (STAT 少了)
+    for (let i = 0; i < 80 && !tails; i++) await wait(100);
+    await wait(500);
+    const st0 = stats, t0 = Date.now();
+    add(A([{ type: 'text', text: '推过来的 PUSHED' }]));
+    await waitFor(p, () => /PUSHED/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    const pushMs = Date.now() - t0;
+    await wait(3000);
+    ok(tails >= 1 && pushMs < 700 && stats - st0 <= 2, `${who}：主机上 tail -F 跟着读：新写的 ${pushMs}ms 到，3 秒多里只问了 ${stats - st0} 次 STAT (以前在干活时 0.7 秒一次)`);
     // 实时追加
     add(A([{ type: 'text', text: '新的回复 NEWTEXT' }]), A([{ type: 'tool_use', id: 'toolu_9', name: 'Bash', input: { command: 'npm test' } }]));
     await waitFor(p, () => /NEWTEXT/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
@@ -240,6 +261,26 @@ run(async () => {
     ok(h2 > cb.h + 100 && (await p.locator('.term.active .ch-codemore').last().textContent()) === '收起', `${who}：点展开全部：整段出来 (${cb.h} → ${h2}px)`);
     const finOk = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].find((x) => x.textContent.startsWith('完成了')); return t && !t.classList.contains('in-proc'); });
     ok(finOk, `${who}：一轮做完 (用时) 以后又来的算下一轮，上一轮最后的回复不被折进去`);
+    // 子 Agent：Agent 工具在后台跑 (在跑)，点开看它自己的会话文件里做了什么；做完的通知来了标成 ✓、写一行
+    add(U('派子 Agent 列文件'), A([{ type: 'tool_use', id: 'toolu_ag', name: 'Agent', input: { description: '列出文件', prompt: '子任务请列出文件', subagent_type: 'general-purpose' } }]),
+      R('toolu_ag', [{ type: 'text', text: 'Async agent launched successfully.' }], { isAsync: true, status: 'async_launched', agentId: 'a123', description: '列出文件' }));
+    const SUB = path.join(path.dirname(FILE), SID, 'subagents', 'agent-a123.jsonl');
+    fs.mkdirSync(path.dirname(SUB), { recursive: true });
+    fs.writeFileSync(SUB, [J({ type: 'user', isSidechain: true, agentId: 'a123', uuid: 's1', message: { role: 'user', content: '子任务请列出文件' } }),
+      J({ type: 'assistant', isSidechain: true, agentId: 'a123', uuid: 's2', message: { id: 'sm2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_s1', name: 'Bash', input: { command: 'echo sub-hi', description: '子任务的命令' } }] } }),
+      J({ type: 'user', isSidechain: true, agentId: 'a123', uuid: 's3', message: { role: 'user', content: [{ tool_use_id: 'toolu_s1', type: 'tool_result', content: 'sub-hi' }] }, toolUseResult: { stdout: 'sub-hi', stderr: '' } }),
+      J({ type: 'assistant', isSidechain: true, agentId: 'a123', uuid: 's4', message: { id: 'sm4', role: 'assistant', content: [{ type: 'text', text: '子任务做完了' }] } })].join('\n') + '\n');
+    await waitFor(p, () => /在后台运行/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    const agRow = p.locator('.term.active .ch-tool .ch-row', { hasText: '子任务' }).last();
+    ok(/子任务 · 在后台运行/.test(await agRow.textContent().catch(() => '')) && await p.locator('.term.active .ch-tool.st-run', { hasText: '子任务' }).count() === 1, `${who}：子 Agent 在后台跑：写着在后台运行、在转圈`);
+    await agRow.click();
+    await waitFor(p, () => /子任务做完了/.test(document.querySelector('.term.active .ch-sub')?.textContent || ''), null, 5000).catch(() => {});
+    const subTxt = await p.locator('.term.active .ch-sub').last().textContent().catch(() => '');
+    ok(/执行命令\s*子任务的命令/.test(subTxt) && /子任务做完了/.test(subTxt), `${who}：点开子 Agent：看到它执行的命令和它的回复: ${JSON.stringify(subTxt)}`);
+    add(J({ ...base, type: 'user', uuid: 'tn1', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<task-id>a123</task-id>\n<tool-use-id>toolu_ag</tool-use-id>\n<status>completed</status>\n<summary>Agent "列出文件" finished</summary>\n</task-notification>' } }));
+    await waitFor(p, () => /子 Agent「列出文件」做完了/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    ok(await p.locator('.term.active .ch-tool.st-ok', { hasText: '子任务' }).count() === 1 && !(await texts(p, '.term.active .ch-user .ch-bubble')).some((t) => /task-notification/.test(t)),
+      `${who}：子 Agent 做完了：标成 ✓、写一行「子 Agent「列出文件」做完了」，通知不当成你说的话`);
 
     // 下方输入框发消息：照样打进终端 (回车等显示出来再写)，进了对话记录前先显示「已发送」
     got = '';

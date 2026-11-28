@@ -594,6 +594,8 @@
         chatOnMsg(s, m);
       } else if (m.type === 'chat-img') { // 对话模式：点开看的图片
         chatOnImg(s, m);
+      } else if (m.type === 'chat-sub') { // 对话模式：子 Agent 做了什么
+        chatOnSub(s, m);
       } else if (m.type === 'pong') {
         if (Number.isFinite(m.t)) { s.rtt = latSample(s, 'web', Math.round(performance.now() - m.t)); if (s === active) updateLat(); }
       } else if (m.type === 'lat') {
