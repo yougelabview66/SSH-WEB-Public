@@ -34,7 +34,7 @@
     --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
     --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-ink: #1f2328;
+    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21;
     --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
     --dl: #2a78d6; --ul: #eb6834;
@@ -47,7 +47,7 @@
   --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
   --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-ink: #1f2328;
+  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21;
   --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
   --dl: #2a78d6; --ul: #eb6834;
@@ -1078,13 +1078,20 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
 /* 你说的话：右边的气泡 */
-.ch-user { display: flex; justify-content: flex-end; }
+.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+/* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
+.ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
+.ch-ucopy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ch-ucopy:hover, .ch-ucopy:active { opacity: 1; background: var(--hover); }
+.ch-ucopy.done { opacity: 1; color: var(--accent); }
+@media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
-/* 你说的话的气泡：绿底 (主题色 30% 混面板色：v1.86.15 以前的 16% 太淡、v1.86.16 的实色太绿)、白字；浅色主题白字看不见，用终端的字色 (--bubble-ink) */
-.chat { --bubble-bg: color-mix(in srgb, var(--accent) 30%, var(--panel)); --bubble-fg: var(--bubble-ink, #ffffff); }
-.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap;
-  background: var(--bubble-bg); color: var(--bubble-fg); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+/* 你说的话的气泡 (项目负责人「气泡的颜色跟文字的颜色能不能再优化」「发送消息的气泡中的文字有时候难看清」：手机上截图比过几种，挑了两种主题下都最清楚、不刺眼的)：
+   深色主题深青绿底 + 浅灰白字，浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t)，不要边框 (以前的绿边框和底色打架) */
+.chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
+.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--term-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */

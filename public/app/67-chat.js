@@ -26,6 +26,10 @@
     } catch { return false; }
   })();
   const CHAT_FIRST = 300; // 一次最多画这么多条 (更早的往上翻再画)
+  // 你说的话气泡左边的复制按钮 (项目负责人 2026-11-28「气泡左边快速复制按钮，像其他 agent 一样」)：两个叠起来的方框，复制了换成 ✓
+  const CH_ICON_COPY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const CH_ICON_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const CH_UCOPY = `<button type="button" class="ch-ucopy" data-a="ucopy" title="复制这句话" aria-label="复制">${CH_ICON_COPY}</button>`;
 
   function chatApply(s) {
     s.chatMode = chatOn;
@@ -499,7 +503,7 @@
       const im = s.chatImgs?.get(it.id);
       const imgs = Array.isArray(im) ? `<div class="ch-imgs">${im.map((u) => `<img src="${esc(u)}" alt="" data-a="imgbig">`).join('')}</div>`
         : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
-      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
+      el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       el.classList.add('fp-md');
       el.innerHTML = renderMarkdown(it.t);
@@ -625,12 +629,12 @@
     if (!live) return;
     const c = s.chat, st = s.srvState;
     let h = '';
-    for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending"><div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
+    for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending">${CH_UCOPY}<div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
     // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
     // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
     // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
     for (const q of c?.conv?.live ? c.queue.values() : []) {
-      h += `<div class="ch-item ch-user pending queued"><div class="ch-bubble">${esc(q.t)}<div class="ch-img">${q.sending ? '正在发送…' : '排队中'}</div></div>`
+      h += `<div class="ch-item ch-user pending queued">${CH_UCOPY}<div class="ch-bubble">${esc(q.t)}<div class="ch-img">${q.sending ? '正在发送…' : '排队中'}</div></div>`
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
@@ -947,6 +951,14 @@
       const pre = b.previousElementSibling, open = !pre?.classList.contains('open');
       pre?.classList.toggle('open', open);
       b.textContent = open ? '收起' : `展开全部 (${b.dataset.n} 行)`;
+    }
+    else if (a === 'ucopy') { // 你说的话左边的复制：复制这句原话 (不带下面「已发送」「🖼 图片」这些小字)
+      const bub = b.parentElement?.querySelector('.ch-bubble');
+      const t = bub ? [...bub.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('') : '';
+      const ok = t && await copyText(t);
+      b.innerHTML = ok ? CH_ICON_OK : CH_ICON_COPY; b.classList.toggle('done', !!ok);
+      fontToast(s, ok ? '已复制' : '复制失败', 1000);
+      clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = CH_ICON_COPY; b.classList.remove('done'); }, 1200);
     }
     else if (a === 'copy') {
       const pre = b.closest('pre');

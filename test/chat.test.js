@@ -221,18 +221,21 @@ run(async () => {
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
     // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」(v1.86.15 白字)、「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」、
     // 「发送的消息框颜色再深一点，现在看文字有点看不清」：绿底 (主题色 30% 混面板色，一圈绿边)、白字
-    const bubOf = () => p.evaluate(() => {
-      const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble'));
-      const pr = document.createElement('div'); pr.style.background = 'color-mix(in srgb, var(--accent) 30%, var(--panel))';
-      document.querySelector('.term.active .chat').appendChild(pr); const want = getComputedStyle(pr).backgroundColor; pr.remove();
-      return { bg: b.backgroundColor, want, fg: b.color, term: getComputedStyle(document.querySelector('.term.active .chat')).color, border: b.borderTopStyle + ' ' + b.borderTopWidth };
-    });
+    const bubOf = () => p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color, border: b.borderTopStyle }; });
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    ok(bubD.bg === bubD.want && bubD.fg === 'rgb(255, 255, 255)' && bubD.border === 'solid 1px', `${who}：你说的话 (深色主题)：绿底白字的气泡，一圈边: ${JSON.stringify(bubD)}`);
-    ok(bub.bg === bub.want && bub.fg === bub.term && bub.border === 'solid 1px', `${who}：你说的话 (浅色主题)：绿底，白字看不见，用终端的字色: ${JSON.stringify(bub)}`);
+    // 「气泡的颜色跟文字的颜色能不能再优化」：深色主题深青绿底 + 浅灰白字，浅色主题浅绿底 + 深色字，没有边框
+    ok(bubD.bg === 'rgb(0, 92, 75)' && bubD.fg === 'rgb(233, 237, 239)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深青绿底、浅灰白字，没有边框: ${JSON.stringify(bubD)}`);
+    ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底、深色字: ${JSON.stringify(bub)}`);
+    // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
+    const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
+      return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-items .ch-user .ch-ucopy').last().click(); await wait(300);
+    const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
+    ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const col = await p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
