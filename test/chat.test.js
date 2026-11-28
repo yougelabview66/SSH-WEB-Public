@@ -43,7 +43,7 @@ add(U('看一下目录然后写个文件'),
 
 // ---- 模拟主机
 let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false;
-let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
+let slashT = null, slashCur = 0, slashLong = false; // slashLong：命令列表像真的 Claude Code 那样有 20 多行 // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
@@ -72,6 +72,7 @@ function draw(st) {
   else if (slashT != null) { // 打了 /：输入框下面弹出命令列表 (说明太长折到下一行)
     bottom.push('─'.repeat(cols), ptr + ' ' + slashT, '─'.repeat(cols));
     SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
+    if (slashLong) for (let i = 0; i < 22; i++) bottom.push(`    ${('/filler-' + i).padEnd(28)}Filler command ${i}`);
   } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
   else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
   else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? ptr + '\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : ptr + ' ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
@@ -102,6 +103,7 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
           if (dn || upn) { slashCur = Math.max(0, Math.min(SLASH.length - 1, slashCur + dn - upn)); return redraw(); }
           if (str.includes('\r') || str === '\x1b') { slashT = null; slashCur = 0; return redraw(); }
           if (/^[\w-]+$/.test(str)) { slashT += str; return redraw(); }
+          if (str === '\x7f') { slashT = slashT.slice(0, -1) || null; slashCur = 0; return redraw(); } // 退格：删光了命令列表收起
         }
         if (up && !prompt && !panelOn && str === '/') { slashT = '/'; return redraw(); }
         if (up && escRestore) {
@@ -410,6 +412,21 @@ run(async () => {
     ok(await p.locator('.term.active .ch-cmdview .ch-slash-opts button').count() === 3, `${who}：再打 / 又弹出来`);
     await p.keyboard.press('Escape'); await wait(500);
     ok(!(await p.locator('.term.active .ch-cmdview').count()), `${who}：Esc 退出命令模式，列表收起`);
+    // 真的 Claude Code 打 / 弹出的命令列表有 20 多行，把输入框挤到屏幕上半截：不当成开着界面 (以前只在最下面 16 行找输入框，出「终端里打开了一个界面」的黄框)；
+    // 删掉 / 命令列表那块收起 (项目负责人「我触发 / 命令之后，删除掉 /，那个黄色框应该自动去掉才对」)
+    { const b0 = busy; busy = false; slashLong = true; redraw(); await wait(400);
+      await p.locator('#dInput').click(); await p.keyboard.type('/'); await wait(1000);
+      const sl = await p.evaluate(() => ({ cmd: !!document.querySelector('.term.active .ch-cmdview'), panel: document.querySelectorAll('.term.active .ch-wait:not(.ch-cmdview)').length }));
+      await p.keyboard.press('Backspace'); await wait(1000);
+      const after = await p.locator('.term.active .ch-wait').count();
+      ok(sl.cmd && !sl.panel && !after, `${who}：打 / 弹出很长的命令列表：不当成开着界面；删掉 / 那块收起: ${JSON.stringify({ ...sl, after })}`);
+      // 它输入框里的 / 在别处删掉了 (这台设备没数到退格)：看到没有 / 了也退出命令模式、那块收起
+      await p.keyboard.type('/'); await wait(1000);
+      const on = await p.locator('.term.active .ch-cmdview').count();
+      slashT = null; redraw(); await wait(1000);
+      const left = { wait: await p.locator('.term.active .ch-wait').count(), cmd: await p.evaluate(() => document.getElementById('deskBar').classList.contains('cmd')) };
+      ok(on === 1 && !left.wait && !left.cmd, `${who}：它输入框里的 / 没了 (别处删的)：退出命令模式、那块收起: ${JSON.stringify({ on, ...left })}`);
+      slashLong = false; busy = b0; redraw(); await wait(400); }
     // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
     // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
     await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);
@@ -787,6 +804,16 @@ run(async () => {
     {
       const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 760 } });
       await ctx2.addInitScript(() => { try { localStorage.setItem('sshweb.chatMode', '1'); } catch {} });
+      // 每一帧记下占用提示 (「正在…上使用 · 在本机继续」) 有没有露出来过、终端有没有显示过 (刷新以后查)
+      await ctx2.addInitScript(() => {
+        const tick = () => {
+          const n = document.querySelector('.term.active .owner-notice'), b = document.querySelector('.term.active .term-box');
+          if (n && n.getClientRects().length) window.__ownerSeen = (window.__ownerSeen || 0) + 1;
+          if (b && b.getClientRects().length && document.querySelector('.term.active .chat')) window.__termSeen = (window.__termSeen || 0) + 1;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
       const q = await ctx2.newPage();
       q.on('pageerror', (e) => errors.push(`电脑 2: ${e.message}`));
       await q.goto(BASE + '/'); await q.waitForSelector('#app:not(.hidden)'); await wait(1200);
@@ -809,6 +836,13 @@ run(async () => {
       ok(wc > wc1 && !qs.wait && qs.st.join('|') === '⏵⏵ auto mode on (shift+tab to cycle)',
         `手机 (在用) 的终端变高了 (${pr} 行)：电脑上藏着的终端跟着它的行列，状态栏完整、不当成开着界面: ${JSON.stringify(qs)}`);
       await p.setViewportSize({ width: 412, height: 839 }); await wait(600); await p.tap('#mInput'); await wait(800);
+      // 刷新电脑上的页面 (断线重连、手机后台回来重新打开一样)：手里还没有对话时，服务端连上就说 Agent 在跑，马上显示对话，
+      // 不先显示终端、不闪占用提示 (项目负责人「断联之后重连，还是会先跳 cli 出现主机占用的弹窗以后又迅速变回对话模式」)
+      await q.reload(); await q.waitForSelector('#app:not(.hidden)');
+      await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
+      await wait(800);
+      const rl = await q.evaluate(() => ({ owner: window.__ownerSeen || 0, term: window.__termSeen || 0, chat: !!document.querySelector('.term.active .chat:not(.hidden) .ch-item') }));
+      ok(rl.chat && !rl.owner && !rl.term, `电脑刷新页面：直接显示对话，没先显示终端、没闪占用提示: ${JSON.stringify(rl)}`);
       await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
       ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
       await ctx2.close();

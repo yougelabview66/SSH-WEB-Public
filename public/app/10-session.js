@@ -487,7 +487,7 @@
         if (isNew) saveTabOrder();
         if (active === s) saveActive();
         reportWatching();
-        chatAttached(s); // 对话模式开着：告诉服务端 (断线重连后也要再说，见 67-chat.js)
+        chatAttached(s, m.chatConv); // 对话模式开着：告诉服务端 (断线重连后也要再说，见 67-chat.js)
       } else if (m.type === 'renamed') { // 这个标签命了名 (本机 / 别的设备 / 服务端还原上次的名字)
         applyTabSuffix(s, m.suffix);
         s.pendingSuffix = null;

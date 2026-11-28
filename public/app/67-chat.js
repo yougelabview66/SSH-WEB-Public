@@ -85,8 +85,12 @@
 
   // 连上 (attached) 了：开着对话模式就告诉服务端 (断线重连后也要再说一次)。手里已经有对话 (重连、切回前台)：带上是哪一份 (fk)、
   // 收到第几版 (v)，服务端只补之后新加 / 改过的，不整个重发、重画 (以前每次重连都重发最近 300 条、跳回最底下，往上翻读进来的更早的也没了)
-  function chatAttached(s) {
+  // hint：服务端说这个标签里有 Agent 在跑 (见 lib/session/chat.js 的 chatHint)。手里还没有对话 (刚打开 / 刷新页面、关了很久再开) 时先记下，
+  // 马上显示对话的样子、等对话读来；以前先显示终端，别的设备在用时还闪一下「正在…上使用」，对话读来了才换过去
+  // (项目负责人 2026-11-28「断联之后重连，还是会先跳 cli 出现主机占用的弹窗以后又迅速变回对话模式」)
+  function chatAttached(s, hint) {
     s.chatMode = chatOn;
+    if (s.chatMode && hint?.live && !s.chat?.conv) (s.chat ||= { items: [], byId: new Map(), queue: new Map(), conv: null, more: false, none: '', pending: [], open: new Set() }).conv = { ...hint, hint: true };
     if (s.chatMode) chatAsk(s); // 排队叫 (见上面)
     chatSync(s);
     if (s === active) updateChatMenu();
@@ -115,6 +119,7 @@
     if (Number.isInteger(m.v)) c.v = m.v;
     if (m.conv && !m.reset) { const was = c.conv?.live; c.conv = m.conv; if (m.conv.live && !was) s.chatKeep = false; }
     if ('none' in m) c.none = m.none || '';
+    if (m.none && c.conv?.hint) c.conv = null; // 连上时说的 Agent 在跑 (chatAttached) 对不上：没有对话可看，换回终端
     if (m.items && !m.reset) {
       const atEnd = !s.chatHist;
       for (const it of m.items) {
@@ -795,13 +800,22 @@
     const ex = tail5.findLastIndex((r) => /^\s*[❯>]\s*\/(?:exit|quit)\s*$/.test(r));
     const gone = /Resume this session with:?\s*\n\s*claude (?:--resume|-r) [\w-]{8,}/.test(tail5.join('\n'))
       || (ex >= 0 && tail5.length - ex <= 3 && tail5.slice(ex + 1).every((r) => /^\s*⎿/.test(r)));
-    const panel = !w && !waiting && !bm && !gone && !!A.inputBox && !!s.chat?.conv?.live && !A.inputBox(rows);
+    // 命令模式 (打了 /) 里弹的是命令列表，做成了按钮 (chatRefreshLive)，不是界面
+    const panel = !w && !waiting && !bm && !gone && cmdMode?.s !== s && !!A.inputBox && !!s.chat?.conv?.live && !A.inputBox(rows);
     s.chatPanelN = panel ? (s.chatPanelN || 0) + 1 : 0;
     const snap = () => rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n');
     s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
       : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null);
     if (s.chatPanelN === 1) chatScanSoon(s); // 再看一次
     chatTakeBack(s, rows);
+    // 命令模式里它输入框的「/」没了 (删掉了、在别的设备上删的、选了命令执行了)：退出命令模式，命令列表那块收起
+    // (项目负责人「我触发 / 命令之后，删除掉 /，那个黄色框应该自动去掉才对」；以前只靠这台设备上数退格，没数对就一直开着)。
+    // 先要看到过它输入框里是 / 开头 (刚打的 / 它还没显示出来时不算)
+    if (cmdMode?.s === s && A.inputBox) {
+      const inp = chatAgentInput(rows);
+      if (inp && inp.t.startsWith('/')) cmdMode.saw = true;
+      else if (inp && cmdMode.saw) setCmdMode(false);
+    }
     if (s.chatWait && !w) s.chatSnapOpen = true;
     chatRefreshLive(s);
     if ((s.chatWait || cmdMode?.s === s) && !s.chatHist) chatKeepBottom(s);

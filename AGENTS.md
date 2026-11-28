@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.18（对话模式：气泡绿色加深到 30%；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.19（对话模式：断线重连不再先跳回终端、打 / 不再出黄框；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.18）
+## 最近完成（v1.84.37 ~ v1.86.19）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -378,6 +378,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 中途插进来的话：看了本机真的 Claude Code 2.1.332 的会话文件 (这个对话自己的)：干活中途你又说的，`queue-operation` enqueue → remove (`reason: absorbed_mid_turn`) → `type: attachment`、`attachment.type: queued_command` (`prompt`、`origin.kind: human`、`commandMode: prompt`)，不记 type=user。`lib/agents/claude.js` 认它当你说的话 (prompt 是数组时取字、数图片、记位置；`chatImg` 也从 attachment.prompt 取图)；`origin.kind: task-notification` 的照通知处理 (抽出 `taskNote`)；peer (子 Agent 交回来的) 和别的附件不显示。
   - 黄框去不掉：截图里是 /exit 之后，Claude Code 打了「Resume this session with: / claude --resume …」回到 shell，退出事件没送到 (钩子报的还当它在跑)，对话模式把 shell 画面当成斜杠命令的界面 (`chatScan` 的 panel)。`lib/status.js` 的 `claudeExitedOnScreen`：光标上面 (中间只有空行、最多一行不带框线的两行式提示符上半行) 是那两行 (号码被折了也认) 就算退出；`hooks.js` 的 `watchAgentGone` / `checkAgentGone` 对 Claude Code 也看 (输出停 1.5 秒后，认出来 `agentGone`)，`chat.js` 的 `chatTarget` 也不再算它；网页认出这两行时不当成界面。
   - 测试：新加 chatload (慢线路转发、3 个标签各 6MB：3 秒内显示、小条「正在读对话…」、看着的先叫别的排队、后台往前读接在上面还在最下面、切到别的标签已经在了、关了再开 400ms 内画出且只补了不到 64KB、退出事件没送到时认出 Claude Code 退出了 (换回终端、钩子报的 Agent 清掉)、页面没报错)；chat 加了底色字色同终端、字大一号 (终端 14 对话 15、手机 12 对 13)、正在写的写在折叠那一行 (一行)、记进来后收在执行过程里、接着用工具 / 说明时对话高度一直不变且折叠下面没出过字、中途插进来的话显示成你说的话 (子 Agent 交回来的不显示、前面那段不再转圈)、做完了最后的回复放出来；chatparse 加了插进来的话 (带图片)、插进来的通知标成做完、peer / 别的附件不显示。
+- v1.86.19：对话模式两处 (项目负责人 2026-11-28「断联之后重连，还是会先跳 cli 出现主机占用的弹窗以后又迅速变回对话模式」，中途「要么你就把对话模式的开关记在服务器，不是记在浏览器」「我触发 / 命令之后，删除掉 /，那个黄色框应该自动去掉才对」)：
+  - 重连跳回终端：不是开关记在哪的问题 (开关一直开着)。① `lib/session/chat.js` 的 chatStep 和主机断开 (status 不是 connected) 时 `chatNone('offline')` 把对话标成不在跑，网页 chatWanted 变 false 换成终端，别的设备在用时露出占用提示，连回来又换回对话 —— 现在读着的对话在跑就不动它。② 网页刚连上 (刷新、重新打开) 时手里没有对话，要等服务端读来，这之间显示终端：服务端 `chatHint` (读着的对话在跑，或钩子报着能看对话的 Agent) 放进 `attached` 的 `chatConv`，网页 `chatAttached` 手里没有对话时先记下 (conv.hint)、马上显示对话；服务端说没有对话 (none) 时去掉。开关没挪到服务器 (v1.86.2 项目负责人要每台设备自己记)，回复里说了。
+  - 打 / 出黄框：测试机上用真的 Claude Code 2.1.319 (118 × 46) 看了，打 / 下面弹出 22 行命令列表，输入框在第 12 行；`09-agents.js` 的 inputBox 以前只看最下面 16 行，找不到就当成开着界面。改成整屏找 (上一行是横线的「❯ / > 」)；`chatScan` 命令模式里不算界面；命令模式里它输入框 (chatAgentInput) 先看到过 / 开头、之后不是 / 开头就 `setCmdMode(false)`。
+  - 测试：chat 的电脑那台不是使用者时刷新页面，每一帧记占用提示有没有露出来：没有、直接是对话；模拟主机命令列表多 22 行：打 / 不出界面的黄框，退格删掉收起；/ 在别处删掉 (模拟主机自己清掉) 也退出命令模式。这几项在改之前的代码上失败 (panel 1、命令模式一直开着、刷新时占用提示露出来过)。chat、chatload、mob、desk、keys、owner、version 两台测试机通过。
 - v1.86.18：对话模式你说的话的气泡再深一点 (项目负责人 2026-11-28「发送的消息框颜色再深一点，现在看文字有点看不清」)：底色主题色从 16% 加到 30% 混面板色 (深色主题约 #164c38，白字对比度约 10:1；v1.86.16 的实色 #15803d 项目负责人说太绿)，边从 30% 加到 45%。chat 的颜色检查跟着改。
 - v1.86.17：对话模式三处 (项目负责人 2026-11-28 截图「连接主机老是出现这个东西，我没有触发 / 命令，解决一下，连接的 win 主机没有显示状态栏」「发送消息出去之后，我点击 esc 执行根本不会停止」「发送的气泡的绿色又有点太绿了」「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」)：
   - Windows 主机：截图里是 Windows 主机的标签，打了 /exit 以后对话最下面「终端里打开了一个界面」的黄框，终端画面里它过去的话画成「> /exit」。看了本机 2.1.332 的程序：它的 figures 在 Windows (和 TERM=linux) 时 pointer 用「>」代替「❯」；测试机上用 TERM=linux 跑 2.1.319 看过，输入框、选项、过去的话都是「>」，横线、状态栏、模式行「⏸ / ⏵⏵」不变。`09-agents.js` Claude 的 inputBox / stream / suggest / status、`67-chat.js` 的 chatAgentInput (Esc 拿回刚发的话)、chatSlashMenu 都认「>」；chatChoice 在 Windows 主机上 (`s.winHost`) 认「>」；`lib/status.js` 的 CHOICE_RE 认「> 1.」。`chatScan`：最下面是「> /exit」+ 最多两行「⎿ …」(正在退出，Windows 上慢) 也不当成界面。
