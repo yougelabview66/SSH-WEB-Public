@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.11（对话模式：先显示正在写的回复、点开看图片；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.12（对话模式：主机 tail -F 推过来、子 Agent 的过程；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.11）
+## 最近完成（v1.84.37 ~ v1.86.12）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -367,6 +367,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 6 先显示正在写的回复：在测试机上用真的 Claude Code 2.1.319 (假接口每 250ms 给 6 个字) 看了，它一边收一边画在终端里 (输入框上面「● 第一段…」，这时没有转圈那一行、只有模式行写着 esc to interrupt)，会话文件要整段写完才有。`09-agents.js` 的 Claude `stream(rows, cols)`：从输入框往上，跳过空行 (连着两个以上就不算了)、转圈行、提示 (「⎿  Tip」和更深缩进的续行)，再往上收缩进两格的行和段落中间的单个空行，到「● 」那一行 (「● Bash(」这种工具不算)；上一行写满一行 (按占的格数，中文两格) 的是折过来的、接回去。`chatScan` 在运行中时算 `chatStream`，和最后一条回复开头一样就不显示 (已经记进来了)；`chatRefreshLive` 画成 `.ch-stream` (淡一点，只换字)；新条目到了再看一次。拿真的屏幕核对过 (写到一半、写完)。
   - 13 图片：`lib/agents/claude.js` 的 chatParse 记每行在文件里的位置 (st.off 起算)，带图片的你说的话 `ref: [位置, 长度]`；`lib/session/chat.js` 的 `chatImg` (ws `chat-img`) 按位置读那一行、取 base64 图片 (png / jpeg / gif / webp，一次最多 8MB) 发给网页；气泡里「🖼 N 张图片 · 点开看」(`data-a=img`)，到了画成 `.ch-imgs img` (180px 高，点了放大 `.big`)。子 Agent 的过程还没做 (要先在真的 Claude Code 上看它怎么记)。
   - 测试 chat：模拟主机像 Claude Code 那样把正在写的画在输入框上面 (按宽度折行)，对话最下面先显示、折的行接回去，记进会话文件后换成正式的；点「🖼 1 张图片 · 点开看」读出图片显示在气泡里。截图看过 (用真的 PNG)。chat、chatparse、mob、keys、keytouch、desk、lspanel、search、btntouch、version 两台测试机通过。
+- v1.86.12：对话模式第三批 (分析里的 7 和 13 的子 Agent)：
+  - 7 主机推过来：`lib/session/chat.js` 的 `chatTail`：Linux / macOS 主机上读完第一段 (不 fresh 了) 以后开 `exec tail -c +<读到的位置+1> -F -- '<文件>'`，收到整行就解析、合并 (`f.end`、`st.off` 跟着走)；有它时 `chatStep` 不读，只每 5 秒 (`POLL_TAIL`) 看一次文件换没换 / 被没被重写。开不起来、3 秒内就断了 (没有 tail) 记 `tailDead` 一直照旧问；用着断了 (SSH 断线) 下一次再开；没人看时 (`chatPark`)、换文件 (`chatReset`)、停 (`chatStop`) 关掉。Windows 主机照旧问。
+  - 13 子 Agent：在测试机上用真的 Claude Code 2.1.319 看了 (假接口让主 Agent 调 Agent 工具、子 Agent 跑一个命令)：子 Agent 的会话在单独的文件 `<对话号>/subagents/agent-<编号>.jsonl` (每行 isSidechain、agentId)；主会话里 Agent 工具的结果是「在后台启动了」(toolUseResult `isAsync`、`status: async_launched`、`agentId`)；做完写一条 type=user 的 `<task-notification>` (origin.kind = task-notification，里面 tool-use-id、status、summary)。`lib/agents/claude.js`：Agent / Task 工具记 `agent` (编号)，在后台跑的算在跑 (`bg: 在后台运行`)；task-notification 把那个工具标成做完 / 出错、出一条 sys「子 Agent「…」做完了」；`st.side` 时子 Agent 的行也解析。`chatSub` (ws `chat-sub`) 读子 Agent 的文件最后 512KB、整理成工具和回复 (最多 60 条)。网页点开那一行 (`chatSubLoad`) 显示在工具详情里 (`.ch-sub`)，还在跑、开着每 3 秒再要。
+  - 测试：chat 的模拟主机能 `tail -c +N -F` (从那个位置送、之后有新加的接着送)，查开了 tail、新写的 700ms 内到、之后 3 秒多 STAT 不超过 2 次；子 Agent：在后台运行、在转圈，点开看到它执行的命令和回复，做完的通知来了标成 ✓、写一行、不当成你说的话。chatparse 加了在后台算在跑、通知标成做完、子 Agent 的行平常不显示 / side 时解析。chat、chatparse、mob、keys、keytouch、desk、lspanel、hooks、daemonlinux、version 两台测试机通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
