@@ -1086,6 +1086,12 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-sendnow:disabled { opacity: .45; }
 @media (pointer: coarse) { .ch-sendnow { width: 34px; height: 34px; } .ch-sendnow svg { width: 18px; height: 18px; } }
 .ch-img { font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); margin-top: 2px; }
+.ch-imgbtn { display: block; border: none; background: none; padding: 0; cursor: pointer; text-decoration: underline dotted; text-align: left; }
+.ch-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ch-imgs img { max-height: 180px; max-width: 100%; border-radius: 8px; cursor: zoom-in; display: block; }
+.ch-imgs img.big { max-height: none; cursor: zoom-out; }
+/* 正在写的回复 (终端里那一段，还没记进会话文件)：淡一点 */
+.ch-stream { white-space: pre-wrap; opacity: .7; }
 /* 回复：不加框，Markdown 排版 (.fp-md)；代码块右上角「复制」 */
 .ch-text.fp-md > :first-child { margin-top: 0; }
 .ch-text.fp-md > :last-child { margin-bottom: 0; }

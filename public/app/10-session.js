@@ -592,6 +592,8 @@
         chatOnState(s); // 对话模式：运行中 / 待选择 (见 67-chat.js)
       } else if (m.type === 'chat') { // 对话模式的对话 (见 67-chat.js、lib/session/chat.js)
         chatOnMsg(s, m);
+      } else if (m.type === 'chat-img') { // 对话模式：点开看的图片
+        chatOnImg(s, m);
       } else if (m.type === 'pong') {
         if (Number.isFinite(m.t)) { s.rtt = latSample(s, 'web', Math.round(performance.now() - m.t)); if (s === active) updateLat(); }
       } else if (m.type === 'lat') {

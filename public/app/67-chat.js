@@ -83,6 +83,7 @@
         if (it.k === 'queue') { if (!it.gone && !c.queue.has(it.id)) chatDropPending(s, it.t); chatPut(c, it); continue; } // 排队的：画在最下面 (chatRefreshLive)
         const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
       }
+      if (s.chatStream) chatScanSoon(s); // 正在写的那段记进来了：再看一次 (对上了就不显示了)
       if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }
     }
     if (m.older) {
@@ -387,7 +388,10 @@
     el.className = `ch-item ch-${it.k}`;
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
-      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${it.img ? `<div class="ch-img">🖼 ${it.img} 张图片</div>` : ''}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
+      const im = s.chatImgs?.get(it.id);
+      const imgs = Array.isArray(im) ? `<div class="ch-imgs">${im.map((u) => `<img src="${esc(u)}" alt="" data-a="imgbig">`).join('')}</div>`
+        : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
+      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       el.classList.add('fp-md');
       el.innerHTML = renderMarkdown(it.t);
@@ -522,6 +526,7 @@
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
     const busy = c?.conv?.live && st?.cls === 'run';
+    if (s.chatStream) h += '<div class="ch-item ch-stream"></div>'; // 正在写的回复 (字见下面)
     // 最下面一行：正在干活 (转圈 + 中文的用时、token) + 右边现在的模式 (顶上那条去掉以后放这里；闲着也写模式)。
     // 字 (每秒都在变) 只换字，不整块重画 (见下面)
     const mode = c?.conv?.live ? s.chatModeText || '' : '';
@@ -548,6 +553,8 @@
     // 结构变了才整块换；正在干活那一行只换字。高度变了、在实时画面：贴到最底下 (手指 / 惯性 / 回弹还在动时等它停，见 chatKeepBottom)
     const h0 = live.offsetHeight;
     if (live._h !== h) { live._h = h; live.innerHTML = h; }
+    const sw = $('.ch-stream', live);
+    if (sw && sw.textContent !== s.chatStream) sw.textContent = s.chatStream;
     const bt = $('.ch-busy-t', live), btxt = busy ? s.chatBusyText || st.detail || '运行中' : '';
     if (bt && bt.textContent !== btxt) bt.textContent = btxt;
     const md = $('.ch-mode', live), mtxt = mode ? `${mode}模式` : '';
@@ -619,6 +626,12 @@
     const A = chatAgent(s.chat?.conv?.agent), rows = chatScreen(s), tail = rows.slice(-15).join('\n');
     const bm = A.busy?.exec(tail);
     s.chatBusyText = bm ? chatBusyZh(bm[1].trim()) : '';
+    // 正在写的回复 (还没记进会话文件，Agent 写完一段才记)：先显示终端里那一段，记进来了就换成正式的
+    // (项目负责人 2026-11-28 让把分析里的「回复按段出来，长回复要等很久」也做了；真的 Claude Code 一边收一边画在终端里)
+    const live = s.srvState?.cls === 'run' && s.chat?.conv?.live && A.stream ? A.stream(rows, s.term.cols) : '';
+    const lastText = [...(s.chat?.items || [])].reverse().find((x) => x.k === 'text' || x.k === 'user');
+    const flat = (t) => String(t || '').replace(/[\s*_`#>-]+/g, '');
+    s.chatStream = live && !(lastText?.k === 'text' && flat(lastText.t).startsWith(flat(live).slice(0, 20))) ? live : '';
     s.chatModeText = A.mode ? A.mode(rows.slice(-6).join('\n')) : '';
     const w = chatChoice(rows, s.term.cols);
     const waiting = s.srvState?.label === '待选择';
@@ -711,6 +724,11 @@
       const it = s.chat.byId.get(id);
       if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
+    else if (a === 'img' && item) { // 点开你说的话里的图片：问服务端要 (见 lib/session/chat.js 的 chatImg)
+      (s.chatImgs ||= new Map()).set(item.dataset.id, 'loading');
+      send(s, { type: 'chat-img', id: item.dataset.id });
+      const it = s.chat.byId.get(item.dataset.id); if (it) chatRenderItem(s, it, false);
+    } else if (a === 'imgbig') b.classList.toggle('big'); // 点图片放大 / 缩回
     else if (a === 'codemore') { // 长代码块展开 / 收起
       const pre = b.previousElementSibling, open = !pre?.classList.contains('open');
       pre?.classList.toggle('open', open);
@@ -784,6 +802,13 @@
     const last = users.at(-1);
     if (last && same(last.t)) { (s.chatBack ||= new Set()).add(last.id); if (s.chatEl) chatRenderItem(s, last, false); }
     fontToast(s, mine ? '已打断' : '已打断，刚才的话放回了输入框', 1800);
+  }
+
+  // 服务端送来的图片 (点开看的，见 chat 的 img)
+  function chatOnImg(s, m) {
+    (s.chatImgs ||= new Map()).set(m.id, m.error || !m.imgs?.length ? 'error' : m.imgs);
+    const it = s.chat?.byId.get(m.id);
+    if (it && s.chatEl) chatRenderItem(s, it, false);
   }
 
   // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」

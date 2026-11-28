@@ -87,6 +87,32 @@
     claude: {
       busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
       mode: (t) => { const m = /(⏵⏵|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
+      // 正在写的回复 (还没记进会话文件)：输入框上面那一段「● …」(下面的行缩进两格)；「● Bash(…)」这种是工具，不算 (见 67-chat.js 的 chatScan)
+      stream: (rows, cols) => {
+        let top = -1;
+        for (let i = rows.length - 2; i > 0; i--) if (/^\s*❯/.test(rows[i]) && /^\s*─{8,}/.test(rows[i - 1])) { top = i - 1; break; }
+        if (top < 1) return '';
+        let j = top - 1;
+        // 先跳过下面的空行、转圈那一行、提示 (「  ⎿  Tip: …」和它缩进更深的续行)
+        // (连着两个以上空行：上面不是正在写的，是早先的)
+        for (let blank = 0; j >= 0; j--) {
+          if (!rows[j].trim()) { if (++blank > 2) return ''; continue; }
+          blank = 0;
+          if (!(/^\s*[✻✶✽✳✢·*]\s/.test(rows[j]) || /^\s+⎿/.test(rows[j]) || /^\s{4,}\S/.test(rows[j]))) break;
+        }
+        const end = j;
+        // 往上：缩进两格的、段落中间的空行 (连着两个空行就不是同一段了)，到「● 」那一行
+        while (j >= 0 && /^( {2}| *$)/.test(rows[j]) && !/^\s*⎿/.test(rows[j]) && !(!rows[j].trim() && !rows[j - 1]?.trim())) j--;
+        if (j < 0 || !/^● \S/.test(rows[j]) || /^● [A-Z][\w-]*\(/.test(rows[j])) return '';
+        let out = '';
+        for (let k = j; k <= end; k++) {
+          const raw = rows[k], t = (k === j ? raw.slice(2) : raw.replace(/^ {2}/, '')).replace(/\s+$/, '');
+          const w = (x) => [...x].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1), 0); // 占几格 (中文两格)
+          const prevFull = k > j && w(rows[k - 1].replace(/\s+$/, '')) >= cols - 2; // 上一行写满了：是折过来的，接回去
+          out += k === j ? t : prevFull ? (/[\u3000-\u9fff\uff00-\uffef]$/.test(out) || /^[\u3000-\u9fff\uff00-\uffef]/.test(t) ? '' : ' ') + t : '\n' + t;
+        }
+        return out.trim();
+      },
       // 屏幕下面有没有它的输入框 (上面一条横线、下一行「❯ 」)：没有 = 开着 /config、/model、/resume 这类界面 (见 67-chat.js 的 chatScan)
       inputBox: (rows) => { const r = rows.slice(-16); return r.some((l, i) => /^\s*❯(\s|$)/.test(l) && /^\s*─{8,}/.test(r[i - 1] || '')); },
     },

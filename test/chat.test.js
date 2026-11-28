@@ -46,12 +46,17 @@ let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, s
 let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
+let streamT = ''; // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
   const { rows, cols } = st.size;
   if (!up) return st.write('\x1b[2J\x1b[H$ ');
   const bottom = [];
+  if (streamT) { // 像 Claude Code 那样自己按宽度折行 (中文占两格)
+    const wrap = (l) => { const out = []; let cur = '', w = 0; for (const ch of l) { const cw = /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 2 : 1; if (w + cw > cols - 2) { out.push(cur); cur = ''; w = 0; } cur += ch; w += cw; } out.push(cur); return out; };
+    streamT.split('\n').forEach((l, i) => (l ? wrap(l) : ['']).forEach((part, k) => bottom.push(!part ? '' : i === 0 && k === 0 ? '● ' + part : '  ' + part)));
+  }
   if (busy) bottom.push(`✽ Spinning… (${spin} · ↓ 1.2k tokens · esc to interrupt)`, '');
   if (prompt) {
     // 第 2 项太长，像 Claude Code 那样按终端宽度在空格处折开，续行缩进到选项文字那里
@@ -252,6 +257,11 @@ run(async () => {
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && /\[Image #1\]/.test((await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1)),
       `${who}：发的话里的图片路径被换成 [Image #1]：照样对上，「已发送」那条去掉`);
+    // 点「🖼 1 张图片 · 点开看」：从主机读那一行里的图片，显示在气泡里
+    await p.locator('.term.active .ch-imgbtn').last().click();
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-imgs img'), null, 5000).catch(() => {});
+    const im = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-imgs img')].map((x) => x.getAttribute('src')));
+    ok(im.length === 1 && im[0] === 'data:image/png;base64,AA==', `${who}：点开看图片：读出来显示在气泡里: ${JSON.stringify(im)}`);
     // 在干活：状态、正在干什么 (终端里的状态行)、停止按钮 = Esc
     busy = true; redraw();
     emit({ hook_event_name: 'UserPromptSubmit', prompt: 'hello chat' }); await wait(1200);
@@ -262,6 +272,15 @@ run(async () => {
     const bz = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-busy'); return { mark: b?.dataset.mark, t: b?.textContent }; });
     ok(bz.mark === '1' && /4 秒/.test(bz.t), `${who}：正在干活那一行的字变了只换字 (同一个元素): ${JSON.stringify(bz)}`);
     ok(/^运行中 · 4 秒 · ↓ 1\.2k tokens/.test(bz.t) && /自动模式$/.test(bz.t), `${who}：那一行写成中文 (运行中 · 用时 · token)，右边是现在的模式: ${JSON.stringify(bz.t)}`);
+    // 正在写的回复 (还没记进会话文件)：先显示终端里那一段 (折过来的行接回去)，记进来了换成正式的
+    streamT = 'STREAMING 第一段的' + '内容'.repeat(60) + '\n\n第二段'; redraw();
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-stream')?.textContent, null, 4000).catch(() => {});
+    const sv = await p.locator('.term.active .ch-stream').textContent().catch(() => '');
+    ok(sv.startsWith('STREAMING 第一段的内容') && /\n\n第二段$/.test(sv) && !/\n/.test(sv.split('\n\n')[0]), `${who}：正在写的回复先显示 (终端折的行接回去): ${JSON.stringify(sv.slice(0, 40))}…`);
+    add(A([{ type: 'text', text: 'STREAMING 第一段的' + '内容'.repeat(60) + '\n\n第二段' }]));
+    await waitFor(p, () => !document.querySelector('.term.active .ch-stream'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-stream').count()) && /STREAMING/.test((await texts(p, '.term.active .ch-text')).at(-1)), `${who}：记进会话文件了：换成正式的那条`);
+    streamT = ''; redraw();
     got = ''; await p.locator('#dInput').press('Escape'); await wait(300);
     ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     got = ''; await p.locator('#dInput').press('Shift+Tab'); await wait(300);

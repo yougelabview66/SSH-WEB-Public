@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.10（对话模式：字和终端同样大、搜整段对话、代码块上色折叠、没装钩子按终端认对话；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.11（对话模式：先显示正在写的回复、点开看图片；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.10）
+## 最近完成（v1.84.37 ~ v1.86.11）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -363,6 +363,10 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 11 搜索：`chatFindGo` 回车往旧的 / Shift+回车往新的 (同 CLI)；往旧的到头了、一个都没有、前面还有：自动发 `chat-more` 往前读一段，到了 (`chatFindOlder`) 接着找，最多 40 段；`chatMark` 用 CSS Custom Highlight (`::highlight(chfind)`) 只高亮那几个字，对不上 / 不支持时框住整条。计数后面带「+」= 前面还有没读的。搜索框和状态卡片叠在一起时挪到左边 (`chatFindPlace`，`.left`)，还叠着就开着时把卡片藏起来 (`.cover`)。
   - 12 代码块：`chatCodeButtons` 按回复原文里 ``` 后面写的语言 (第几个代码块对第几个) 用 `chatHL` 上色 (一遍正则：注释、字符串、数字、关键字；`#` 注释给 shell / Python / YAML 这类，别的认 // 和 /* */，没写语言的行首 # 也算)，颜色用主题变量 (--muted / --git-add / --warn / --dir)；超过 24 行加 `.ch-long` (先显示约 18 行、底下渐隐) 和「展开全部 (N 行)」(`codemore`)。复制照旧是原文 (textContent)。
   - 测试：chat 加了手机上对话的字和终端一样大、刷新后找「第 3 轮」(只读了最后 1MB，自动往前读找到，只高亮那几个字、没有框)、找「第 7 轮」看高亮、30 行 js 代码块上色 (关键字 / 字符串 / 注释各 30 个)、先折起来、展开以后整段出来、搜索框不被状态卡片挡住；chatparse 加了没装钩子时同目录两个对话按终端上的话认 (折行也认)、对不上用最近写过的 (用本地文件模拟 SFTP)。截图看过代码块、搜索。chat、chatparse、mob、keys、keytouch、desk、lspanel、search、btntouch、hfloat、version 两台测试机通过。
+- v1.86.11：对话模式第二批 (分析里的 6、13 的图片)：
+  - 6 先显示正在写的回复：在测试机上用真的 Claude Code 2.1.319 (假接口每 250ms 给 6 个字) 看了，它一边收一边画在终端里 (输入框上面「● 第一段…」，这时没有转圈那一行、只有模式行写着 esc to interrupt)，会话文件要整段写完才有。`09-agents.js` 的 Claude `stream(rows, cols)`：从输入框往上，跳过空行 (连着两个以上就不算了)、转圈行、提示 (「⎿  Tip」和更深缩进的续行)，再往上收缩进两格的行和段落中间的单个空行，到「● 」那一行 (「● Bash(」这种工具不算)；上一行写满一行 (按占的格数，中文两格) 的是折过来的、接回去。`chatScan` 在运行中时算 `chatStream`，和最后一条回复开头一样就不显示 (已经记进来了)；`chatRefreshLive` 画成 `.ch-stream` (淡一点，只换字)；新条目到了再看一次。拿真的屏幕核对过 (写到一半、写完)。
+  - 13 图片：`lib/agents/claude.js` 的 chatParse 记每行在文件里的位置 (st.off 起算)，带图片的你说的话 `ref: [位置, 长度]`；`lib/session/chat.js` 的 `chatImg` (ws `chat-img`) 按位置读那一行、取 base64 图片 (png / jpeg / gif / webp，一次最多 8MB) 发给网页；气泡里「🖼 N 张图片 · 点开看」(`data-a=img`)，到了画成 `.ch-imgs img` (180px 高，点了放大 `.big`)。子 Agent 的过程还没做 (要先在真的 Claude Code 上看它怎么记)。
+  - 测试 chat：模拟主机像 Claude Code 那样把正在写的画在输入框上面 (按宽度折行)，对话最下面先显示、折的行接回去，记进会话文件后换成正式的；点「🖼 1 张图片 · 点开看」读出图片显示在气泡里。截图看过 (用真的 PNG)。chat、chatparse、mob、keys、keytouch、desk、lspanel、search、btntouch、version 两台测试机通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 
