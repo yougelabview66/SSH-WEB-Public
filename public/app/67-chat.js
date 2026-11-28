@@ -7,8 +7,10 @@
   // 读不出来的显示终端画面 + 方向键 / 回车 / Esc。往上翻着 = 历史画面：下方输入栏藏起来、右下角「回到实时画面」(同 CLI 模式，见 chatHistOn)。
   // 没有顶上那条 (v1.86.2 起去掉，项目负责人「对话模式的顶部栏去掉」)：看原样的终端用「⇄ CLI」/ 连按两下 Alt，模式用 Shift+Tab (同 CLI 模式)。
   // 对话模式下终端藏在后面、尺寸不动 (10-session.js 的 fit 外面那层)：手机弹 / 收输入法只是网页变矮，终端不改行数、Agent 不重画。
-  // 开关：「⋯ 更多 → 对话模式」，这台设备上所有标签一起开 / 关，每台设备自己记 (sshweb.chatMode；v1.86.2 起，项目负责人「对话模式的启用由设备端自己记忆」，
-  // 去掉了 v1.86.0 的主机参数「对话模式」和按标签记的 sshweb.chatModes)。
+  // 开关：「⋯ 更多 → 对话模式」，所有标签一起开 / 关。v1.86.21 起记在服务端、所有设备共用 (项目负责人 2026-11-28「对话模式的开关记在服务器，
+  // 提高网页端使用对话模式的速度，减少 bug」；v1.86.2 ~ 1.86.20 每台设备在浏览器里各记各的)：开着时服务端没人看也接着读对话，
+  // 点推送 / 回到前台 / 换台设备打开时只补没收到的 (见 lib/session/chat.js 的 chatModeAll)。浏览器里还留一份 (sshweb.chatMode)，
+  // 打开页面时先照它画、不等服务端；服务端说的不一样就照服务端的 (chatServerMode)
   // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左上角一个小条；Agent 起来了自动换成对话
   const CHAT_KEY = 'sshweb.chatMode';
   let chatOn = (() => {
@@ -68,9 +70,16 @@
   function chatQDrop(s) { const i = chatQ.indexOf(s); if (i >= 0) chatQ.splice(i, 1); }
   // 切到这个标签 (17-tabs.js 的 activate)：还排着就马上叫
   function chatOnActive(s) { if (s.chatMode && chatQ.includes(s)) chatAskNow(s); }
-  function setChatMode(on) {
+  // 回到前台、点推送切过来 (10-session.js 的 wakeTab)：连接看着还在就再说一次在看哪份、收到第几版 —— 服务端马上去主机读新的、只补之后的
+  // (不等下一次定时去读；连接其实断了的话这句丢了也没关系，换上新连接时 chatAttached 会再说)
+  function chatWake(s) {
+    if (s?.chatMode && s.chat?.fk && !chatQ.includes(s) && s.ws?.readyState === WebSocket.OPEN) send(s, { type: 'chat', on: true, fk: s.chat.fk, v: s.chat.v || 0 });
+  }
+  // fromServer：服务端说的 (连上时、别的设备改了)，不用再存回去；自己点的存到服务端 (所有设备一起变)
+  function setChatMode(on, fromServer) {
     chatOn = on;
     try { localStorage.setItem(CHAT_KEY, on ? '1' : '0'); } catch {}
+    if (!fromServer) api('PUT', '/api/settings/chat', { on }).catch(() => {});
     // 看着的标签先 (先叫服务端读它，别的排在后面，见 chatAsk)
     for (const s of [active, ...sessions.filter((x) => x !== active)]) if (s && !s.closed && s.sid && !!s.chatMode !== on) chatApply(s);
     updateChatMenu();
@@ -82,6 +91,13 @@
     b.classList.toggle('on', chatOn);
   }
   $('#btnChat')?.addEventListener('click', () => setChatMode(!chatOn));
+  // 服务端说的开关 (/api/settings、连上时 attached 带的、别的设备改了的 chat-mode)：true / false 照它；null = 服务端还没记过 (老版本升上来)，
+  // 这台设备以前开着就报上去 (只报一次)
+  let chatMigrated = false;
+  function chatServerMode(v) {
+    if (v == null) { if (chatOn && !chatMigrated) { chatMigrated = true; api('PUT', '/api/settings/chat', { on: true }).catch(() => {}); } return; }
+    if (!!v !== chatOn) setChatMode(!!v, true);
+  }
 
   // 连上 (attached) 了：开着对话模式就告诉服务端 (断线重连后也要再说一次)。手里已经有对话 (重连、切回前台)：带上是哪一份 (fk)、
   // 收到第几版 (v)，服务端只补之后新加 / 改过的，不整个重发、重画 (以前每次重连都重发最近 300 条、跳回最底下，往上翻读进来的更早的也没了)
@@ -124,7 +140,9 @@
       const atEnd = !s.chatHist;
       for (const it of m.items) {
         if (it.k === 'queue') { if (!it.gone && !c.queue.has(it.id)) chatDropPending(s, it.t); chatPut(c, it); continue; } // 排队的：画在最下面 (chatRefreshLive)
-        const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
+        const old = c.byId.get(it.id), isNew = !old;
+        if (old && JSON.stringify(old) === JSON.stringify(it)) continue; // 没变 (服务端整份重发的)：不重画 —— 手机上几百条重画一遍要好一阵
+        chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
       }
       if (s.chatStream && s.chatView) chatScan(s); // 正在写的那段记进来了：马上再看一次 (对上了就不显示了，不和正式的那条同时显示)
       if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }

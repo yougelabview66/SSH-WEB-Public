@@ -487,6 +487,7 @@
         if (isNew) saveTabOrder();
         if (active === s) saveActive();
         reportWatching();
+        if ('chatMode' in m) chatServerMode(m.chatMode); // 对话模式的开关记在服务端 (所有设备共用，见 67-chat.js)
         chatAttached(s, m.chatConv); // 对话模式开着：告诉服务端 (断线重连后也要再说，见 67-chat.js)
       } else if (m.type === 'renamed') { // 这个标签命了名 (本机 / 别的设备 / 服务端还原上次的名字)
         applyTabSuffix(s, m.suffix);
@@ -593,6 +594,8 @@
         gitOnState(s, m); // Agent 做完了：代码改动面板开着就刷新 (见 66-git-changes.js)
         codeOnState(s, m); // Agent 回复完：手机上先把复制面板要的代码块原文拿好 (见 60-copy-panel.js)
         chatOnState(s); // 对话模式：运行中 / 待选择 (见 67-chat.js)
+      } else if (m.type === 'chat-mode') { // 别的设备开 / 关了对话模式 (开关记在服务端)
+        chatServerMode(m.on);
       } else if (m.type === 'chat') { // 对话模式的对话 (见 67-chat.js、lib/session/chat.js)
         chatOnMsg(s, m);
       } else if (m.type === 'chat-img') { // 对话模式：点开看的图片
@@ -785,6 +788,7 @@
     if (stale && Date.now() - (s.connAt || 0) > 2000) { if (s !== active) s.wakeLite = true; connect(s); return; } // 刚换过的不再换
     releaseOut(s); // 后台时攒着的输出 (见 holdOut)
     checkAlive(s, WAKE_WAIT_MS);
+    if (s === active) chatWake(s); // 对话模式：叫服务端马上读新的 (见 67-chat.js)
   }
   document.addEventListener('visibilitychange', wakeTabs);
   // 网络变了：断网又恢复、换了 Wi-Fi / 流量 (navigator.connection 的 type，安卓 Chrome 有；只看 type，网速估计一直在变，不算)

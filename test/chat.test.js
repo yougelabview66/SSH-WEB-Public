@@ -207,7 +207,8 @@ run(async () => {
     const { ctx, p, emit } = await open(who, browser, { viewport: { width: 1280, height: 800 } }, false);
     ok(await shown(p, '.term.active .term-box') && !(await p.locator('.term.active .chat-chip').count()), `${who}：这台设备没开过对话模式：显示终端，没有小条`);
     await p.click('#btnMore'); await p.click('#btnChat'); await wait(400);
-    ok(await p.evaluate(() => localStorage.getItem('sshweb.chatMode')) === '1', `${who}：「⋯ 更多 → 对话模式」打开，这台设备记下了`);
+    const srvMode = await p.evaluate(async () => (await (await fetch('/api/settings')).json()).chatMode);
+    ok(srvMode === true, `${who}：「⋯ 更多 → 对话模式」打开，记在服务端 (所有设备共用): ${JSON.stringify(srvMode)}`);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')), `${who}：还没有 Agent 时显示终端`);
     ok(/Agent 启动后显示对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：终端左上角写着对话模式在等 Agent`);
     up = true; redraw();
@@ -590,6 +591,16 @@ run(async () => {
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：打了 /exit、屏幕停在「⎿ Goodbye!」：不当成开着界面`);
     exitT = false; ptr = '❯'; statusL = []; redraw(); await wait(500);
 
+    // 手机后台 / 点推送回来 (页面冻住过，冻住前连接都关了)：这期间写进会话文件的新消息，回来以后多久显示出来
+    // (项目负责人「点击推送的消息进页面的时候，对话模式的界面要很久才能刷新新的消息」)
+    await p.evaluate(() => document.dispatchEvent(new Event('freeze')));
+    await wait(800);
+    add(U('后台时说的'), A([{ type: 'text', text: 'BGNEW 后台时的回复' }]));
+    await wait(2500);
+    await p.evaluate(() => { window.__bgT = {}; const t0 = performance.now(); const tick = () => { if (/BGNEW/.test(document.querySelector('.term.active .ch-items')?.textContent || '')) window.__bgT.shown = performance.now() - t0; else requestAnimationFrame(tick); }; requestAnimationFrame(tick); document.dispatchEvent(new Event('resume')); });
+    await waitFor(p, () => window.__bgT?.shown != null, null, 15000).catch(() => {});
+    const bgT = await p.evaluate(() => window.__bgT);
+    ok(bgT?.shown != null && bgT.shown < 1500, `${who}：页面冻住过 (连接关了) 回来：这期间的新消息 1.5 秒内显示出来: ${JSON.stringify(bgT)}`);
     // 对话模式下改窗口大小：终端不改行数 (主机上没收到改大小)
     const wc0 = wc;
     await p.setViewportSize({ width: 1000, height: 640 }); await wait(1200);
@@ -614,7 +625,7 @@ run(async () => {
     ok(await shown(p, '.term.active .chat'), `${who}：再打开，对话又出来了`);
     await p.reload(); await p.waitForSelector('#app:not(.hidden)');
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
-    ok(await shown(p, '.term.active .chat'), `${who}：刷新页面后还是对话模式 (这台设备记着)`);
+    ok(await shown(p, '.term.active .chat'), `${who}：刷新页面后还是对话模式 (记在服务端)`);
     // 在对话里找：读进来的里面没有 (第 3 轮在最前面那段，刚打开只读了最后 1MB)，自动往前读接着找；找到的只高亮那几个字
     await p.keyboard.press('Control+Shift+F'); await p.keyboard.type('第 3 轮的问题'); await p.keyboard.press('Enter');
     await waitFor(p, () => /^\d+\/\d+/.test(document.querySelector('.term.active .ch-find-n')?.textContent || ''), null, 20000).catch(() => {});
@@ -818,7 +829,7 @@ run(async () => {
     // 别的设备 (电脑，也开着对话模式) 打开这个标签：这个标签是手机在用，电脑上显示对话时不提示占用、不锁，能直接发；不接管、不改终端大小
     {
       const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 760 } });
-      await ctx2.addInitScript(() => { try { localStorage.setItem('sshweb.chatMode', '1'); } catch {} });
+      // 这台电脑的浏览器里没记过对话模式：开关记在服务端，照样是对话模式
       // 每一帧记下占用提示 (「正在…上使用 · 在本机继续」) 有没有露出来过、终端有没有显示过 (刷新以后查)
       await ctx2.addInitScript(() => {
         const tick = () => {
@@ -858,6 +869,14 @@ run(async () => {
       await wait(800);
       const rl = await q.evaluate(() => ({ owner: window.__ownerSeen || 0, term: window.__termSeen || 0, chat: !!document.querySelector('.term.active .chat:not(.hidden) .ch-item') }));
       ok(rl.chat && !rl.owner && !rl.term, `电脑刷新页面：直接显示对话，没先显示终端、没闪占用提示: ${JSON.stringify(rl)}`);
+      // 开关记在服务端、所有设备共用 (项目负责人「对话模式的开关记在服务器，提高网页端使用对话模式的速度，减少 bug」)：
+      // 电脑上关掉，手机上 (开着的页面) 也马上关了；再打开，手机上也开了
+      await q.click('#btnMore'); await q.click('#btnChat'); await wait(900);
+      const offP = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat') };
+      await q.click('#btnMore'); await q.click('#btnChat');
+      await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
+      await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
+      ok(offP.term && !offP.chat && await shown(p, '.term.active .chat'), `电脑上关掉对话模式：手机上也关了，再打开手机上也开了 (开关记在服务端): ${JSON.stringify(offP)}`);
       await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
       ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
       await ctx2.close();
