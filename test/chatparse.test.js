@@ -84,6 +84,22 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   ok(J(q1) === J([{ id: 'q:T1', k: 'queue', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙' }])
     && J(q2) === J([{ id: 'q:T1', k: 'queue', t: '排队甲', gone: true }, { id: 'uq', k: 'user', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙', gone: true }]),
   'Claude：排队的话 (enqueue 出一条 queue，dequeue 去掉最早的，别的操作不带 content 全去掉，空的不算): ' + J(q1) + J(q2));
+  // 干活中途插进这一轮的话 (照真的 2.1.332：enqueue → remove (absorbed_mid_turn，带 content) → type=attachment、attachment.type=queued_command，不再记 type=user)：
+  // 当成你说的话 (带图片的记下位置)；后台任务做完的通知这样插进来时标成做完；子 Agent 交回来的 (peer) 不显示
+  const st4 = { off: 0 };
+  A.parse(J({ type: 'assistant', uuid: 'a9', message: { id: 'm9', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_bg', name: 'Agent', input: { description: '查一下' } }] } }) + '\n', st4);
+  A.parse(J({ type: 'user', uuid: 'r9', message: { role: 'user', content: [{ tool_use_id: 'toolu_bg', type: 'tool_result', content: 'launched' }] }, toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'b77' } }) + '\n', st4);
+  const att = (uuid, a) => J({ type: 'attachment', uuid, isSidechain: false, attachment: { type: 'queued_command', ...a } });
+  const m1 = A.parse([q('enqueue', 'T6', '中途说一句'), J({ type: 'queue-operation', operation: 'remove', timestamp: 'T7', content: '中途说一句', reason: 'absorbed_mid_turn' }),
+    att('at1', { prompt: '中途说一句', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true }),
+    att('at2', { prompt: [{ type: 'text', text: '看这张' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }], commandMode: 'prompt', origin: { kind: 'human' } }),
+    att('at3', { prompt: '<task-notification>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n<summary>Agent "查一下" finished</summary>\n</task-notification>', commandMode: 'task-notification', origin: { kind: 'task-notification' } }),
+    att('at4', { prompt: '<agent-message from="x">交回来的</agent-message>', commandMode: 'prompt', origin: { kind: 'peer' } }),
+    J({ type: 'attachment', uuid: 'at5', attachment: { type: 'edited_text_file', filename: 'a.txt' } })].join('\n') + '\n', st4);
+  const mu = m1.filter((x) => x.k === 'user'), bg = m1.find((x) => x.id === 'toolu_bg');
+  ok(mu.length === 2 && mu[0].id === 'at1' && mu[0].t === '中途说一句' && mu[1].t === '看这张' && mu[1].img === 1 && Array.isArray(mu[1].ref)
+    && m1.some((x) => x.k === 'queue' && x.gone) && bg?.st === 'ok' && m1.some((x) => x.k === 'sys' && x.t === '子 Agent「查一下」做完了') && !J(m1).includes('交回来的') && m1.length === 6,
+  'Claude：干活中途插进这一轮的话显示成你说的话 (带图片的也是)，后台任务做完的通知标成做完，子 Agent 交回来的、别的附件不显示: ' + J(m1));
 }
 
 // ---- 没装钩子 (不知道对话号) 时找哪个会话文件：同一个目录最近写过好几个，按这个标签终端上出现的你说的话认 (lib/agents/claude.js 的 chatFile)

@@ -208,6 +208,13 @@ run(async () => {
     const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
+    const col = await p.evaluate(() => {
+      const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
+      probe.style.cssText = 'background: var(--term-bg); color: var(--term-fg)'; document.body.appendChild(probe);
+      const q = getComputedStyle(probe), r = { bg: c.backgroundColor, fg: getComputedStyle(document.querySelector('.term.active .ch-text')).color, tbg: q.backgroundColor, tfg: q.color };
+      probe.remove(); return r;
+    });
+    ok(col.bg === col.tbg && col.fg === col.tfg, `${who}：对话的底色、字的颜色和终端一样: ${JSON.stringify(col)}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
@@ -313,15 +320,58 @@ run(async () => {
     const bz = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-busy'); return { mark: b?.dataset.mark, t: b?.textContent }; });
     ok(bz.mark === '1' && /4 秒/.test(bz.t), `${who}：正在干活那一行的字变了只换字 (同一个元素): ${JSON.stringify(bz)}`);
     ok(/^运行中 · 4 秒 · ↓ 1\.2k tokens/.test(bz.t) && /自动模式$/.test(bz.t), `${who}：那一行写成中文 (运行中 · 用时 · token)，右边是现在的模式: ${JSON.stringify(bz.t)}`);
-    // 正在写的回复 (还没记进会话文件)：先显示终端里那一段 (折过来的行接回去)，记进来了换成正式的
+    // 正在写的回复 (还没记进会话文件)：写在干活中那一轮折叠那一行 (一行，最新写的那几个字)，记进来了换成真的折叠那一行，高度不变
+    // (项目负责人「执行过程过程显示下方会突然出文字，之后又消失，造成界面文字一会上移一会下移」：以前整段显示在下面)
+    add(U('写一段长的'));
+    await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent === '写一段长的', null, 5000).catch(() => {});
     streamT = 'STREAMING 第一段的' + '内容'.repeat(60) + '\n\n第二段'; redraw();
-    await waitFor(p, () => !!document.querySelector('.term.active .ch-stream')?.textContent, null, 4000).catch(() => {});
-    const sv = await p.locator('.term.active .ch-stream').textContent().catch(() => '');
-    ok(sv.startsWith('STREAMING 第一段的内容') && /\n\n第二段$/.test(sv) && !/\n/.test(sv.split('\n\n')[0]), `${who}：正在写的回复先显示 (终端折的行接回去): ${JSON.stringify(sv.slice(0, 40))}…`);
+    await waitFor(p, () => /第二段/.test((document.querySelector('.term.active .ch-streamrow .ch-proc-now') || [...document.querySelectorAll('.term.active .ch-items > .ch-proc.live .ch-proc-now')].at(-1))?.textContent || ''), null, 4000).catch(() => {});
+    const sv = await p.evaluate(() => {
+      const el = document.querySelector('.term.active .ch-streamrow .ch-proc-now') || [...document.querySelectorAll('.term.active .ch-items > .ch-proc.live .ch-proc-now')].at(-1);
+      return el && { t: el.textContent, one: el.offsetHeight < 30, block: !!document.querySelector('.term.active .ch-stream') };
+    });
+    ok(sv && /^正在写：…?.*内容 第二段$/.test(sv.t) && sv.one && !sv.block, `${who}：正在写的回复写在折叠那一行 (一行，最新写的那几个字): ${JSON.stringify(sv)}`);
+    const ys = [];
+    const mark = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return sc.scrollHeight; });
+    ys.push(await mark());
     add(A([{ type: 'text', text: 'STREAMING 第一段的' + '内容'.repeat(60) + '\n\n第二段' }]));
-    await waitFor(p, () => !document.querySelector('.term.active .ch-stream'), null, 5000).catch(() => {});
-    ok(!(await p.locator('.term.active .ch-stream').count()) && /STREAMING/.test((await texts(p, '.term.active .ch-text')).at(-1)), `${who}：记进会话文件了：换成正式的那条`);
-    streamT = ''; redraw();
+    await waitFor(p, () => !document.querySelector('.term.active .ch-streamrow') && /STREAMING/.test([...document.querySelectorAll('.term.active .ch-text')].at(-1)?.textContent || ''), null, 5000).catch(() => {});
+    streamT = ''; redraw(); await wait(400);
+    ys.push(await mark());
+    const sw = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1), h = [...document.querySelectorAll('.term.active .ch-items > .ch-proc.live')].at(-1); return { hidden: getComputedStyle(t).display === 'none', inProc: t.classList.contains('in-proc'), head: h?.textContent || '' }; });
+    ok(!(await p.locator('.term.active .ch-streamrow').count()) && sw.hidden && sw.inProc && /执行过程 · 1 段说明/.test(sw.head) && /说明：STREAMING/.test(sw.head),
+      `${who}：记进会话文件了：还在干活，这段说明收在执行过程里 (那一行写着说明的开头): ${JSON.stringify(sw)}`);
+    // 接着用工具、又说明、工具有结果：都收在执行过程里，折叠下面不会先出来字又消失 (对话的高度不变)
+    const seen = [];
+    await p.evaluate(() => {
+      window.__flash = [];
+      const box = document.querySelector('.term.active .ch-items');
+      window.__mo = new MutationObserver(() => { for (const x of box.querySelectorAll(':scope > .ch-item:not(.ch-proc):not(.ch-user)')) if (getComputedStyle(x).display !== 'none' && x.textContent.includes('LIVE')) window.__flash.push(x.textContent.slice(0, 20)); });
+      window.__mo.observe(box, { childList: true, subtree: true, attributes: true });
+    });
+    add(A([{ type: 'tool_use', id: 'toolu_live1', name: 'Bash', input: { command: 'echo LIVE1' } }])); await wait(500); ys.push(await mark());
+    add(A([{ type: 'text', text: 'LIVE 说明二' }])); await wait(500); ys.push(await mark());
+    add(R('toolu_live1', 'LIVE1', { stdout: 'LIVE1', stderr: '' })); await wait(500); ys.push(await mark());
+    add(A([{ type: 'tool_use', id: 'toolu_live2', name: 'Read', input: { file_path: PROJ + '/LIVE.txt' } }])); await wait(500); ys.push(await mark());
+    const lv = await p.evaluate(() => { window.__mo.disconnect(); const h = [...document.querySelectorAll('.term.active .ch-items > .ch-proc.live')].at(-1); return { flash: window.__flash, head: h?.textContent || '', now: h?.querySelector('.ch-proc-now')?.textContent || '' }; });
+    seen.push(...lv.flash);
+    ok(!seen.length && new Set(ys).size === 1 && /2 个工具/.test(lv.head) && /2 段说明/.test(lv.head) && /^正在：读文件/.test(lv.now),
+      `${who}：干活中：工具、说明都收在执行过程里，那一行写现在在干什么，对话高度一直不变: ${JSON.stringify({ ys, flash: seen, head: lv.head, now: lv.now })}`);
+    // 干活中途你又说了一句 (Claude Code 2.1.332：enqueue → remove (absorbed_mid_turn) → attachment queued_command，不记 type=user)：
+    // 显示成你说的话 (项目负责人「为何我在聊天记录中看不见对应的消息」：以前排队那条去掉以后就没了)
+    add(J({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-11-28T00:00:00.500Z', sessionId: SID, content: '中途插一句' }));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-user.queued'), null, 5000).catch(() => {});
+    add(J({ type: 'queue-operation', operation: 'remove', timestamp: '2026-11-28T00:00:00.700Z', sessionId: SID, content: '中途插一句', reason: 'absorbed_mid_turn' }),
+      J({ ...base, type: 'attachment', uuid: 'att1', attachment: { type: 'queued_command', prompt: '中途插一句', commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true } }),
+      J({ ...base, type: 'attachment', uuid: 'att2', attachment: { type: 'queued_command', prompt: '<agent-message from="x">交回来的</agent-message>', commandMode: 'prompt', origin: { kind: 'peer' } } }));
+    await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent === '中途插一句', null, 5000).catch(() => {});
+    const mid = await p.evaluate(() => ({ last: [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent, queued: document.querySelectorAll('.term.active .ch-user.queued').length, peer: /交回来的/.test(document.querySelector('.term.active .ch-items').textContent),
+      prevLive: [...document.querySelectorAll('.term.active .ch-items > .ch-proc')].map((h) => h.classList.contains('live')).slice(-1)[0] }));
+    ok(mid.last === '中途插一句' && !mid.queued && !mid.peer && mid.prevLive === false, `${who}：干活中途插进去的话显示成你说的话 (排队那条去掉；子 Agent 交回来的不显示；前面那段不再转圈): ${JSON.stringify(mid)}`);
+    // 这一轮做完了：最后的回复放出来
+    add(A([{ type: 'text', text: 'LIVEFINAL 最后的回复' }]), D(800));
+    await waitFor(p, () => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t?.textContent || '') && getComputedStyle(t).display !== 'none'; }, null, 5000).catch(() => {});
+    ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t.textContent) && getComputedStyle(t).display !== 'none' && !t.classList.contains('in-proc'); }), `${who}：这一轮做完了 (用时)：最后的回复照常显示`);
     got = ''; await p.locator('#dInput').press('Escape'); await wait(300);
     ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     got = ''; await p.locator('#dInput').press('Shift+Tab'); await wait(300);
@@ -362,7 +412,7 @@ run(async () => {
     got = ''; const rec = [];
     for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await p.keyboard.press(k); rec.push(await p.locator('#dInput').inputValue()); }
     await wait(200);
-    ok(JSON.stringify(rec) === JSON.stringify(['排队的话', '看看 [Image #1] 这张图', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
+    ok(JSON.stringify(rec) === JSON.stringify(['排队的话', '中途插一句', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
     // Esc 打断 (照真的 Claude Code，项目负责人「按 esc 停止不了已发送的消息」)：
     // 刚发出去就按 Esc：它停了、把这句放回它自己的输入框 → 拿到下方输入框里、它的输入框清掉 (不然下一句会接在后面)，这句气泡上写已打断
     escRestore = true; busy = true; fin = ''; redraw();
@@ -453,7 +503,7 @@ run(async () => {
     const fs1 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
     await p.click('#fontDec'); await p.click('#fontDec'); await wait(200);
     const fs2 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
-    ok(fs0 === 14 && Math.abs(fs1 - 16) < 0.1 && fs2 === 14, `${who}：A+ 两下对话的字从 14 变成 ${fs1}，A- 两下回到 ${fs2}`);
+    ok(Math.abs(fs0 - 15) < 0.1 && Math.abs(fs1 - 17) < 0.1 && Math.abs(fs2 - 15) < 0.1, `${who}：终端 14 号时对话 ${fs0} (大一号)，A+ 两下变成 ${fs1}，A- 两下回到 ${fs2}`);
 
     // 往上翻：读更早的，一直翻到第 1 轮
     for (let i = 0; i < 40 && !(await p.evaluate(() => /第 1 轮的问题/.test(document.querySelector('.term.active .ch-items').textContent))); i++) {
@@ -463,12 +513,12 @@ run(async () => {
     const firstU = (await texts(p, '.term.active .ch-items .ch-user .ch-bubble'))[0];
     ok(firstU === '第 1 轮的问题', `${who}：往上翻读到了文件最前面: ${firstU}`);
     // 断线重连 (手机切后台回来常见)：只补缺的，不整个重画、不跳回最底下，往上翻读进来的还在
-    const before = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); box.firstElementChild.dataset.mark = '1'; return { n: box.children.length, top: sc.scrollTop }; });
+    const before = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); box.firstElementChild.dataset.mark = '1'; return { n: box.querySelectorAll(':scope > [data-id]').length, top: sc.scrollTop }; });
     await p.evaluate(() => window.__socks.forEach((w) => w.close()));
     add(A([{ type: 'text', text: '断线时写的 RECONNECTED' }]));
     await wait(800);
     await waitFor(p, () => /RECONNECTED/.test(document.querySelector('.term.active .ch-items').textContent), null, 10000).catch(() => {});
-    const after = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); return { n: box.children.length, top: sc.scrollTop, mark: box.firstElementChild.dataset.mark, rec: /RECONNECTED/.test(box.textContent) }; });
+    const after = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); return { n: box.querySelectorAll(':scope > [data-id]').length, top: sc.scrollTop, mark: box.firstElementChild.dataset.mark, rec: /RECONNECTED/.test(box.textContent) }; });
     ok(after.mark === '1' && after.n === before.n + 1 && Math.abs(after.top - before.top) < 5 && after.rec && !(await shown(p, '#deskBar')),
       `${who}：断线重连：没有整个重画 (还是原来那些、只多了断线时写的一条)，还停在看的地方、还在历史画面: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     ok(await shown(p, '.term.active .ch-bottom') && /回到实时画面/.test(await p.locator('.term.active .ch-bottom').textContent()) && !(await shown(p, '#deskBar')),
@@ -538,7 +588,7 @@ run(async () => {
     emit({ hook_event_name: 'SessionStart', source: 'resume' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
     const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize), term: +document.getElementById('fontLabel').textContent }));
-    ok(Math.abs(mf.chat - mf.term) < 0.01, `${who}：对话的字和终端一样大 (同样的字号): ${JSON.stringify(mf)}`);
+    ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01, `${who}：对话的字比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';

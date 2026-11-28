@@ -92,6 +92,7 @@
     revealTab(s.tab);
     tabPanels();
     chatAppClass(); // 这个标签显示着对话 (#app.chat-on，见 67-chat.js)
+    chatOnActive(s); // 对话模式：这个标签还排着队没叫服务端读，马上叫 (见 67-chat.js 的 chatAsk)
     updateChatMenu();
     s.tab.classList.remove('ring');
     updateSftpBtn();

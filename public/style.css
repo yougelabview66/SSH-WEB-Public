@@ -1052,11 +1052,15 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 /* ------------------------------------------------------------ 对话模式 (v1.86.0，见 public/app/67-chat.js)
    终端框藏起来 (display: none，xterm 停下不画)，对话放在它旁边占它的位置；手机 / 电脑的下方输入栏照旧 (同 CLI 模式，v1.86.1 起)，
    往上翻着 (历史画面) 时藏起来 (同 CLI 模式的 #app.ls-open)。颜色都用上面的主题变量，深色 / 浅色跟着变；回复的 Markdown 用文件预览的 .fp-md。
-   字的大小跟着侧边栏的「字体大小」，正文和终端一样大 (--chat-k = 终端字号 / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
-   v1.86.4 起跟着变，v1.86.10 起和终端同样大，项目负责人「同样的字号，字体大小搞成这个 CLI 模式一样」) */
+   字的大小跟着侧边栏的「字体大小」，正文比终端大一号 (--chat-k = (终端字号 + 1) / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
+   v1.86.4 起跟着变，v1.86.10 起和终端同样大，v1.86.13 起大一号，项目负责人「对话模式的文字大小修改成比设置的大 1 号，就是设置的 cli 的现在是 12，那对话模式就 13」) */
 .term-box.chat-hide { display: none !important; }
 #app.chat-hist #deskBar, #app.chat-hist #mobileBar { display: none; }
-.chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 6; background: var(--bg); color: var(--text); }
+/* 底色、字的颜色和 CLI 模式 (终端) 一样 (v1.86.13，项目负责人「对话模式的背景颜色看文字不容易看见，修改成跟 cli 模式一样的背景颜色」
+   「对话模式文字字体颜色修改成跟 cli 一样的」)：正文用终端的字色，淡一些的字 (工具、提示) 是终端字色调淡一点 (以前用页面的底色、灰字，看不清) */
+.chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 6;
+  --text: var(--term-fg); --muted: color-mix(in srgb, var(--term-fg) 70%, var(--term-bg));
+  background: var(--term-bg); color: var(--term-fg); }
 .chat.hidden { display: none; }
 .chat .sp { flex: 1; }
 /* 搜索框：同 CLI 模式的 .tsearch (浮在上面正中间，见 67-chat.js 的 chatBuild)；和主机状态卡片叠在一起时放左边 (chatFindPlace) */
@@ -1091,7 +1095,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-imgs img { max-height: 180px; max-width: 100%; border-radius: 8px; cursor: zoom-in; display: block; }
 .ch-imgs img.big { max-height: none; cursor: zoom-out; }
 /* 正在写的回复 (终端里那一段，还没记进会话文件)：淡一点 */
-.ch-stream { white-space: pre-wrap; opacity: .7; }
+.ch-streamrow .ch-fold { cursor: default; } /* 正在写的回复 (还没记进会话文件)：和干活中的折叠那一行一样，见 67-chat.js 的 chatProcNow */
 /* 回复：不加框，Markdown 排版 (.fp-md)；代码块右上角「复制」 */
 .ch-text.fp-md > :first-child { margin-top: 0; }
 .ch-text.fp-md > :last-child { margin-bottom: 0; }
@@ -1163,8 +1167,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item.proc-hide { display: none; }
 .ch-proc { margin: 6px 0 4px; }
 .ch-proc .ch-fold { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; margin: 0; }
-.ch-proc .ch-proc-t { white-space: nowrap; }
-.ch-proc .ch-proc-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text); opacity: .8; }
+.ch-proc .ch-proc-t { white-space: nowrap; flex-shrink: 0; }
+/* 干活中那一轮「现在在干什么 / 正在写的」：占剩下的宽度，只一行 (字变了高度不变，见 67-chat.js 的 chatProcNow) */
+.ch-proc .ch-proc-now { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text); opacity: .8; }
 .ch-proc.err .ch-st { color: var(--danger); }
 .ch-proc:not(.err):not(.live) .ch-st { color: var(--accent); }
 .ch-item.in-proc { padding-left: 10px; border-left: 2px solid var(--border); margin-left: 6px; }
