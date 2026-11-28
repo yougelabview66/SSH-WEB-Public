@@ -88,6 +88,7 @@ function draw(st) {
   st.write(out);
 }
 const redraw = () => { for (const st of shells) draw(st); };
+const raw = (t) => { for (const st of shells) st.write(t); }; // 直接往终端里写 (像程序那样报 OSC 7501)
 new Server({ hostKeys: [hostKey()] }, (conn) => {
   conn.on('authentication', (ctx) => ctx.accept());
   conn.on('ready', () => conn.on('session', (acc) => {
@@ -511,6 +512,20 @@ run(async () => {
       spin: [...document.querySelectorAll('.term.active .chat .ch-spin')].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== 'none').length }));
     ok(spins.stopped >= 1 && !spins.spin, `${who}：被打断的那条命令 (没有结果) 画成停了 (■)，对话里哪儿都不再转圈: ${JSON.stringify(spins)}`);
     intr = false; redraw();
+    // Claude Code 自己报的状态 (OSC 7501，2.1.332 起；项目负责人「靠认字会不会不准？使用钩子识别可以吗？」——按 Esc 停了没有钩子事件)：
+    // 它问终端支不支持，服务端替网页回答；按 Esc 停了它报 idle → 马上不转圈，屏幕上还画着转圈也一样 (不靠认屏幕上的字)
+    got = ''; raw('\x1b]7501;?\x1b\\'); await wait(600);
+    ok(got.includes('\x1b]7501;?'), `${who}：Claude Code 问终端支不支持 OSC 7501：服务端回答了: ${JSON.stringify(got)}`);
+    busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: 'osc 7501' });
+    raw('\x1b]7501;state=working:app=claude-code\x1b\\');
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
+    const o0 = await p.locator('.term.active .ch-busy .ch-spin').count();
+    await wait(300);
+    const ot = Date.now(); raw('\x1b]7501;state=idle:app=claude-code\x1b\\');
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
+    const odt = Date.now() - ot;
+    ok(o0 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()) && odt < 1200, `${who}：它报 idle (按 Esc 停了)：${odt}ms 就不再转圈，屏幕上还画着转圈也一样 (不靠看屏幕)`);
+    busy = false; redraw();
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
