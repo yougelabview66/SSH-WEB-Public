@@ -146,6 +146,7 @@
       tmuxPrefix = true;
       return;
     }
+    const inCmd = !!cmdMode; // 命令模式里按的 Esc 只是收起命令列表 (下面的 chatEsc 不管)
     if (cmdMode) {
       if (e.key === 'Enter') { e.preventDefault(); return cmdEnter(); }
       if (e.key === 'Escape' || (e.ctrlKey && e.code === 'KeyC')) setCmdMode(false); // 照常发给终端
@@ -158,7 +159,7 @@
     if (!active || e.metaKey) return;
     const md = { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey };
     // Esc 随时发给终端 (如打断 Claude Code)，不影响正在编辑的文字
-    if (e.key === 'Escape') { e.preventDefault(); return sendKeys(md.alt ? '\x1b\x1b' : '\x1b'); }
+    if (e.key === 'Escape') { e.preventDefault(); if (!md.alt && !inCmd && chatEsc(active)) return; return sendKeys(md.alt ? '\x1b\x1b' : '\x1b'); } // 对话模式：见 67-chat.js 的 chatEsc
     // 对话模式：↑ / ↓ 翻以前说过的话 (见 67-chat.js 的 chatRecall)
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !md.shift && !md.ctrl && !md.alt && chatRecall(active, e.key === 'ArrowUp' ? 'up' : 'down', dInput.value)) { e.preventDefault(); return; }
     if (dInput.value) {

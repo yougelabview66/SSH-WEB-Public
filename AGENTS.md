@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.8（对话模式：打 / 弹出的命令列表做成按钮，干活时也能用；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.9（对话模式：Esc 打断时排队的先拿回来、放回输入框的拿到下方输入框；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.8）
+## 最近完成（v1.84.37 ~ v1.86.9）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -356,6 +356,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 斜杠命令：在测试机上用真的 Claude Code 2.1.319 看了，干活时发的斜杠命令会排队 (`queue-operation` enqueue，这一轮做完执行，可以立即发送)；/config、/model 这类打开终端里的界面，对话里以前什么都不显示，接着发的话打进了那个界面。`09-agents.js` 加 `inputBox` (屏幕下面有没有「─── / ❯」的输入框)，`chatScan` 连着两次没有输入框、不在干活、没认出选项时，最下面显示终端画面 + ↑ ↓ 回车 Esc；`chatChoice` 的提示多认「Enter/↓ to select」「Esc to clear / close / go back」「Type to filter」。`lib/agents/claude.js`：type=user 的字符串 `origin.kind` 不是 human、`isVisibleInTranscriptOnly` 的不当成你说的话 (斜杠命令自己写进来的结果，如 /context 的「## Context Usage」；那一行的标记没看全，按这个推断)。
   - 测试 chat：状态行只换字 (同一个元素)、写成「运行中 · 4 秒 · ↓ 1.2k tokens」、右边「自动模式」；图片路径换成 [Image #1] 照样对上；断线重连 (关掉页面的 WebSocket，断线时写了一条) 不整个重画、还停在看的地方、还在历史画面、新的那条补上了；手指按着时来了新消息先不拉、松开贴到底；执行过程默认折着 (2 个工具、1 段说明)、最后的回复显示、点开看到工具；用时以后又来的算下一轮；/config 这类界面显示终端画面、Esc 发出去、关了收起。chatparse 加了不是你打的不显示。截图看过折叠、状态行、界面。chat、chatparse、mob、keys、keytouch、btntouch、desk、lspanel、search、lscroll、attach、owner、ownerlock、version 两台测试机全部通过。
 - v1.86.8：对话模式里打 / 弹出的命令列表做成按钮 (项目负责人 2026-11-28「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)。原因：命令模式下对话最下面显示的终端画面按光标那一行往下截 (`chatCmdRows`)，Claude Code 在干活时光标常在转圈那一行 / 最下面，截错了地方，列表没出来。`67-chat.js` 的 `chatSlashMenu`：按输入框找 (上下都是横线的「❯ /…」那一行；列表里选中的「❯ /config」只有上面挨着横线)，读下面的「[❯] /命令   说明」(说明折到下一行的接回)，做成按钮 (`.ch-slash-opts`，指着的那个 `.cur`)，点了 `chatSlashPick` 从指着的那个按 ↑ / ↓ 挪过去、回车 (同 CLI 里选；Agent 在干活时它会排队)，命令模式结束；认不出来时还是显示终端画面 (从输入框那一行往下)。拿测试机上真的 Claude Code 2.1.319 在干活时打「/con」的屏幕核对过：/config、/context、/resume (continue)… 和说明都读对、选中的是第一个。测试 chat 的模拟主机打 / 时画出命令列表、光标放在最下面一行：在干活时打「/co」做成 3 个按钮 (说明折行接回、选中的一个)，点 /compact 发 ↓↓ 回车、命令模式结束，再打 / 又出来，Esc 收起。chat、chatparse、mob、keys、keytouch、desk、cliinput、clidirect、lspanel、version 两台测试机通过。
+- v1.86.9：对话模式按 Esc 打断 (项目负责人 2026-11-28「按 esc 停止不了已发送的消息」)。在测试机上用真的 Claude Code 2.1.319 看了：Esc 键是送到了的，但是 ① 刚发出去、还没回答就按 Esc，它停了并把这句放回它自己的输入框 (会话文件里没有「interrupted」那条)，终端藏着看不到，对话里这句照旧在，下一句发出去接在它后面 (实测「第一句话SLOW第二句话SLOW」连成一句)；② 有排队的话时按 Esc，它停了这一轮、马上把排队的发出去。按 ↑ 会把排队的拿回输入框 (会话文件记 `popAll` 带 content)，之后再 Esc 就都停了；Ctrl+U 清掉它的输入框。`67-chat.js`：`chatEsc` (按键栏 Esc、电脑下方输入框 Esc、焦点在对话上的 Esc；命令模式里收起列表的 Esc、要你选的时候不管)：有排队的 (`chat.queue` 或输入框写着 Press up to edit queued messages) 先发 ↑、150ms 后 Esc；Esc 发出去以后 4 秒内 `chatTakeBack` (每次看屏幕时)：它输入框里 (`chatAgentInput`：上下两条横线中间「❯ 」后面，多行接起来) 是对话记录里最近 3 句你说的 / 排过队的 (`chat.qhist`) 之一，就 Ctrl+U 清掉 (多行的连着退格)、拿到下方输入框 (空着时)、那句气泡写「已打断 · 放回了输入框」(`chatBack`)；正在发的那句不算 (`chatSent` 里撤掉，字先显示在它输入框里、回车还没到)，同一句不拿两遍。电脑上焦点不在输入框里 (刚点过对话) 时 Esc 以前什么都不做，现在照样打断。测试 chat：模拟主机照真的处理 Esc / ↑ / Ctrl+U，刚发就 Esc → 那句回到下方输入框、它的输入框清掉、气泡写已打断；有排队的 Esc → 发 ↑ 再 Esc、排队的回到下方输入框；按了 Esc 马上又发一句照常发出去 (这一条第一版没过：正在发的那句被当成放回来的拿走了)。chat 两台各跑一次通过，chatparse、mob、keys、keytouch、desk、cliinput、clidirect、btntouch、version 通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

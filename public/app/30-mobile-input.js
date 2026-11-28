@@ -438,6 +438,8 @@
       // Esc、^C 等控制键不影响正在编辑的文字；其他键 (Tab 补全等) 先把文字发出去再发按键
       if (!['esc', 'escesc'].includes(k) && !/^\^/.test(k)) flushInput();
     }
+    // 对话模式按 Esc 打断：排着队的先拿回来再打断 (见 67-chat.js 的 chatEsc)
+    if (k === 'esc' && !cmdMode && !mods.shift && !mods.ctrl && !mods.alt && chatEsc(active)) return;
     if (cmdMode && (['esc', 'escesc', 'enter', '^c'].includes(k) || (k === 'bs' && --cmdMode.n <= 0))) setCmdMode(false);
     if (b.dataset.seq != null) { clearMods(); return sendKeys(b.dataset.seq); }
     if (k === 'paste') return pasteKey();

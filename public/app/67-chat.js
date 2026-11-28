@@ -98,7 +98,11 @@
   }
   function chatPut(c, it) {
     // 排队的话 (Claude Code 的 queue-operation，见 lib/agents/claude.js)：不进列表，还在排的记在 c.queue，发出去了 (gone) 去掉
-    if (it.k === 'queue') { if (it.gone) c.queue.delete(it.id); else c.queue.set(it.id, { ...c.queue.get(it.id), ...it }); return; }
+    if (it.k === 'queue') {
+      if (it.gone) c.queue.delete(it.id); else c.queue.set(it.id, { ...c.queue.get(it.id), ...it });
+      if (!(c.qhist ||= []).includes(it.t)) { c.qhist.push(it.t); if (c.qhist.length > 10) c.qhist.shift(); } // 排过队的 (按 Esc 拿回输入框时认，见 chatTakeBack)
+      return;
+    }
     if (c.byId.has(it.id)) { const i = c.items.findIndex((x) => x.id === it.id); if (i >= 0) c.items[i] = it; }
     else c.items.push(it);
     c.byId.set(it.id, it);
@@ -159,6 +163,8 @@
     if (isTouch || !s?.chatView || e.metaKey || e.isComposing) return;
     if (document.querySelector('.overlay:not(.hidden):not(.tab-away)') || e.target.closest?.('input, textarea, [contenteditable]')) return;
     if (s.chatHist && (e.key === 'Escape' || (e.key === 'End' && !e.shiftKey))) { e.preventDefault(); chatGoLive(s); focusTerm(s); return; }
+    // 实时画面里按 Esc (焦点不在输入框里，比如刚点过对话)：照样打断 Agent (以前下方输入框开着时什么都不做)
+    if (e.key === 'Escape' && deskOn && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!chatEsc(s) && !inputLocked(s)) send(s, { type: 'data', data: '\x1b' }); return; }
     if (e.ctrlKey || e.altKey || ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button'))) return; // 焦点在按钮上按回车 / 空格是点它
     const seq = e.key.length === 1 ? e.key : { Enter: '\r', Backspace: '\x7f', Escape: '\x1b' }[e.key];
     if (!seq) return;
@@ -381,7 +387,7 @@
     el.className = `ch-item ch-${it.k}`;
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
-      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${it.img ? `<div class="ch-img">🖼 ${it.img} 张图片</div>` : ''}</div>`;
+      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${it.img ? `<div class="ch-img">🖼 ${it.img} 张图片</div>` : ''}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       el.classList.add('fp-md');
       el.innerHTML = renderMarkdown(it.t);
@@ -583,6 +589,7 @@
     s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
       : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null);
     if (s.chatPanelN === 1) chatScanSoon(s); // 再看一次
+    chatTakeBack(s, rows);
     if (s.chatWait && !w) s.chatSnapOpen = true;
     chatRefreshLive(s);
     if ((s.chatWait || cmdMode?.s === s) && !s.chatHist) chatKeepBottom(s);
@@ -684,9 +691,58 @@
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }
   }
 
+  // ---- 按 Esc 打断 (按键栏、电脑的下方输入框、对话上)。在测试机上用真的 Claude Code 2.1.319 看了 (项目负责人「按 esc 停止不了已发送的消息」)：
+  //  - 刚发出去、还没回答就按 Esc：停了，但它把这句放回它自己的输入框 —— 终端藏着看不到，对话里这句照旧在，下一句发出去会接在它后面
+  //    (「第一句第二句」连成一句发出去)，看着就是没停住
+  //  - 有排队的话时按 Esc：停了这一轮，接着马上把排队的发出去，看着也是没停住；先按 ↑ 把排队的拿回输入框 (会话文件记 popAll) 再按 Esc 就都停了
+  // 所以：有排队的先发 ↑ 再发 Esc；之后 4 秒内它输入框里出现的字是你发过的 (刚发的那句、排队的) 就拿到下方输入框 (空着时) 里方便改了再发，
+  // 它的输入框用 Ctrl+U 清掉 (一行一下，多行的连着退格接上)，刚才那句气泡上写「已打断 · 放回了输入框」。返回 true = 已经发了，调用的地方不用再发 Esc
+  function chatEsc(s) {
+    if (!s?.chatView || s.chatWait || cmdMode?.s === s || !chatAgent(s.chat?.conv?.agent).inputBox || inputLocked(s)) return false;
+    s.chatEscAt = 0; // 上一次按 Esc 的不算了 (不然 ↑ 拿回来、Esc 还没发出去时就被拿走)
+    const armed = () => { s.chatEscAt = performance.now(); s.chatTook = ''; chatScanSoon(s); }; // Esc 发出去以后才去它输入框里拿
+    const inp = chatAgentInput(chatScreen(s));
+    if (!s.chat?.queue.size && !/press up to edit queued/i.test(inp?.t || '')) { armed(); return false; }
+    send(s, { type: 'data', data: keySeq('up', {}) }); // 排队的拿回输入框
+    setTimeout(() => { send(s, { type: 'data', data: '\x1b' }); armed(); }, 150);
+    return true;
+  }
+  // Agent 输入框里的字 (上下两条横线中间，「❯ 」后面；多行的接起来)
+  function chatAgentInput(rows) {
+    const sep = (r) => /^\s*─{8,}/.test(r || '');
+    for (let i = rows.length - 2; i > 0; i--) {
+      if (!sep(rows[i])) continue;
+      let j = i - 1;
+      while (j > 0 && !sep(rows[j])) j--;
+      if (j <= 0 || i - j < 2 || !/^\s*❯/.test(rows[j + 1])) continue;
+      const lines = rows.slice(j + 1, i).map((r, k) => (k ? r.replace(/^\s{0,2}/, '') : r.replace(/^\s*❯\s?/, '')).replace(/\s+$/, ''));
+      return { t: lines.join('\n').trim(), n: lines.length };
+    }
+    return null;
+  }
+  function chatTakeBack(s, rows) {
+    if (!s.chatEscAt || performance.now() - s.chatEscAt > 4000 || cmdMode?.s === s) return;
+    const inp = chatAgentInput(rows);
+    if (!inp?.t || /press up to edit queued/i.test(inp.t)) return;
+    const c = s.chat, b = chatNorm(inp.t);
+    const users = c.items.filter((x) => x.k === 'user').slice(-3);
+    const same = (t) => { const a = chatNorm(t); return a && (a === b || b.startsWith(a.slice(0, 24)) || a.startsWith(b.slice(0, 24))); };
+    // 只认已经进了对话记录的 / 排过队的：正在发的那句 (字先显示在它输入框里、回车还没到) 不能拿走 (见 chatSent)
+    const known = [...users.map((x) => x.t), ...(c.qhist || [])];
+    if (!known.some(same) || s.chatTook === inp.t) return; // 刚拿过这句 (屏幕还没刷新)：不再来一遍
+    s.chatTook = inp.t;
+    send(s, { type: 'data', data: '\x15\x7f'.repeat(inp.n - 1) + '\x15' }); // 清掉它的输入框
+    const mine = isTouch ? mText() : dInput.value;
+    if (!mine) { if (isTouch) setMobileText(inp.t); else { setDeskText(inp.t); dInput.setSelectionRange(inp.t.length, inp.t.length); } }
+    const last = users.at(-1);
+    if (last && same(last.t)) { (s.chatBack ||= new Set()).add(last.id); if (s.chatEl) chatRenderItem(s, last, false); }
+    fontToast(s, mine ? '已打断' : '已打断，刚才的话放回了输入框', 1800);
+  }
+
   // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」
   function chatSent(s, text) {
     s.chatRecall = null;
+    s.chatEscAt = 0; // 按过 Esc 之后又发了：不再去它输入框里拿 (那是正在发的这句)
     if (!s.chatView || !s.chat) return;
     if (!text.startsWith('/')) {
       // Agent 在干活时发的：先写「排队中」(Claude Code 记了排队以后换成上面的排队那条)，等它停下来再按平常的算多久没进对话记录

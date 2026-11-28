@@ -44,6 +44,8 @@ add(U('看一下目录然后写个文件'),
 // ---- 模拟主机
 let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false;
 let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
+// 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
+let fin = '', lastSent = '', fq = '', escRestore = false;
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
@@ -61,7 +63,7 @@ function draw(st) {
     bottom.push('─'.repeat(cols), '❯ ' + slashT, '─'.repeat(cols));
     SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
   } else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
-  else bottom.push('─'.repeat(cols), '❯ ', '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
+  else bottom.push('─'.repeat(cols), '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : '')), '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
@@ -90,6 +92,13 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
           if (/^[\w-]+$/.test(str)) { slashT += str; return redraw(); }
         }
         if (up && !prompt && !panelOn && str === '/') { slashT = '/'; return redraw(); }
+        if (up && escRestore) {
+          if (str === '\x1b[A' && fq) { fin = fq; fq = ''; return redraw(); }
+          if (str === '\x1b') { busy = false; if (!fin && lastSent) fin = lastSent; return redraw(); }
+          if (/^[\x15\x7f]+$/.test(str)) { fin = ''; return redraw(); }
+        }
+        if (up && str === '\r') { lastSent = fin.trim(); fin = ''; }
+        else if (up && !/[\x00-\x1f]/.test(str)) fin += str;
         const t = str.replace(/\x1b\[[<\d;]*[A-Za-z~]|\x1b./g, '').replace(/[\x00-\x1f]/g, ''); if (t) st.write(t);
       });
       st.on('close', () => shells.delete(st));
@@ -213,8 +222,8 @@ run(async () => {
     add(R('toolu_9', 'all passed', { stdout: 'all passed', stderr: '' }));
     await waitFor(p, () => !document.querySelector('.term.active .ch-tool.st-run'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-tool.st-run').count()), `${who}：有了结果变成 ✓`);
-    const fin = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].find((x) => x.textContent.startsWith('完成了')); return t && !t.classList.contains('in-proc'); });
-    ok(fin, `${who}：一轮做完 (用时) 以后又来的算下一轮，上一轮最后的回复不被折进去`);
+    const finOk = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].find((x) => x.textContent.startsWith('完成了')); return t && !t.classList.contains('in-proc'); });
+    ok(finOk, `${who}：一轮做完 (用时) 以后又来的算下一轮，上一轮最后的回复不被折进去`);
 
     // 下方输入框发消息：照样打进终端 (回车等显示出来再写)，进了对话记录前先显示「已发送」
     got = '';
@@ -283,6 +292,34 @@ run(async () => {
     for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await p.keyboard.press(k); rec.push(await p.locator('#dInput').inputValue()); }
     await wait(200);
     ok(JSON.stringify(rec) === JSON.stringify(['排队的话', '看看 [Image #1] 这张图', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
+    // Esc 打断 (照真的 Claude Code，项目负责人「按 esc 停止不了已发送的消息」)：
+    // 刚发出去就按 Esc：它停了、把这句放回它自己的输入框 → 拿到下方输入框里、它的输入框清掉 (不然下一句会接在后面)，这句气泡上写已打断
+    escRestore = true; busy = true; fin = ''; redraw();
+    await p.locator('#dInput').click(); await p.keyboard.type('stop me now'); await p.keyboard.press('Enter'); await wait(600);
+    add(U('stop me now'));
+    await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
+    got = ''; await p.keyboard.press('Escape'); await wait(1200);
+    const ea = { inp: await p.locator('#dInput').inputValue(), got, note: (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1), fin };
+    ok(ea.got.startsWith('\x1b') && ea.got.includes('\x15') && ea.inp === 'stop me now' && /已打断 · 放回了输入框/.test(ea.note) && ea.fin === '',
+      `${who}：刚发就按 Esc：停了，放回它输入框的那句拿到下方输入框、它的输入框清掉，气泡上写已打断: ${JSON.stringify(ea)}`);
+    await p.locator('#dInput').fill('');
+    // 有排队的话时按 Esc：先按 ↑ 把排队的拿回来再 Esc (不然它停了这一轮马上把排队的发出去)，拿回来的放进下方输入框
+    busy = true; fq = '排队乙'; redraw();
+    add(J({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-11-28T00:00:05.000Z', sessionId: SID, content: '排队乙' }));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-user.queued'), null, 5000).catch(() => {});
+    got = ''; await p.locator('#dInput').press('Escape'); await wait(500);
+    add(J({ type: 'queue-operation', operation: 'popAll', timestamp: '2026-11-28T00:00:06.000Z', sessionId: SID, content: '排队乙' }),
+      J({ ...base, type: 'user', uuid: 'intr1', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }));
+    await wait(1200);
+    const eb = { got, inp: await p.locator('#dInput').inputValue(), queued: await p.locator('.term.active .ch-user.queued').count(), fin, stop: (await texts(p, '.term.active .ch-sys')).at(-1) };
+    ok(eb.got.startsWith('\x1b[A\x1b') && eb.got.includes('\x15') && eb.inp === '排队乙' && !eb.queued && eb.fin === '' && /已打断/.test(eb.stop),
+      `${who}：有排队的时按 Esc：先 ↑ 拿回来再 Esc，排队的放进下方输入框、它的输入框清掉: ${JSON.stringify(eb)}`);
+    await p.locator('#dInput').fill(''); escRestore = false; busy = true; redraw();
+    // 按了 Esc 马上又发一句：这句的字先显示在它输入框里 (回车还没到)，不能当成放回来的拿走
+    got = ''; await p.locator('#dInput').press('Escape'); await wait(200);
+    await p.keyboard.type('after esc'); await p.keyboard.press('Enter'); await wait(1500);
+    ok(got.startsWith('\x1bafter esc') && got.endsWith('\r') && !got.includes('\x15') && await p.locator('#dInput').inputValue() === '', `${who}：按了 Esc 马上又发一句：照常发出去，没被拿走: ${JSON.stringify(got)}`);
+    add(U('after esc'));
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
