@@ -237,7 +237,7 @@ run(async () => {
     const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
     ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
-    // 字的颜色和终端一样；底色参考 Claude 桌面版 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)：浅色 #faf9f5、深色 #262624，状态栏一样
+    // 字的颜色和终端一样；底色浅色参考 Claude 桌面版 #faf9f5 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)，深色纯黑 (「深色的背景色好丑」)，状态栏一样
     const colOf = () => p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
       probe.style.cssText = 'color: var(--term-fg)'; document.body.appendChild(probe);
@@ -248,8 +248,8 @@ run(async () => {
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const colD = await colOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
-    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(38, 38, 36)' && colD.st === colD.bg && colD.fg === colD.tfg,
-      `${who}：对话的底色是 Claude 桌面版的 (浅色 #faf9f5、深色 #262624，状态栏一样)，字的颜色和终端一样: ${JSON.stringify({ col, colD })}`);
+    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(0, 0, 0)' && colD.st === colD.bg && colD.fg === colD.tfg,
+      `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色纯黑，状态栏一样)，字的颜色和终端一样: ${JSON.stringify({ col, colD })}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
