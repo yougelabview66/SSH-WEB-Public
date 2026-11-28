@@ -574,7 +574,6 @@
         if (m.cols) s.srvSize = { cols: m.cols, rows: m.rows };
         updateOwnerNotice(s, m);
         if (active === s && s.box.clientWidth && !s.scrollView) s.fit.fit(); // 锁住：换成镜像；解锁：按本机排版
-        if (s.chatView) chatLock(s); // 对话里的「在本机继续」
       } else if (m.type === 'tsize') {
         s.srvSize = { cols: m.cols, rows: m.rows }; // 使用者那边尺寸变了，镜像跟着变
         if (active === s && s.mine === false && s.box.clientWidth && !s.scrollView) s.fit.fit();

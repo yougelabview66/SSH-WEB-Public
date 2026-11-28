@@ -84,7 +84,7 @@
       c.items = [...fresh, ...c.items];
       if (s.chatEl) chatPrepend(s, fresh);
     }
-    if (s.chatEl) { chatLock(s); chatRefreshLive(s); }
+    if (s.chatEl) chatRefreshLive(s);
     chatSync(s);
   }
   function chatPut(c, it) {
@@ -202,13 +202,12 @@
     if (s.chatEl) return;
     const el = s.chatEl = document.createElement('div');
     el.className = 'chat hidden';
-    // 没有顶上那条、没有自己的输入框：输入用下方输入栏 (同 CLI 模式)；搜索框打开时在最上面；
-    // 别的设备在用时最下面一条「在本机继续」(终端里的那个弹窗被对话盖住了)
+    // 没有顶上那条、没有自己的输入框：输入用下方输入栏 (同 CLI 模式)；搜索框打开时在最上面。
+    // 别的设备在用也不提示、不锁 (v1.86.4，见 42-owner.js 的 isLocked)
     el.innerHTML = `<div class="ch-find hidden"><input type="search" placeholder="在对话里找…" enterkeyhint="search" spellcheck="false" autocomplete="off" autocapitalize="off"><span class="ch-find-n"></span>
         <button type="button" data-a="fprev" title="上一个">↑</button><button type="button" data-a="fnext" title="下一个">↓</button><button type="button" data-a="fclose" title="关闭" aria-label="关闭">×</button></div>
       <div class="ch-main"><div class="ch-scroll"><div class="ch-list"><div class="ch-more hidden">加载更早的…</div><div class="ch-items"></div><div class="ch-live"></div><div class="ch-pad"></div></div></div>
-        <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>
-      <div class="ch-lock hidden"><span class="ch-lock-t"></span><button type="button" class="primary" data-a="claim">在本机继续</button></div>`;
+        <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>`;
     s.box.after(el);
     const scroll = s.chatScroll = $('.ch-scroll', el);
     s.chatHist = false; s.chatTop = 0;
@@ -218,9 +217,11 @@
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
     new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatToBottom(s); }).observe(scroll);
-    // 手指 / 鼠标 / 滚轮碰过滚动区的时间 (刚点了「回到实时画面」之后的滚动是不是自己滑的，见 chatOnScroll)
-    const touched = () => { s.chatTouchAt = performance.now(); };
-    for (const t of ['touchstart', 'pointerdown', 'wheel', 'keydown']) scroll.addEventListener(t, touched, { passive: true });
+    // 是不是自己在滑 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条
+    const touched = () => { s.chatUserAt = performance.now(); };
+    for (const t of ['pointerdown', 'wheel', 'keydown']) scroll.addEventListener(t, touched, { passive: true });
+    scroll.addEventListener('touchstart', () => { s.chatTouchOn = true; touched(); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
     el.addEventListener('click', (e) => chatClick(s, e));
     $('.ch-find input', el).addEventListener('keydown', (e) => {
@@ -229,16 +230,6 @@
     });
     $('.ch-find input', el).addEventListener('input', () => { s.chatFind = null; $('.ch-find-n', el).textContent = ''; });
     s.term.onWriteParsed(() => { if (s.chatView) chatScanSoon(s); });
-    chatLock(s);
-  }
-
-  // 别的设备在用：最下面一条「在本机继续」(终端里的那个弹窗被对话盖住了)
-  function chatLock(s) {
-    const el = s.chatEl;
-    if (!el) return;
-    const lock = $('.ch-lock', el), locked = s.mine === false && !!s.ownerNotice;
-    lock.classList.toggle('hidden', !locked);
-    if (locked) $('.ch-lock-t', el).textContent = s.ownerOnline === false ? `${s.ownerName || '另一台设备'}已断开` : `正在${s.ownerName || '另一台设备'}上使用`;
   }
 
   // 整个列表重画 (换了对话、刚打开)：最后 CHAT_FIRST 条
@@ -253,7 +244,6 @@
     box.appendChild(frag);
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(c.more || s.chatShownFrom > 0));
     chatRefreshLive(s);
-    chatLock(s);
     requestAnimationFrame(() => chatToBottom(s));
   }
   function chatRenderItem(s, it, isNew) {
@@ -381,13 +371,14 @@
     const c = s.chat, st = s.srvState;
     let h = '';
     for (const p of c?.pending || []) h += `<div class="ch-item ch-user pending"><div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
-    // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：最后一条带「立即发送」(Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；
-    // 项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」)
-    const qs = c?.conv?.live ? [...c.queue.values()] : [];
-    qs.forEach((q, i) => {
-      const btn = i === qs.length - 1 ? `<button type="button" data-a="sendnow" class="primary"${q.sending ? ' disabled' : ''} title="不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)">${q.sending ? '正在发送…' : '立即发送'}</button>` : '';
-      h += `<div class="ch-item ch-user queued"><div class="ch-bubble">${esc(q.t)}<div class="ch-img ch-qline"><span>排队中 · 这一轮做完后发送</span>${btn}</div></div></div>`;
-    });
+    // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
+    // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
+    // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
+    for (const q of c?.conv?.live ? c.queue.values() : []) {
+      h += `<div class="ch-item ch-user pending queued"><div class="ch-bubble">${esc(q.t)}<div class="ch-img">${q.sending ? '正在发送…' : '排队中'}</div></div>`
+        + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
+        + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
+    }
     const busy = c?.conv?.live && st?.cls === 'run';
     if (busy) h += `<div class="ch-busy"><span class="ch-spin"></span><span>${esc(s.chatBusyText || st.detail || '运行中')}</span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
@@ -524,7 +515,7 @@
       const ok = await copyText(code);
       b.textContent = ok ? '已复制' : '复制失败';
       setTimeout(() => { b.textContent = '复制'; }, 1200);
-    } else if (a === 'bottom') { chatGoLive(s); focusTerm(s); }
+    } else if (a === 'bottom') { shieldBars(); chatGoLive(s); focusTerm(s); } // 输入栏出来后浏览器补的 click 不落到 ↵ / 📎 上 (见 30-mobile-input.js)
     else if (a === 'sendnow') { // 排队的话立即发送 (Claude Code 的 Ctrl+X Ctrl+S，同按键栏「立即发送」，见 28-keys.js)
       if (inputLocked(s)) return;
       send(s, { type: 'data', data: keySeq('sendnow', {}) });
@@ -537,11 +528,6 @@
     else if (a === 'opt') chatPick(s, +b.dataset.i);
     else if (a === 'wkey') { if (!inputLocked(s)) send(s, { type: 'data', data: keySeq(b.dataset.k, {}) }); chatScanSoon(s); }
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }
-    else if (a === 'claim') { // 在本机继续 (同终端里的弹窗，见 42-owner.js 的 claimSize)：终端藏着量不了，先按现在的行列接管，回到终端时再按本机排
-      s.mine = true; updateOwnerNotice(s);
-      send(s, { type: 'resize', cols: s.term.cols, rows: s.term.rows, claim: 'take' });
-      chatLock(s);
-    }
   }
 
   // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」
@@ -577,14 +563,17 @@
     s.chatTop = top;
     if (!s.chatView) return;
     const gap = chatGap(sc);
-    // 刚回到实时画面 (0.6 秒内)、这之后手指 / 滚轮没碰过滚动区：是惯性剩下的那点滚动，拉回最底下 (见 chatGoLive)
-    if (!s.chatHist && gap > 4 && performance.now() - (s.chatLiveAt || -1e9) < 600 && (s.chatTouchAt || -1e9) < s.chatLiveAt) {
-      sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop;
+    if (!s.chatHist) {
+      // 自己在滑 (手指按着、松开 1.5 秒内的惯性、滚轮 / 按键)，而且是「回到实时画面」以后又碰过的：往上 60px 以上进历史画面。
+      // 不是自己滑的 (弹 / 收输入法、对话区变大小、上面的条目排出来变高，浏览器自己挪了滚动位置；点了「回到实时画面」以后惯性剩下的那点)：
+      // 留在实时画面，拉回最底下 —— 以前弹 / 收输入法有时误进历史画面 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
+      const user = (s.chatTouchOn || performance.now() - (s.chatUserAt || -1e9) < 1500) && (s.chatUserAt || 0) > (s.chatLiveAt || -1);
+      if (gap > 60 && user) chatHistOn(s);
+      else if (gap > 4 && !user) { sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop; }
       return;
     }
-    if (!s.chatHist && gap > 60) chatHistOn(s);
     // 往下滑到底才回去：输入栏藏起来、对话区变高时浏览器把滚动位置往上收 (不是往下)，不算
-    else if (s.chatHist && gap < 4 && down) chatHistOff(s);
+    if (gap < 4 && down) chatHistOff(s);
   }
   function chatHistOn(s) {
     s.chatHist = true;
@@ -606,7 +595,7 @@
   }
   // 回到实时画面 (按钮、电脑上 Esc / End / 直接打字)。历史画面的惯性还没停时点按钮 (项目负责人「回到实时画面的按钮在历史画面还没停止时候，点击没反应」)：
   // 按钮浮在滚动区上面、不在它里面，手指按在按钮上停不住滚动区的惯性 (iPhone)，跳到最底下以后惯性接着往上滚、又进了历史画面，看着就是没反应。
-  // 先把滚动区设成不能滚两帧 (overflow: hidden，浏览器停下惯性)，再跳到最底下；之后 0.6 秒内手指 / 滚轮没碰过它的滚动都当成惯性剩下的，拉回最底下
+  // 先把滚动区设成不能滚两帧 (overflow: hidden，浏览器停下惯性)，再跳到最底下；之后手指 / 滚轮没再碰过它的滚动都当成惯性剩下的，拉回最底下 (chatOnScroll)
   // (CLI 模式的历史画面点了是整个关掉，没有这个问题)
   function chatGoLive(s) {
     const sc = s.chatScroll;
@@ -655,6 +644,7 @@
     const el = s.chatEl.querySelector(`.ch-items [data-id="${CSS.escape(f.hits[f.i])}"]`);
     if (!el) return;
     const it = s.chat.byId.get(f.hits[f.i]);
+    s.chatUserAt = performance.now(); // 跳过去算自己滑的 (进历史画面)
     if (it?.k === 'tool' || it?.k === 'think') { s.chat.open.add(it.id); const n = chatItemEl(s, it); el.replaceWith(n); n.classList.add('ch-hit'); n.scrollIntoView({ block: 'center' }); }
     else { el.classList.add('ch-hit'); el.scrollIntoView({ block: 'center' }); }
     $('.ch-find-n', s.chatEl).textContent = `${f.i + 1}/${f.hits.length}`;

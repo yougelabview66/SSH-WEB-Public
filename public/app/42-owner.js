@@ -50,8 +50,12 @@
     requestAnimationFrame(scale); // 改行列后渲染器下一帧才更新大小
   }
 
-  // 这个标签被别的设备锁住了 (正在别的设备上用)
-  const isLocked = (s) => !!s && s.mine === false && !!s.ownerNotice;
+  // 这个标签正在别的设备上用
+  const usedElsewhere = (s) => !!s && s.mine === false && !!s.ownerNotice;
+  // 这个标签被别的设备锁住了。对话模式显示着对话时不锁 (v1.86.4，项目负责人「在对话模式的时候，可以不用出现其他设备占用的提示，
+  // 之前做这个功能占用是因为几台设备一起使用会造成 cli 中的画面跟字体跳来跳去的」)：终端藏着、不改行列，这台设备打字、按键不会让终端换大小，
+  // 在用的那台设备上画面和字不跳；也不接管 (打字不换使用者，见 lib/session/size.js)。换成终端看 (⇄ CLI、连按两下 Alt) 时照旧锁着
+  const isLocked = (s) => usedElsewhere(s) && !s.chatView;
 
   // 锁住时输入不发出去，晃一下提示，告诉怎么接管
   function inputLocked(s) {
@@ -68,7 +72,7 @@
   // 这个浏览器里别的标签也接着同一个会话：不问，只关这个标签
   async function askClose(s) {
     let asked = false;
-    if (isLocked(s)) {
+    if (usedElsewhere(s)) {
       const who = s.ownerOnline ? `正在${s.ownerName}上使用` : `是${s.ownerName}在用的 (现在断开了)`;
       if (!confirm(`这个标签${who}，关掉会断开 SSH 连接，${s.ownerName}上的这个标签也会一起关掉。确定关闭？`)) return;
       asked = true;

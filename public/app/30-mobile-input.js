@@ -374,6 +374,15 @@
     return false;
   };
   pressOnRelease(document, 'button', (b) => b.click(), null, { skip: '#mAttach', flinging });
+  // 点了「回到实时画面」(历史画面、对话模式往上翻着，见 55-local-scroll.js / 67-chat.js)，藏着的输入栏马上出来，正好出在按钮那个位置 (右下角)：
+  // 手指抬起后浏览器还会补一个 click，平时 touchend 里 preventDefault 就没了，滑动的惯性还没停时 (touchend 不能取消) 拦不住，
+  // 落到刚出来的 ↵ / 📎 上 (项目负责人「快速触发进入历史画面，再点击回到实时画面按钮，回到实时界面之后会误触输入框右边的按钮」)。
+  // 0.5 秒内输入栏上的 click 都不算
+  let barShieldUntil = 0;
+  const shieldBars = () => { barShieldUntil = performance.now() + 500; };
+  document.addEventListener('click', (e) => {
+    if (performance.now() < barShieldUntil && e.target.closest?.('#mobileBar, #deskBar')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   const mkeys = $('#mobileBar .mkeys');
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
   // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)

@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.3（对话模式：排队的话显示出来、可以立即发送，惯性中点「回到实时画面」；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.4（对话模式：字号跟着终端、不锁、只有自己滑才进历史画面、气泡和排队图标；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.3）
+## 最近完成（v1.84.37 ~ v1.86.4）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -334,6 +334,13 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 惯性中点「回到实时画面」：按钮浮在滚动区上面、不在它里面，手指按它停不住滚动区的惯性 (iPhone)，跳到最底下以后惯性接着往上滚、又进了历史画面。`chatGoLive`：滚动区 overflow 设成 hidden 两帧 (停惯性) 再跳到底；之后 0.6 秒内手指 / 鼠标 / 滚轮 / 按键没碰过滚动区的滚动当成惯性剩下的，拉回最底下 (`chatOnScroll`)。电脑上 Esc / End / 打字回去也走这里。测试 chat 安卓手机：模拟点了以后还往上滚 0.3 秒，照样回到底、按键栏和输入框出来，之后自己往上翻照样进历史画面 (真 iPhone 的惯性模拟不了，要真机看)。
   - 排队的话：在测试机上用真的 Claude Code 2.1.319 (假接口慢回 7 秒) 看了：干活时再发一句，屏幕上那条下面写「ctrl+x ctrl+s to send now」，会话文件记 `{"type":"queue-operation","operation":"enqueue","content":"…"}`，轮到它 (这轮做完、或 Ctrl+X Ctrl+S 打断这轮马上发) 记 `dequeue` (不带 content) + 一条 user。`lib/agents/claude.js` 的 chatParse 出 `k: 'queue'` 条目 (id 是 `q:` + enqueue 的时间)，dequeue 时同 id 带 `gone`；往前翻读到的排队条目不给 (`lib/session/chat.js` 的 chatMore)。网页 (`67-chat.js`)：排队的不进列表，记在 `c.queue`，画在最下面 (虚线框「排队中 · 这一轮做完后发送」，最后一条「立即发送」= `keySeq('sendnow')`，点了写「正在发送…」，5 秒没发出去恢复)；发的时候 Agent 在干活的「已发送」写成「排队中」，Claude Code 记了排队就换成排队那条，别的 Agent 等它停下来再按平常的算多久没进对话记录。
   - 测试：chatparse 加了排队 (enqueue / dequeue / 别的操作 / 空的)；chat 电脑上干活时发一句：先写排队中 → 写进 enqueue 后显示排队那条和「立即发送」→ 点了发 Ctrl+X Ctrl+S、写正在发送 → 写进 dequeue + user 后排队那条去掉、换成正常的一条。chat、chatparse、btntouch、mob、keys、keytouch、desk、lspanel、cliinput、clidirect、attach、copy、lift、tabkey、version 两台测试机全部通过。
+- v1.86.4：对话模式一批 (项目负责人 2026-11-28「字体大小现在修改在对话模式没有效果，最好是跟 cli 模式的一起的」「在对话模式的时候，可以不用出现其他设备占用的提示」「正常在界面展开收好输入法，有可能会误触发进入历史画面」「发送消息的气泡四个角都改成圆角的，排队的消息在气泡右侧加一个立即发送的图标就好了……统一用发送消息的气泡就行」「快速触发进入历史画面，再点击回到实时画面按钮，回到实时界面之后会误触输入框右边的按钮」)。
+  - 字号：`setFontSize` 设 `--chat-k` (终端字号 / 这台设备默认字号)，style.css 对话那段的 font-size 都乘它 (`.chat .fp-md code` 也是)。
+  - 不锁：`42-owner.js` 的 `isLocked` 在 `s.chatView` 时是 false (输入、按键、命令模式照常)，关标签时的提醒用 `usedElsewhere` 照旧问；去掉对话里的「在本机继续」那条 (`chatLock`、`.ch-lock`、claim)。服务端打字本来就不换使用者，显示对话时终端不改行列，那台设备不跳。
+  - 只有自己滑的才进历史画面：滚动区上的 touchstart / touchend / pointerdown / wheel / keydown 记 `chatUserAt` (手指按着 `chatTouchOn`)；`chatOnScroll` 不在历史画面时，手指按着或松开 1.5 秒内 (惯性)、而且是「回到实时画面」以后碰的，往上 60px 以上才进；不是自己滑的就拉回最底下。在对话里找 (`chatFindGo`) 算自己滑的。
+  - 气泡四个角 14px 圆角；排队的话同刚发的话的气泡 (`.ch-user.pending.queued`，写「排队中」/「正在发送…」)，右边一个 28px (手机 34px) 的圆形向上箭头 (`.ch-sendnow`)。
+  - 「回到实时画面」以后 0.5 秒内输入栏 (`#mobileBar` / `#deskBar`) 上的 click 不算 (`30-mobile-input.js` 的 `shieldBars`，document 捕获阶段拦)：按钮在右下角，输入栏出来正好在那里，惯性中 touchend 取消不了，浏览器补的 click 落到 ↵ / 📎 上。对话模式的按钮和 CLI 历史画面的 `.ls-close` 都调。
+  - 测试 chat：A+ 两下字从 14 变 16、A- 回来；手机在用、另一台电脑显示对话时没有占用提示、直接发出去、不接管不改大小，电脑换成终端看照旧锁着；气泡四角圆角；排队那条和发的话一样的气泡、右边小图标；回到实时画面紧跟着在同一位置补一个 click (落在输入栏的按钮上) 不发回车、不打开选文件；过一会儿不是自己滑的滚动不进历史画面；键盘弹 / 收不进历史画面；测试里往上翻都先报一下滚轮。chat、chatparse、mob、keys、keytouch、btntouch、owner、ownerlock、desk、lspanel、lscroll、attach、inresend、lift、resize、rightbar、side、version 通过 (测试机1 后来被 instabox 暂停「cooling it down」，最后一轮只在测试机2 上跑)。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

@@ -164,6 +164,8 @@
     }
     if (save) { try { localStorage.setItem('sshweb.fontSize', String(n)); } catch {} }
     $('#fontLabel').textContent = String(fontSize);
+    // 对话模式的字跟着一起变 (style.css 的 --chat-k：这台设备默认字号时 1，见 67-chat.js)
+    document.documentElement.style.setProperty('--chat-k', (fontSize / defaultFont()).toFixed(3));
   }
   $('#fontDec').addEventListener('click', () => setFontSize(fontSize - 1));
   $('#fontInc').addEventListener('click', () => setFontSize(fontSize + 1));

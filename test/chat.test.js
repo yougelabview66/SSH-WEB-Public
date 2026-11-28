@@ -140,6 +140,8 @@ run(async () => {
   };
   const shown = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); return !!e && !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'; }, sel);
   const texts = (p, sel) => p.$$eval(sel, (xs) => xs.map((x) => x.textContent.trim()));
+  // 自己往上翻 (先报一下滚轮，算自己滑的；不报的是浏览器自己挪的滚动位置，不进历史画面，见 67-chat.js 的 chatOnScroll)
+  const uscroll = (p, d) => p.evaluate((d) => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new Event('wheel')); sc.scrollTop = d === 'top' ? 0 : sc.scrollTop + d; }, d);
 
   // ================= 电脑
   {
@@ -156,6 +158,8 @@ run(async () => {
     ok(await shown(p, '.term.active .chat') && !(await shown(p, '.term.active .term-box')) && await shown(p, '#deskBar') && !(await p.locator('.term.active .ch-input').count()), `${who}：Claude Code 起来了：换成对话，终端藏起来，下方输入框照旧 (对话里没有自己的输入框)`);
     const users = await texts(p, '.term.active .ch-user .ch-bubble');
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
+    const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
+    ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
@@ -210,8 +214,14 @@ run(async () => {
     ok(/排队中/.test(await p.locator('.term.active .ch-user.pending').last().textContent().catch(() => '')), `${who}：在干活时发的：对话里先写排队中`);
     add(J({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-11-28T00:00:01.000Z', sessionId: SID, content: '排队的话' }));
     await waitFor(p, () => !!document.querySelector('.term.active .ch-user.queued [data-a=sendnow]'), null, 5000).catch(() => {});
-    ok(await p.locator('.term.active .ch-user.queued').count() === 1 && !(await p.locator('.term.active .ch-user.pending').count())
-      && /排队的话[\s\S]*排队中[\s\S]*立即发送/.test(await p.locator('.term.active .ch-user.queued').textContent().catch(() => '')), `${who}：Claude Code 记了排队：显示排队的那条和「立即发送」`);
+    const qv = await p.evaluate(() => {
+      const q = document.querySelector('.term.active .ch-user.queued'), b = q?.querySelector('.ch-bubble'), i = q?.querySelector('.ch-sendnow');
+      const sent = document.querySelector('.term.active .ch-items .ch-user .ch-bubble');
+      return q && { n: document.querySelectorAll('.term.active .ch-user.queued').length, text: b.textContent, same: getComputedStyle(b).borderStyle === getComputedStyle(sent).borderStyle && getComputedStyle(b).borderRadius === getComputedStyle(sent).borderRadius,
+        right: i && i.getBoundingClientRect().left >= b.getBoundingClientRect().right - 1, w: i && Math.round(i.getBoundingClientRect().width) };
+    });
+    ok(qv && qv.n === 1 && /^排队的话\s*排队中$/.test(qv.text) && qv.same && qv.right && qv.w <= 30 && await p.locator('.term.active .ch-user.pending').count() === 1,
+      `${who}：Claude Code 记了排队：同发的话一样的气泡写着排队中，气泡右边一个立即发送的小图标 (不是大按钮): ${JSON.stringify(qv)}`);
     got = ''; await p.locator('.term.active .ch-user.queued [data-a=sendnow]').click(); await wait(300);
     ok(got === '\x18\x13' && /正在发送/.test(await p.locator('.term.active .ch-user.queued').textContent()), `${who}：点立即发送 = Ctrl+X Ctrl+S: ${JSON.stringify(got)}`);
     add(J({ type: 'queue-operation', operation: 'dequeue', timestamp: '2026-11-28T00:00:02.000Z', sessionId: SID }), U('排队的话'));
@@ -256,10 +266,17 @@ run(async () => {
     await p.reload(); await p.waitForSelector('#app:not(.hidden)');
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
     ok(await shown(p, '.term.active .chat'), `${who}：刷新页面后还是对话模式 (这台设备记着)`);
+    // 字体大小 (侧边栏 A- A+) 对话里的字跟着一起变 (同 CLI 模式)
+    const fs0 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
+    await p.click('#fontInc'); await p.click('#fontInc'); await wait(200);
+    const fs1 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
+    await p.click('#fontDec'); await p.click('#fontDec'); await wait(200);
+    const fs2 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
+    ok(fs0 === 14 && Math.abs(fs1 - 16) < 0.1 && fs2 === 14, `${who}：A+ 两下对话的字从 14 变成 ${fs1}，A- 两下回到 ${fs2}`);
 
     // 往上翻：读更早的，一直翻到第 1 轮
     for (let i = 0; i < 40 && !(await p.evaluate(() => /第 1 轮的问题/.test(document.querySelector('.term.active .ch-items').textContent))); i++) {
-      await p.evaluate(() => { document.querySelector('.term.active .ch-scroll').scrollTop = 0; });
+      await uscroll(p, 'top');
       await wait(400);
     }
     const firstU = (await texts(p, '.term.active .ch-items .ch-user .ch-bubble'))[0];
@@ -332,19 +349,32 @@ run(async () => {
     got = ''; await p.tap('#mobileBar .mkeys button[data-k=esc]'); await wait(300);
     ok(got === '\x1b', `${who}：按键栏 Esc 照样发给终端: ${JSON.stringify(got)}`);
     // 往上翻 = 历史画面：按键栏和输入框藏起来 (同 CLI 模式)，点「回到实时画面」出来
-    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight - sc.clientHeight - 2000; }); await wait(400);
+    await uscroll(p, -2000); await wait(400);
     ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：往上翻：按键栏和输入框藏起来，右下角「回到实时画面」`);
     await p.tap('.term.active .ch-bottom'); await wait(400);
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：点「回到实时画面」：按键栏和输入框出来`);
+    // 回到实时画面以后浏览器补的那个 click (惯性中 touchend 取消不了时会有) 落到刚出来的输入栏上：不算 (项目负责人「回到实时界面之后会误触输入框右边的按钮」)
+    await uscroll(p, -2000); await wait(400);
+    const bb = await p.locator('.term.active .ch-bottom').boundingBox();
+    const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
+    let chooser = false; p.once('filechooser', () => { chooser = true; });
+    got = ''; await p.tap('.term.active .ch-bottom'); await p.mouse.click(cx, cy); await wait(600);
+    const under = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e?.closest('#mobileBar') ? (e.closest('button')?.id || e.closest('button')?.textContent || 'bar') : ''; }, [cx, cy]);
+    ok(under && !got && !chooser && await shown(p, '#mobileBar'), `${who}：按钮那里现在是输入栏的「${under}」，紧跟着补的 click 没发回车 (${JSON.stringify(got)})、没打开选文件 (${chooser})`);
+    // 不是自己滑的 (弹 / 收输入法时浏览器自己挪了滚动位置)：不进历史画面，还在最底下 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
+    await wait(800); // 点「回到实时画面」以后过了一会儿 (不是它的惯性那一下)
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop -= 400; }); await wait(400);
+    const gap0 = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap0 < 5, `${who}：不是自己滑的滚动：不进历史画面，拉回最底下 (离底 ${gap0}px)`);
     // 惯性还在滚时点「回到实时画面」(项目负责人「历史画面还没停止时候，点击没反应」)：按钮不在滚动区里，手指按它停不住惯性 —— 模拟成点了以后还接着往上滚 0.3 秒，
     // 不能又被拉回历史画面
-    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight - sc.clientHeight - 3000; }); await wait(400);
+    await uscroll(p, -3000); await wait(400);
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); let n = 0; const t = setInterval(() => { sc.scrollTop -= 30; if (++n >= 28) clearInterval(t); }, 16); });
     await wait(120);
     await p.tap('.term.active .ch-bottom'); await wait(800);
     const gap = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap < 60, `${who}：惯性中点「回到实时画面」：回到最底下 (离底 ${gap}px)，按键栏和输入框出来`);
-    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop -= 1500; }); await wait(300);
+    await uscroll(p, -1500); await wait(300);
     ok(!(await shown(p, '#mobileBar')), `${who}：之后自己再往上翻照样进历史画面`);
     await p.tap('.term.active .ch-bottom'); await wait(400);
     // 键盘弹出 (窗口变矮)：终端不改行数，输入栏还在屏幕里，对话还在最下面
@@ -353,9 +383,29 @@ run(async () => {
     await p.setViewportSize({ width: 412, height: 480 }); await wait(1000);
     const box = await p.locator('#mobileBar').boundingBox();
     const bottom = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60; });
-    ok(wc === wc0 && box && box.y + box.height <= 481 && await bottom(), `${who}：窗口变矮 (键盘弹出)：主机上没改大小 (${wc - wc0} 次)，输入栏在屏幕里 (${box && Math.round(box.y + box.height)})，对话还在最下面`);
+    ok(wc === wc0 && box && box.y + box.height <= 481 && await bottom() && !(await shown(p, '.term.active .ch-bottom')),
+      `${who}：窗口变矮 (键盘弹出)：主机上没改大小 (${wc - wc0} 次)，输入栏在屏幕里 (${box && Math.round(box.y + box.height)})，对话还在最下面、没进历史画面`);
     await p.setViewportSize({ width: 412, height: 839 }); await wait(800);
-    ok(wc === wc0, `${who}：窗口变回去：主机上还是没改大小 (${wc - wc0} 次)`);
+    ok(wc === wc0 && await bottom() && await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：窗口变回去 (键盘收起)：主机上还是没改大小 (${wc - wc0} 次)，没进历史画面`);
+    // 别的设备 (电脑，也开着对话模式) 打开这个标签：这个标签是手机在用，电脑上显示对话时不提示占用、不锁，能直接发；不接管、不改终端大小
+    {
+      const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+      await ctx2.addInitScript(() => { try { localStorage.setItem('sshweb.chatMode', '1'); } catch {} });
+      const q = await ctx2.newPage();
+      q.on('pageerror', (e) => errors.push(`电脑 2: ${e.message}`));
+      await q.goto(BASE + '/'); await q.waitForSelector('#app:not(.hidden)'); await wait(1200);
+      await q.locator('.tab').last().click();
+      await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
+      const wc1 = wc;
+      const noticeQ = await q.evaluate(() => { const n = document.querySelector('.term.active .owner-notice'); return !!n && !!n.getClientRects().length; });
+      got = ''; await q.locator('#dInput').click(); await q.keyboard.type('from desk'); await q.keyboard.press('Enter'); await wait(800);
+      ok(await shown(q, '.term.active .chat') && !noticeQ && got.startsWith('from desk') && got.endsWith('\r') && !(await q.locator('#dInput').inputValue()),
+        `${who} 在用、电脑显示着对话：没有占用提示，下方输入框直接发出去了: ${JSON.stringify(got)}`);
+      ok(wc === wc1 && !(await p.locator('.term.active .owner-notice').count()), `${who}：电脑发了消息，手机还是使用者 (没被锁)，终端没改大小 (${wc - wc1} 次)`);
+      await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
+      ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
+      await ctx2.close();
+    }
     // 复制面板 (按键栏「复制」，同 CLI 模式)：里面是终端的字
     await p.tap('#mobileBar .mkeys button[data-k=copy]'); await wait(400);
     ok(await shown(p, '#copyPanel') && /这是 Claude 画在终端里的回答/.test(await p.locator('#copyText').textContent()), `${who}：按键栏「复制」打开复制面板，是终端里的字`);

@@ -334,14 +334,14 @@
     // 按钮用 closeLocalScroll，不用 closeByWheel：点按钮是有意的，没有残留滚轮要挡，
     // 设了静默期反而会让「点完马上往上滚」在 400ms 内没反应
     const closeBtn = v.querySelector('.ls-close');
-    closeBtn.addEventListener('click', () => closeLocalScroll(s));
+    closeBtn.addEventListener('click', () => { shieldBars(); closeLocalScroll(s); }); // 输入栏出来后浏览器补的 click 不落到 ↵ 上 (见 30-mobile-input.js)
     // 手指在按钮上按下后滑动 (顺手翻历史) 不算点：松手时离按下的地方超过 10px 就不关
     let btnAt = null;
     closeBtn.addEventListener('touchstart', (e) => { const t = e.touches[0]; btnAt = t && { x: t.clientX, y: t.clientY }; }, { passive: true });
     closeBtn.addEventListener('touchend', (e) => {
       const t = e.changedTouches[0];
       if (btnAt && t && Math.hypot(t.clientX - btnAt.x, t.clientY - btnAt.y) > 10) return;
-      e.preventDefault(); closeLocalScroll(s);
+      e.preventDefault(); shieldBars(); closeLocalScroll(s);
     }, { passive: false });
     // 电脑：在最底下还往下滚 = 回到实时画面
     pre.addEventListener('wheel', (e) => {
