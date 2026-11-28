@@ -227,6 +227,12 @@ run(async () => {
     add(J({ type: 'queue-operation', operation: 'dequeue', timestamp: '2026-11-28T00:00:02.000Z', sessionId: SID }), U('排队的话'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.queued'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.queued').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === '排队的话', `${who}：发出去了：排队那条去掉，换成正常的一条`);
+    // ↑ / ↓：下方输入框空着时翻以前说过的话 (不发给终端)；翻出来的接着按照样翻；回到最新是空的
+    await p.locator('#dInput').click();
+    got = ''; const rec = [];
+    for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await p.keyboard.press(k); rec.push(await p.locator('#dInput').inputValue()); }
+    await wait(200);
+    ok(JSON.stringify(rec) === JSON.stringify(['排队的话', 'hello chat', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -236,6 +242,8 @@ run(async () => {
     ok(/Do you want to create a\.txt\?/.test(await p.locator('.term.active .ch-wait-q').textContent().catch(() => '')) && opts.length === 3 && opts[0] === '1. Yes' && /^3\. No/.test(opts[2])
       && /edits and common file commands\) for this session/.test(opt2[0]) && !opt2[1],
       `${who}：确认框做成按钮 (问题、3 个选项，第 2 个折过来的那行接回同一项): ${JSON.stringify(opts)} ${JSON.stringify(opt2)}`);
+    got = ''; await p.locator('#dInput').press('ArrowUp'); await wait(300);
+    ok(got === '\x1b[A' && !(await p.locator('#dInput').inputValue()), `${who}：要你选的时候 ↑ 照常发给终端 (挪选项): ${JSON.stringify(got)}`);
     got = ''; await p.locator('.term.active .ch-wait .ch-opts button').nth(2).click(); await wait(400);
     ok(got === '\x1b[B\x1b[B\r', `${who}：点第 3 个：往下两次再回车: ${JSON.stringify(got)}`);
     prompt = false; redraw(); emit({ hook_event_name: 'PostToolUse', tool_name: 'Write' }); await wait(800);
@@ -285,7 +293,8 @@ run(async () => {
       `${who}：往上翻着 (历史画面)：下方输入框藏起来，右下角「回到实时画面」(同 CLI 模式)`);
     // 搜索：Ctrl+Shift+F 在对话里找
     await p.keyboard.press('Control+Shift+F');
-    ok(await shown(p, '.term.active .ch-find'), `${who}：Ctrl+Shift+F 打开对话里的搜索`);
+    const fb = await p.evaluate(() => { const f = document.querySelector('.term.active .ch-find').getBoundingClientRect(), c = document.querySelector('.term.active .chat').getBoundingClientRect(); return { dx: Math.round((f.left + f.right) / 2 - (c.left + c.right) / 2), dy: Math.round(f.top - c.top), w: Math.round(f.width) }; });
+    ok(await shown(p, '.term.active .ch-find') && Math.abs(fb.dx) <= 1 && fb.dy === 8 && fb.w < 500, `${who}：Ctrl+Shift+F 打开对话里的搜索，同 CLI 模式的搜索框浮在上面正中间 (不占满一行、不伸到右上角的状态卡片下面): ${JSON.stringify(fb)}`);
     await p.keyboard.type('第 7 轮的问题'); await p.keyboard.press('Enter'); await wait(300);
     ok((await texts(p, '.term.active .ch-hit')).join() === '第 7 轮的问题', `${who}：找到并跳过去: ${await texts(p, '.term.active .ch-hit')}`);
     await p.keyboard.press('Escape');
@@ -348,6 +357,14 @@ run(async () => {
     ok(got.startsWith('from phone') && got.endsWith('\r') && await p.locator('.term.active .ch-user.pending').count() === 1, `${who}：点 ↵：打进了终端，对话里先显示一条已发送: ${JSON.stringify(got)}`);
     got = ''; await p.tap('#mobileBar .mkeys button[data-k=esc]'); await wait(300);
     ok(got === '\x1b', `${who}：按键栏 Esc 照样发给终端: ${JSON.stringify(got)}`);
+    // 按键栏 ↑ / ↓：翻以前说过的话放进输入框
+    const mtext = () => p.evaluate(() => document.getElementById('mInput').textContent.replace(/\u200b/g, ''));
+    got = ''; await p.tap('#mobileBar .mkeys button[data-k=up]'); const m1 = await mtext(); await p.tap('#mobileBar .mkeys button[data-k=down]'); const m2 = await mtext(); await wait(200);
+    ok(m1 === 'from phone' && m2 === '' && got === '', `${who}：按键栏 ↑ 翻出上一句「${m1}」，↓ 回到空的，没发给终端: ${JSON.stringify(got)}`);
+    // 搜索 (⋯ 更多 → 搜索历史)：手机上搜索框开着时状态卡片藏起来 (同 CLI 模式)
+    await p.evaluate(() => document.getElementById('btnSearch')?.click()); await wait(300);
+    ok(await shown(p, '.term.active .ch-find') && !(await shown(p, '#hostFloat')), `${who}：搜索框打开，状态卡片藏起来`);
+    await p.evaluate(() => document.querySelector('.term.active .ch-find [data-a=fclose]')?.click()); await wait(300);
     // 往上翻 = 历史画面：按键栏和输入框藏起来 (同 CLI 模式)，点「回到实时画面」出来
     await uscroll(p, -2000); await wait(400);
     ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：往上翻：按键栏和输入框藏起来，右下角「回到实时画面」`);
@@ -376,7 +393,13 @@ run(async () => {
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap < 60, `${who}：惯性中点「回到实时画面」：回到最底下 (离底 ${gap}px)，按键栏和输入框出来`);
     await uscroll(p, -1500); await wait(300);
     ok(!(await shown(p, '#mobileBar')), `${who}：之后自己再往上翻照样进历史画面`);
-    await p.tap('.term.active .ch-bottom'); await wait(400);
+    // 快速往下滑回到底 (退出历史画面)，紧跟着惯性 / 回弹又往上挪了一点 (不是又碰的)：不再变回历史画面
+    // (项目负责人「快速从历史画面往上滑退出历史会话界面，他会变回历史画面」)
+    await uscroll(p, 1e7); await wait(30);
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); let n = 0; const t = setInterval(() => { sc.scrollTop -= 40; if (++n >= 8) clearInterval(t); }, 16); });
+    await wait(700);
+    const gap2 = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap2 < 5, `${who}：滑到底回到实时画面后，惯性 / 回弹往上挪：不变回历史画面 (离底 ${gap2}px)`);
     // 键盘弹出 (窗口变矮)：终端不改行数，输入栏还在屏幕里，对话还在最下面
     const wc0 = wc;
     await p.tap('#mInput');

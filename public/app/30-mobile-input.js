@@ -417,6 +417,8 @@
       return onMobileText();
     }
     const k = b.dataset.k;
+    // 对话模式：↑ / ↓ 翻以前说过的话 (见 67-chat.js 的 chatRecall)
+    if ((k === 'up' || k === 'down') && !mods.shift && !mods.ctrl && !mods.alt && chatRecall(active, k, mText())) return;
     // 立即发送 (Claude Code 的 Ctrl+X Ctrl+S)：钩子说这个标签里是不认这两个键的 Agent (见 09-agents.js 的 sendNow)、或 Agent 已退出就不发 ——
     // 别的 Agent 里 Ctrl+X / Ctrl+S 另有用处；普通终端里 Ctrl+S 让画面卡住。不知道是什么 (没装钩子) 照旧发
     const ag = active?.agent;

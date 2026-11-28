@@ -204,7 +204,9 @@
     el.className = 'chat hidden';
     // 没有顶上那条、没有自己的输入框：输入用下方输入栏 (同 CLI 模式)；搜索框打开时在最上面。
     // 别的设备在用也不提示、不锁 (v1.86.4，见 42-owner.js 的 isLocked)
-    el.innerHTML = `<div class="ch-find hidden"><input type="search" placeholder="在对话里找…" enterkeyhint="search" spellcheck="false" autocomplete="off" autocapitalize="off"><span class="ch-find-n"></span>
+    // 搜索框和 CLI 模式的 (.tsearch，见 58-term-search.js) 一个样子、一个位置：浮在上面正中间 (电脑上主机状态卡片在右上角，
+    // 以前占满一整行，右边的按钮被卡片挡住；项目负责人「对话模式下点击搜索历史，出现的搜索框又被状态卡片挡住了，cli 模式下没有问题」)，手机上开着时卡片藏起来
+    el.innerHTML = `<div class="ch-find tsearch hidden"><input type="search" placeholder="在对话里找…" enterkeyhint="search" spellcheck="false" autocomplete="off" autocapitalize="off"><span class="ch-find-n ts-info"></span>
         <button type="button" data-a="fprev" title="上一个">↑</button><button type="button" data-a="fnext" title="下一个">↓</button><button type="button" data-a="fclose" title="关闭" aria-label="关闭">×</button></div>
       <div class="ch-main"><div class="ch-scroll"><div class="ch-list"><div class="ch-more hidden">加载更早的…</div><div class="ch-items"></div><div class="ch-live"></div><div class="ch-pad"></div></div></div>
         <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>`;
@@ -228,7 +230,7 @@
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); chatFindGo(s, e.shiftKey ? -1 : 1); }
       if (e.key === 'Escape') { e.preventDefault(); chatFindClose(s); }
     });
-    $('.ch-find input', el).addEventListener('input', () => { s.chatFind = null; $('.ch-find-n', el).textContent = ''; });
+    $('.ch-find input', el).addEventListener('input', () => { s.chatFind = null; $('.ch-find-n', el).textContent = ''; $('.ch-find', el).classList.remove('none'); });
     s.term.onWriteParsed(() => { if (s.chatView) chatScanSoon(s); });
   }
 
@@ -313,7 +315,6 @@
     } else if (it.k === 'done') {
       el.innerHTML = `<span>✻ ${it.ms ? `用时 ${chatDur(it.ms)}` : '完成'}</span>`;
     }
-    if (it.k === 'user' || it.k === 'text') el.style.contentVisibility = 'auto';
     return el;
   }
   const chatDur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} 秒` : `${Math.floor(ms / 60000)} 分 ${Math.round((ms % 60000) / 1000)} 秒`);
@@ -532,6 +533,7 @@
 
   // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」
   function chatSent(s, text) {
+    s.chatRecall = null;
     if (!s.chatView || !s.chat) return;
     if (!text.startsWith('/')) {
       // Agent 在干活时发的：先写「排队中」(Claude Code 记了排队以后换成上面的排队那条)，等它停下来再按平常的算多久没进对话记录
@@ -542,6 +544,27 @@
     chatRefreshLive(s);
     chatToBottom(s);
     if (text.startsWith('/')) chatScanSoon(s); // 斜杠命令可能弹出选择框 (/model、/resume…)
+  }
+  // ↑ / ↓ (按键栏、电脑下方输入框)：对话显示着、没有要你选的、不在命令模式，输入框空着 (或者是刚翻出来的那句) 时，
+  // 翻你以前说过的话放进下方输入框，改一改再发 (同 CLI 里 Agent 自己的 ↑ 翻历史；终端藏着，看不到它输入框里翻出来的。
+  // 项目负责人「对话模式中，点击快捷按钮的上下方向键，没有触发出发送的历史消息」)。返回 true = 处理了，不发给终端
+  function chatRecall(s, dir, cur) {
+    if (!s?.chatView || s.chatWait || cmdMode || !s.chat) return false;
+    let r = s.chatRecall;
+    if (cur && !(r && r.i < r.list.length && cur === r.list[r.i])) return false; // 输入框里是自己打的字：照常
+    if (!cur && (!r || r.i >= r.list.length)) {
+      const list = [];
+      for (const t of [...s.chat.items.filter((x) => x.k === 'user').map((x) => x.t), ...[...s.chat.queue.values()].map((x) => x.t), ...s.chat.pending.map((x) => x.t)]) {
+        if (t && t !== list.at(-1)) list.push(t);
+      }
+      r = s.chatRecall = { list, i: list.length };
+    }
+    if (dir === 'down' && r.i >= r.list.length) return false;
+    r.i = dir === 'up' ? Math.max(0, r.i - 1) : r.i + 1;
+    const t = r.i < r.list.length ? r.list[r.i] : '';
+    if (isTouch) setMobileText(t);
+    else { setDeskText(t); dInput.setSelectionRange(t.length, t.length); }
+    return true;
   }
   function chatPendingTimer(s, p) {
     p.queued = false;
@@ -567,13 +590,16 @@
       // 自己在滑 (手指按着、松开 1.5 秒内的惯性、滚轮 / 按键)，而且是「回到实时画面」以后又碰过的：往上 60px 以上进历史画面。
       // 不是自己滑的 (弹 / 收输入法、对话区变大小、上面的条目排出来变高，浏览器自己挪了滚动位置；点了「回到实时画面」以后惯性剩下的那点)：
       // 留在实时画面，拉回最底下 —— 以前弹 / 收输入法有时误进历史画面 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
-      const user = (s.chatTouchOn || performance.now() - (s.chatUserAt || -1e9) < 1500) && (s.chatUserAt || 0) > (s.chatLiveAt || -1);
+      // 手指按着一直算 (自己拖的，不跟它抢)；松开后 1.5 秒内的惯性要是回到实时画面以后才碰的
+      const user = s.chatTouchOn || (performance.now() - (s.chatUserAt || -1e9) < 1500 && (s.chatUserAt || 0) > (s.chatLiveAt || -1));
       if (gap > 60 && user) chatHistOn(s);
       else if (gap > 4 && !user) { sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop; }
       return;
     }
-    // 往下滑到底才回去：输入栏藏起来、对话区变高时浏览器把滚动位置往上收 (不是往下)，不算
-    if (gap < 4 && down) chatHistOff(s);
+    // 往下滑到底才回去：输入栏藏起来、对话区变高时浏览器把滚动位置往上收 (不是往下)，不算。
+    // 回去时同点按钮一样先停住惯性、之后不是再碰的滚动不算 (chatGoLive)：以前快速往下滑回来，惯性 / 回弹又把它带回历史画面
+    // (项目负责人「快速从历史画面往上滑退出历史会话界面，他会变回历史画面，当时 agent 是在干活的」)
+    if (gap < 4 && down) chatGoLive(s);
   }
   function chatHistOn(s) {
     s.chatHist = true;
@@ -636,6 +662,7 @@
     }
     const f = s.chatFind;
     $('.ch-find-n', s.chatEl).textContent = f.hits.length ? '' : '没找到';
+    $('.ch-find', s.chatEl).classList.toggle('none', !f.hits.length);
     if (!f.hits.length) return;
     f.i = (f.i + (dir < 0 ? -1 : 1) + f.hits.length) % f.hits.length;
     if (dir < 0 && f.i === f.hits.length - 1 && !f.started) f.i = f.hits.length - 1;

@@ -159,6 +159,8 @@
     const md = { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey };
     // Esc 随时发给终端 (如打断 Claude Code)，不影响正在编辑的文字
     if (e.key === 'Escape') { e.preventDefault(); return sendKeys(md.alt ? '\x1b\x1b' : '\x1b'); }
+    // 对话模式：↑ / ↓ 翻以前说过的话 (见 67-chat.js 的 chatRecall)
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !md.shift && !md.ctrl && !md.alt && chatRecall(active, e.key === 'ArrowUp' ? 'up' : 'down', dInput.value)) { e.preventDefault(); return; }
     if (dInput.value) {
       if (e.key === 'Tab') e.preventDefault(); // 有文字时 Tab 不跳走焦点
       return;
