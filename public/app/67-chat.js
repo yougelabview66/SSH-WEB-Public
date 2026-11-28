@@ -709,15 +709,30 @@
   // ---- 状态栏 (项目负责人 2026-11-28「参考 claude code 状态栏，在现在的对话模式快捷键上方显示一个状态栏」)：
   // 终端里 Agent 输入框下面那几行 (Claude Code：settings.json 的 statusLine 配的命令打出来的、「⏵⏵ auto mode on」那一行、右边的提示，
   // 见 09-agents.js 的 status) 照终端里的颜色、粗细画在对话最下面 (手机按键栏、电脑下方输入栏的上面)。
-  // 读不到 (要你选、开着 /config 这类界面、打了 / 弹着命令列表) 时留着上一次的；Agent 退出了不显示。点一下只留第一行，再点全部显示 (每台设备记住)
+  // 各 Agent 的读法见 09-agents.js 的 status (Claude Code、agy、Codex、pi、OpenCode)，别的用通用的 ruledStatus。点一下只留第一行，再点全部显示 (每台设备记住)。
+  // 不自己消失 (项目负责人 2026-11-28「nas 中跟 win 主机的状态栏有时候会消失不见，重新优化状态栏这部分，兼容所有的 agent，不同的主机，不能自动消失」)：
+  //  - 读不到 (要你选、开着界面、弹着命令列表、它正在重画只画了一半、statusLine 命令还没打出来) 留着上一次的；读到空的也不清 (以前读到空的就藏起来)
+  //  - 读到的和显示着的不一样：隔 250ms 再读一次还一样才换 (重画到一半的那一帧不换上去，以前会一会儿少几行)；第一次读到马上显示
+  //  - Agent 退出了、连接断了：留着、调淡 (stale)；换了 Agent 才清掉
   function chatStatusFold() { try { return localStorage.getItem('sshweb.chatStatusFold') === '1'; } catch { return false; } }
   function chatStatusSync(s, A) {
     const el = s.chatEl && $('.ch-status', s.chatEl);
     if (!el) return;
+    const conv = s.chat?.conv, live = !!conv?.live;
+    if (s.chatStatusAgent !== (conv?.agent || '')) { s.chatStatusAgent = conv?.agent || ''; s.chatStatusHtml = ''; s.chatStatusCand = ''; } // 换了 Agent
     let h = s.chatStatusHtml || '';
-    if (!s.chat?.conv?.live || !A.status) h = '';
-    else { const ys = A.status(s.term); if (ys) h = chatTermRows(s.term, ys); }
+    let ys = null;
+    if (live) try { ys = (A.status || ruledStatus)(s.term); } catch { ys = null; }
+    const nh = ys?.length ? chatTermRows(s.term, ys) : '';
+    if (!nh || nh === h) s.chatStatusCand = '';
+    else if (!h || s.chatStatusCand === nh) { h = nh; s.chatStatusCand = ''; }
+    else { // 不一样：过一会儿再看一次，还是这样才换
+      s.chatStatusCand = nh;
+      clearTimeout(s.chatStatusT);
+      s.chatStatusT = setTimeout(() => { if (s.chatView) chatScan(s); }, 250);
+    }
     s.chatStatusHtml = h;
+    el.classList.toggle('stale', !!h && !live);
     if (el._h === h) return;
     el._h = h;
     el.innerHTML = h;
@@ -785,7 +800,8 @@
     const lastText = [...(s.chat?.items || [])].reverse().find((x) => x.k === 'text' || x.k === 'user');
     const flat = (t) => String(t || '').replace(/[\s*_`#>-]+/g, '');
     s.chatStream = live && !(lastText?.k === 'text' && flat(lastText.t).startsWith(flat(live).slice(0, 20))) ? live : '';
-    s.chatModeText = A.mode ? A.mode(rows.slice(-6).join('\n')) : '';
+    // 模式在最下面有字的那几行 (对话短时它的输入框、状态栏画在屏幕中间，下面是空行；agy 截图就是这样)
+    s.chatModeText = A.mode ? A.mode(rows.slice(0, rows.findLastIndex((r) => r.trim()) + 1).slice(-6).join('\n')) : '';
     chatStatusSync(s, A);
     const sg = !bm && A.suggest ? A.suggest(s.term) : '';
     if (sg !== (s.chatSuggest || '')) { s.chatSuggest = sg; if (s === active) chatSuggestSync(); }

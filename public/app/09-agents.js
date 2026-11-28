@@ -86,7 +86,8 @@
   const CHAT_AGENTS = {
     claude: {
       busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
-      mode: (t) => { const m = /(⏵⏵|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
+      // agy 画成「►► bypass permissions on」(项目负责人 2026-11-28 截图，Windows 主机)
+      mode: (t) => { const m = /(⏵⏵|►►|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
       // 正在写的回复 (还没记进会话文件)：输入框上面那一段「● …」(下面的行缩进两格)；「● Bash(…)」这种是工具，不算 (见 67-chat.js 的 chatScan)
       stream: (rows, cols) => {
         let top = -1;
@@ -174,8 +175,61 @@
         return null;
       },
     },
-    codex: { busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
+    codex: {
+      busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m,
+      // 状态栏：输入框 (最下面「› 」开头那一行，折成几行的接着) 下面空一行以后的几行 (「模型 · 目录」「? for shortcuts」、警告)。
+      // 测试机上 Codex 0.160 实测：打 / 时命令列表弹在输入框上面，下面照旧；选项 (「› 1. …」) 不是输入框
+      status(term) {
+        const str = termRow(term);
+        for (let y = term.rows - 1; y >= 0; y--) {
+          if (!/^›(\s|$)/.test(str(y))) continue;
+          if (/^›\s+\d+[.)]\s/.test(str(y))) return null;
+          let z = y + 1;
+          while (z < term.rows && str(z).trim()) z++;
+          const ys = [];
+          for (let k = z + 1; k < term.rows; k++) if (str(k).trim()) ys.push(k);
+          return ys.length && ys.length <= 6 ? ys : null;
+        }
+        return null;
+      },
+    },
+    // pi：同 Claude Code，横线中间是输入框 (前面没有 ❯)，下面「目录 (分支)」「上下文用量 · 模型」(测试机上 pi 0.73 实测)；
+    // 打 / 时命令列表插在输入框和这两行中间 (「→ settings …」「(1/21)」)：留着上一次的
+    pi: { status: (term) => ruledStatus(term, /^→ |^\s*\(\d+\/\d+\)\s*$/) },
+    // OpenCode：方框输入框 (「┃」，底下一条「╹▀▀▀」)，框里最后一行「Build · 模型」，框下面「tab agents  ctrl+p commands」、最下面「目录:分支 … 版本」
+    // (测试机上 OpenCode 1.19 的首页实测；对话中的样子没看过，照同样的框找)
+    opencode: {
+      status(term) {
+        const str = termRow(term);
+        for (let y = term.rows - 1; y > 0; y--) {
+          if (!/^\s*╹▀{6,}/.test(str(y))) continue;
+          const ys = [];
+          for (let k = y - 1; k >= Math.max(0, y - 12) && /^\s*┃/.test(str(k)); k--) if (str(k).replace(/[┃\s]/g, '')) { ys.push(k); break; }
+          for (let k = y + 1; k < term.rows; k++) if (str(k).trim()) ys.push(k);
+          return ys.length && ys.length <= 6 ? ys : null;
+        }
+        return null;
+      },
+    },
   };
+  // 屏幕上第 y 行的字 (状态栏的几个读法共用)
+  function termRow(term) { const b = term.buffer.active; return (y) => b.getLine(b.baseY + y)?.translateToString(true) || ''; }
+  // 通用的状态栏读法 (没有自己读法的 Agent 用，见 67-chat.js 的 chatStatusSync)：屏幕最下面「横线 / 输入框 / 横线」(Claude Code、agy、pi 都是这样)
+  // 下面有字的那几行。找不到、下面超过 8 行 (弹着列表、帮助)、有 bad 认出来的行时返回 null (显示上一次的)
+  function ruledStatus(term, bad) {
+    const str = termRow(term), sep = (y) => /^\s*─{8,}\s*$/.test(str(y));
+    let last = -1, top = -1;
+    for (let y = term.rows - 1; y > 0; y--) if (sep(y)) { last = y; break; }
+    for (let y = last - 1; y >= Math.max(0, last - 9); y--) if (sep(y)) { top = y; break; }
+    if (last < 0 || top < 0) return null;
+    const ys = [];
+    for (let k = last + 1; k < term.rows; k++) if (str(k).trim()) ys.push(k);
+    return ys.length && ys.length <= 8 && !ys.some((k) => bad?.test(str(k))) ? ys : null;
+  }
+  // agy (Antigravity CLI) 底下和 Claude Code 一样：横线、「> 」输入框、横线，下面是 statusLine 配的几行和模式那一行
+  // (项目负责人 2026-11-28 截图「agy 在对话模式的时候不显示状态栏」：agy 1.5.18，Windows 主机，「►► bypass permissions on (shift+tab to cycle)」)。
+  // 状态栏、模式照 Claude Code 读；在干活那一行、正在写的、输入框认不认得出没看过 (不给 inputBox：认错了会出「打开了界面」的黄框)
+  CHAT_AGENTS.antigravity = { mode: CHAT_AGENTS.claude.mode, status: CHAT_AGENTS.claude.status };
   const chatAgent = (id) => CHAT_AGENTS[id] || {};
 
   // 下方输入栏发消息前 (见 35-desk-input.js 的 submitText)：程序开着鼠标、认得出输入框在哪 (promptLine) 时，先替你点一下它的输入框。

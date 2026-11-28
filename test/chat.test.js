@@ -48,7 +48,10 @@ let slashT = null, slashCur = 0, slashLong = false; // slashLong：命令列表�
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
 let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
-let ptr = '❯', intr = false, exitT = false; // 输入框前面的字 (Windows 上 Claude Code 画「>」)；回答到一半被 Esc 打断；打了 /exit 还没退干净
+// ptr：输入框前面的字 (Windows 上 Claude Code 画「>」)；intr：回答到一半被 Esc 打断；exitT：打了 /exit 还没退干净；
+// modeL：模式那一行；padBelow：输入框、状态栏下面还空着几行 (对话短时画在屏幕中间)
+let ptr = '❯', intr = false, exitT = false, modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)', padBelow = 0;
+let bare = 0; // 重画到一半：1 = 输入框下面什么都还没画，2 = 只画了第一行
 let statusL = [], helpOn = false; // 状态栏 (settings.json 的 statusLine 配的命令打出来的几行，画在输入框下面)；按了 ? 的快捷键说明
 let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
@@ -76,7 +79,7 @@ function draw(st) {
   } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
   else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
   else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? ptr + '\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : ptr + ' ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
-    : [...statusL, '  ⏵⏵ auto mode on (shift+tab to cycle)']));
+    : bare === 1 ? [] : bare === 2 ? statusL.slice(0, 1) : [...statusL, modeL]), ...Array(padBelow).fill(''));
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
@@ -558,6 +561,12 @@ run(async () => {
       `${who}：点一下状态栏：只留第一行 (模式写回对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
     await p.click('.term.active .ch-status'); await wait(300);
     ok((await stv()).rows.length === 4, `${who}：再点一下：全部显示`);
+    // 它正在重画、输入框下面还没画 / 只画了一行 (statusLine 命令还没打出来)：状态栏不藏、不少行，每一帧都是 4 行
+    // (项目负责人「nas 中跟 win 主机的状态栏有时候会消失不见……不能自动消失」：以前读到空的就藏起来，读到一半就少几行)
+    await p.evaluate(() => { window.__stMin = 99; window.__stStop = false; const tick = () => { const e = document.querySelector('.term.active .ch-status'); window.__stMin = Math.min(window.__stMin, e && !e.classList.contains('hidden') ? e.children.length : 0); if (!window.__stStop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+    bare = 1; redraw(); await wait(150); bare = 2; redraw(); await wait(150); bare = 0; redraw(); await wait(900);
+    const stMin = await p.evaluate(() => { window.__stStop = true; return window.__stMin; });
+    ok(stMin === 4, `${who}：它重画到一半 (下面那几行还没画完)：状态栏不藏、不少行 (每一帧最少 ${stMin} 行)`);
     helpOn = true; redraw(); await wait(600); helpOn = false;
     const sbq = await stx();
     ok(sbq?.length === 4 && /Opus/.test(sbq[0]), `${who}：按了 ? (输入框下面是快捷键说明)：状态栏留着上一次的: ${JSON.stringify(sbq)}`);
@@ -567,9 +576,15 @@ run(async () => {
     slashT = null; statusL = []; redraw(); await wait(500);
     // Windows 主机上 Claude Code 的输入框前面是「>」(它在 Windows 上用 > 代替 ❯；项目负责人 2026-11-28「连接主机老是出现这个东西，我没有触发 / 命令」
     // 「连接的 win 主机没有显示状态栏」：以前认不出输入框，一直当成开着 /config 那种界面、出黄框，状态栏也读不到)
-    ptr = '>'; statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K)']; redraw(); await wait(1200);
+    // 顺带：模式画成「►► bypass permissions on」(agy 的样子)、输入框和状态栏在屏幕中间 (下面还空着几行)
+    ptr = '>'; modeL = '  ►► bypass permissions on (shift+tab to cycle)'; padBelow = 6; statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K)']; redraw(); await wait(1200);
     const wv = { wait: await p.locator('.term.active .ch-wait').count(), st: await stx() };
-    ok(!wv.wait && JSON.stringify(wv.st) === JSON.stringify(['◆ Opus 5.5 (200K)', '⏵⏵ auto mode on (shift+tab to cycle)']), `${who}：输入框前面是「>」(Windows)：不当成开着界面，状态栏照样有: ${JSON.stringify(wv)}`);
+    ok(!wv.wait && JSON.stringify(wv.st) === JSON.stringify(['◆ Opus 5.5 (200K)', '►► bypass permissions on (shift+tab to cycle)']), `${who}：输入框前面是「>」(Windows)、画在屏幕中间：不当成开着界面，状态栏照样有: ${JSON.stringify(wv)}`);
+    await p.click('.term.active .ch-status'); await wait(400);
+    const wm = await p.locator('.term.active .ch-mode').textContent().catch(() => '');
+    await p.click('.term.active .ch-status'); await wait(300);
+    ok(/^不用确认/.test(wm), `${who}：「►► bypass permissions on」认得出模式 (状态栏收起时对话最下面写): ${JSON.stringify(wm)}`);
+    modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)'; padBelow = 0;
     // 打了 /exit、它回了「⎿ Goodbye!」还没退干净 (Windows 上退出慢)：不当成开着界面
     exitT = true; redraw(); await wait(1200);
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：打了 /exit、屏幕停在「⎿ Goodbye!」：不当成开着界面`);

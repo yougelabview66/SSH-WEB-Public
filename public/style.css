@@ -1174,6 +1174,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
   white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .ch-status::-webkit-scrollbar { display: none; }
 .ch-status.hidden, #app.chat-hist .ch-status { display: none; }
+.ch-status.stale > * { opacity: .55; } /* Agent 退出了 / 连接断了：留着上一次的，调淡 */
 .ch-status.fold > :not(:first-child) { display: none; }
 .ch-status.fold > :first-child::after { content: ' …'; opacity: .6; }
 .ch-busy.idle { margin: 4px 0; }
