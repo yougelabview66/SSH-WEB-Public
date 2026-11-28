@@ -91,7 +91,7 @@
       const fresh = m.older.filter((it) => !c.byId.has(it.id) && it.k !== 'queue');
       for (const it of fresh) c.byId.set(it.id, it);
       c.items = [...fresh, ...c.items];
-      if (s.chatEl) chatPrepend(s, fresh);
+      if (s.chatEl) { chatPrepend(s, fresh); chatFindOlder(s, fresh); }
     }
     if (s.chatEl) chatRefreshLive(s);
     chatSync(s);
@@ -255,7 +255,7 @@
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
     el.addEventListener('click', (e) => chatClick(s, e));
     $('.ch-find input', el).addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); chatFindGo(s, e.shiftKey ? -1 : 1); }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); chatFindGo(s, e.shiftKey ? 1 : -1); } // 回车往旧的找、Shift+回车往新的 (同 CLI 模式的搜索)
       if (e.key === 'Escape') { e.preventDefault(); chatFindClose(s); }
     });
     $('.ch-find input', el).addEventListener('input', () => { s.chatFind = null; $('.ch-find-n', el).textContent = ''; $('.ch-find', el).classList.remove('none'); });
@@ -391,7 +391,7 @@
     } else if (it.k === 'text') {
       el.classList.add('fp-md');
       el.innerHTML = renderMarkdown(it.t);
-      chatCodeButtons(el);
+      chatCodeButtons(el, it.t);
     } else if (it.k === 'think') {
       el.innerHTML = `<button type="button" class="ch-fold" data-a="fold">💭 思考 <span class="ch-chev">›</span></button><div class="ch-body">${esc(it.t)}</div>`;
       el.classList.toggle('open', !!open);
@@ -448,13 +448,32 @@
     if (it.out) h += `<pre class="ch-out${it.err ? ' err' : ''}">${esc(it.out)}</pre>`;
     if (!h) h = `<div class="ch-path">${it.st === 'run' ? '还没有结果' : '没有输出'}</div>`;
     b.innerHTML = h;
-    if (it.plan) chatCodeButtons(b);
+    if (it.plan) chatCodeButtons(b, it.plan);
     return b;
   }
   // 回复里的代码块：右上角「复制」(复制的是原文，不是屏幕上折过的)
-  function chatCodeButtons(el) {
+  // 回复里的代码块：右上角「复制」(复制的是原文，不是屏幕上折过的)；按 ``` 后面写的语言上色 (注释、字符串、数字、关键字)；
+  // 超过 24 行的先显示 18 行，下面「展开全部」(项目负责人 2026-11-28 让把分析里的「代码块没有语法颜色，很长的代码块也不能折叠」也做了)
+  const CHAT_LONG = 24;
+  function chatCodeButtons(el, src) {
+    const langs = [...String(src || '').matchAll(/^\s*(?:```|~~~)\s*([\w+#.-]*)/gm)].map((m) => m[1].toLowerCase()).filter((_, i) => i % 2 === 0); // 开头那个 (结尾的 ``` 跳过)
+    let k = 0;
     for (const pre of el.querySelectorAll('pre')) {
       if (pre.closest('.ch-diff')) continue;
+      const code = pre.querySelector('code');
+      if (code) {
+        const text = code.textContent;
+        code.innerHTML = chatHL(text, langs[k] || '');
+        const n = text.split('\n').length;
+        if (n > CHAT_LONG) {
+          pre.classList.add('ch-long');
+          const more = document.createElement('button');
+          more.type = 'button'; more.className = 'ch-codemore'; more.dataset.a = 'codemore'; more.dataset.n = n;
+          more.textContent = `展开全部 (${n} 行)`;
+          pre.after(more);
+        }
+      }
+      k++;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ch-copy';
@@ -463,6 +482,29 @@
       pre.appendChild(btn);
     }
   }
+  // 简单的上色：认注释、字符串、数字、常见语言的关键字 (不认的语言照样认这几样)。一遍正则，原文转义后包 <span>
+  const HL_HASH = /^(sh|bash|zsh|shell|console|fish|py|python|rb|ruby|r|perl|pl|yaml|yml|toml|ini|conf|dockerfile|makefile|make|ps1|powershell|nginx)$/;
+  const HL_KW = new Set(('if else elif fi for while do done until case esac switch break continue return function func fn def class struct enum interface trait impl type '
+    + 'const let var new this self super import export from as package use mod pub mut static async await yield try catch except finally raise throw '
+    + 'in of is not and or with lambda pass go defer chan map select match echo then local set unset sudo cd true false null nil none None True False '
+    + 'undefined void int long float double char bool boolean string public private protected extends implements where loop when').split(' '));
+  function chatHL(text, lang) {
+    const hash = HL_HASH.test(lang);
+    const comment = hash ? ['#[^\\n]*'] : ['\\/\\/[^\\n]*', '\\/\\*[\\s\\S]*?\\*\\/', '(?:^|(?<=\\n))[ \\t]*#[^\\n]*'];
+    const str = '"(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|`(?:\\\\.|[^`\\\\])*`';
+    const re = new RegExp(`(${comment.join('|')})|(${str})|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b[A-Za-z_]\\w*\\b)`, 'g');
+    let out = '', last = 0;
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      const cls = m[1] != null ? 'c' : m[2] != null ? 's' : m[3] != null ? 'n' : HL_KW.has(m[4]) ? 'k' : '';
+      if (!cls) continue;
+      out += esc(text.slice(last, m.index)) + `<span class="hl-${cls}">${esc(m[0])}</span>`;
+      last = m.index + m[0].length;
+    }
+    return out + esc(text.slice(last));
+  }
+
+
 
   // 列表最下面：还没进对话记录的、刚发的话；正在干活；命令模式的终端画面；要你选的
   function chatRefreshLive(s) {
@@ -669,6 +711,11 @@
       const it = s.chat.byId.get(id);
       if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
+    else if (a === 'codemore') { // 长代码块展开 / 收起
+      const pre = b.previousElementSibling, open = !pre?.classList.contains('open');
+      pre?.classList.toggle('open', open);
+      b.textContent = open ? '收起' : `展开全部 (${b.dataset.n} 行)`;
+    }
     else if (a === 'copy') {
       const pre = b.closest('pre');
       const code = pre ? [...pre.childNodes].filter((x) => x !== b).map((x) => x.textContent).join('').replace(/\n$/, '') : '';
@@ -861,39 +908,90 @@
   function chatSearch(s) {
     const f = $('.ch-find', s.chatEl);
     f.classList.remove('hidden');
+    chatFindPlace(s);
     const input = $('input', f);
     input.focus(); input.select();
+  }
+  // 搜索框放正中间 (同 CLI 模式)；窗口窄、和右上角的主机状态卡片叠在一起时挪到左边 (卡片挡住右边的 ↑ ↓ ×)
+  function chatFindPlace(s) {
+    const f = $('.ch-find', s.chatEl), hf = $('#hostFloat');
+    f.classList.remove('left', 'cover');
+    if (!hf || hf.classList.contains('hidden') || !hf.getClientRects().length) return;
+    const over = () => { const a = f.getBoundingClientRect(), b = hf.getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
+    if (!over()) return;
+    f.classList.add('left');
+    if (over()) f.classList.add('cover'); // 放左边也叠着 (窗口太窄)：搜索框开着时卡片先藏起来 (同手机上)
   }
   function chatFindClose(s) {
     $('.ch-find', s.chatEl).classList.add('hidden');
     s.chatFind = null;
     s.chatEl.querySelectorAll('.ch-hit').forEach((x) => x.classList.remove('ch-hit'));
+    if (window.CSS?.highlights) CSS.highlights.delete('chfind');
     chatFocus(s);
   }
-  // 按条找：先把内存里还没画的也画出来，再找有这个词的条目，一条条跳
+  // 在对话里找 (项目负责人 2026-11-28 让把分析里的「搜索」也做了)：先在读进来的里面找 (一条条跳，回车往旧的、Shift+回车往新的)；
+  // 往旧的找到头了 / 一个都没有、前面还有没读进来的：自动往前读一段 (同往上翻) 接着找，最多 40 段 (约 40MB)。
+  // 找到的只高亮那几个字 (CSS 高亮，浏览器不支持时框住整条)；在折起来的执行过程、工具里的展开
+  const CHAT_FIND_PAGES = 40;
+  const chatMatch = (it, q) => [it.t, it.sum, it.cmd, it.out, it.path].some((v) => (v || '').toLowerCase().includes(q));
   function chatFindGo(s, dir) {
     const q = $('.ch-find input', s.chatEl).value.trim().toLowerCase();
     if (!q) return;
+    const c = s.chat, info = $('.ch-find-n', s.chatEl);
     if (!s.chatFind || s.chatFind.q !== q) {
-      if (s.chatShownFrom > 0) { const list = s.chat.items.slice(0, s.chatShownFrom); s.chatShownFrom = 0; chatPrepend(s, list); }
-      const hits = s.chat.items.filter((it) => [it.t, it.sum, it.cmd, it.out, it.path].some((v) => (v || '').toLowerCase().includes(q))).map((it) => it.id);
-      s.chatFind = { q, hits, i: hits.length };
+      if (s.chatShownFrom > 0) { const list = c.items.slice(0, s.chatShownFrom); s.chatShownFrom = 0; chatPrepend(s, list); }
+      const hits = c.items.filter((it) => chatMatch(it, q)).map((it) => it.id);
+      s.chatFind = { q, hits, i: hits.length, pages: 0 };
     }
     const f = s.chatFind;
-    $('.ch-find-n', s.chatEl).textContent = f.hits.length ? '' : '没找到';
-    $('.ch-find', s.chatEl).classList.toggle('none', !f.hits.length);
-    if (!f.hits.length) return;
-    f.i = (f.i + (dir < 0 ? -1 : 1) + f.hits.length) % f.hits.length;
-    if (dir < 0 && f.i === f.hits.length - 1 && !f.started) f.i = f.hits.length - 1;
-    f.started = true;
+    let ni = f.i + (dir < 0 ? -1 : 1);
+    if (ni < 0 || !f.hits.length) {
+      if (c.more && f.pages < CHAT_FIND_PAGES) { // 往前读一段再找 (到了在 chatFindOlder 里接着)
+        f.pages++; f.wait = dir;
+        info.textContent = `在更早的对话里找…`;
+        if (!c.loadingOlder) { c.loadingOlder = true; send(s, { type: 'chat-more', before: c.items[0]?.id }); }
+        return;
+      }
+      if (!f.hits.length) { info.textContent = '没找到'; $('.ch-find', s.chatEl).classList.add('none'); return; }
+      ni = f.hits.length - 1; // 最旧的也过了：转回最新的
+    }
+    if (ni >= f.hits.length) ni = 0; // 最新的也过了：转回最旧的
+    f.i = ni;
+    $('.ch-find', s.chatEl).classList.remove('none');
     s.chatEl.querySelectorAll('.ch-hit').forEach((x) => x.classList.remove('ch-hit'));
     const el = s.chatEl.querySelector(`.ch-items [data-id="${CSS.escape(f.hits[f.i])}"]`);
     if (!el) return;
-    const it = s.chat.byId.get(f.hits[f.i]);
+    const it = c.byId.get(f.hits[f.i]);
     s.chatUserAt = performance.now(); s.chatIntent = 'any'; // 跳过去算自己滑的 (进历史画面)
     let hit = el;
-    if (it?.k === 'tool' || it?.k === 'think') { s.chat.open.add(it.id); hit = chatItemEl(s, it); el.replaceWith(hit); chatFold(s, hit); }
+    if (it?.k === 'tool' || it?.k === 'think') { c.open.add(it.id); hit = chatItemEl(s, it); el.replaceWith(hit); chatFold(s, hit); }
     if (hit.classList.contains('proc-hide')) chatProcToggle(s, s.chatEl.querySelector(`.ch-proc[data-pid="${CSS.escape(hit.dataset.pid)}"]`), true); // 在折起来的执行过程里：展开
-    hit.classList.add('ch-hit'); hit.scrollIntoView({ block: 'center' });
-    $('.ch-find-n', s.chatEl).textContent = `${f.i + 1}/${f.hits.length}`;
+    if (!chatMark(hit, q)) hit.classList.add('ch-hit');
+    hit.scrollIntoView({ block: 'center' });
+    info.textContent = `${f.i + 1}/${f.hits.length}${c.more ? '+' : ''}`;
   }
+  // 往前读的一段到了 (chatOnMsg 的 older)：里面找到的接在前面，接着往旧的找
+  function chatFindOlder(s, fresh) {
+    const f = s.chatFind;
+    if (!f || f.wait == null) return;
+    const dir = f.wait;
+    f.wait = null;
+    const more = fresh.filter((it) => chatMatch(it, f.q)).map((it) => it.id);
+    f.hits = [...more, ...f.hits];
+    f.i += more.length;
+    chatFindGo(s, dir);
+  }
+  // 只高亮找到的那几个字 (CSS Custom Highlight，不改页面结构)；返回 false = 这条里的字对不上 (跨了格式) 或浏览器不支持
+  function chatMark(el, q) {
+    if (!window.CSS?.highlights || typeof Highlight === 'undefined') return false;
+    const ranges = [];
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const t = n.data.toLowerCase();
+      for (let k = t.indexOf(q); k >= 0; k = t.indexOf(q, k + q.length)) { const r = new Range(); r.setStart(n, k); r.setEnd(n, k + q.length); ranges.push(r); }
+    }
+    if (!ranges.length) { CSS.highlights.delete('chfind'); return false; }
+    CSS.highlights.set('chfind', new Highlight(...ranges));
+    return true;
+  }
+

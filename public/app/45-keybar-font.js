@@ -164,8 +164,9 @@
     }
     if (save) { try { localStorage.setItem('sshweb.fontSize', String(n)); } catch {} }
     $('#fontLabel').textContent = String(fontSize);
-    // 对话模式的字跟着一起变 (style.css 的 --chat-k：这台设备默认字号时 1，见 67-chat.js)
-    document.documentElement.style.setProperty('--chat-k', (fontSize / defaultFont()).toFixed(3));
+    // 对话模式的字和终端一样大 (style.css 的 --chat-k：对话正文按 14px 写的，乘上它就是终端的字号；别的字跟着按比例，见 67-chat.js。
+    // 项目负责人「同样的字号，字体大小搞成这个 CLI 模式一样」，以前按这台设备默认字号算、手机上还另外大一号，同样 12 号字对话里是 15px)
+    document.documentElement.style.setProperty('--chat-k', `calc(${fontSize} / 14)`);
   }
   $('#fontDec').addEventListener('click', () => setFontSize(fontSize - 1));
   $('#fontInc').addEventListener('click', () => setFontSize(fontSize + 1));

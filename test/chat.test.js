@@ -222,6 +222,17 @@ run(async () => {
     add(R('toolu_9', 'all passed', { stdout: 'all passed', stderr: '' }));
     await waitFor(p, () => !document.querySelector('.term.active .ch-tool.st-run'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-tool.st-run').count()), `${who}：有了结果变成 ✓`);
+    // 代码块按语言上色，超过 24 行的先折起来、点「展开全部」
+    add(A([{ type: 'text', text: 'CODE30\n```js\n' + Array.from({ length: 30 }, (_, i) => `const x${i} = "s${i}"; // c${i}`).join('\n') + '\n```' }]));
+    await waitFor(p, () => /CODE30/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    const cb = await p.evaluate(() => {
+      const pre = [...document.querySelectorAll('.term.active .ch-text pre')].at(-1), more = pre?.nextElementSibling;
+      return pre && { k: pre.querySelectorAll('.hl-k').length, s: pre.querySelectorAll('.hl-s').length, c: pre.querySelectorAll('.hl-c').length, long: pre.classList.contains('ch-long'), h: pre.offsetHeight, more: more?.textContent };
+    });
+    ok(cb && cb.k === 30 && cb.s === 30 && cb.c === 30 && cb.long && cb.h < 340 && cb.more === '展开全部 (30 行)', `${who}：代码块上色 (关键字、字符串、注释)、30 行的先折起来: ${JSON.stringify(cb)}`);
+    await p.locator('.term.active .ch-codemore').last().click();
+    const h2 = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-text pre')].at(-1).offsetHeight);
+    ok(h2 > cb.h + 100 && (await p.locator('.term.active .ch-codemore').last().textContent()) === '收起', `${who}：点展开全部：整段出来 (${cb.h} → ${h2}px)`);
     const finOk = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].find((x) => x.textContent.startsWith('完成了')); return t && !t.classList.contains('in-proc'); });
     ok(finOk, `${who}：一轮做完 (用时) 以后又来的算下一轮，上一轮最后的回复不被折进去`);
 
@@ -370,6 +381,12 @@ run(async () => {
     await p.reload(); await p.waitForSelector('#app:not(.hidden)');
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
     ok(await shown(p, '.term.active .chat'), `${who}：刷新页面后还是对话模式 (这台设备记着)`);
+    // 在对话里找：读进来的里面没有 (第 3 轮在最前面那段，刚打开只读了最后 1MB)，自动往前读接着找；找到的只高亮那几个字
+    await p.keyboard.press('Control+Shift+F'); await p.keyboard.type('第 3 轮的问题'); await p.keyboard.press('Enter');
+    await waitFor(p, () => /^\d+\/\d+/.test(document.querySelector('.term.active .ch-find-n')?.textContent || ''), null, 20000).catch(() => {});
+    const fd = await p.evaluate(() => ({ n: document.querySelector('.term.active .ch-find-n').textContent, hl: CSS.highlights.get('chfind') ? [...CSS.highlights.get('chfind')].map((r) => r.toString()) : [], box: !!document.querySelector('.term.active .ch-hit') }));
+    ok(/^1\/1/.test(fd.n) && JSON.stringify(fd.hl) === JSON.stringify(['第 3 轮的问题']) && !fd.box, `${who}：没读进来的也找得到 (自动往前读)，只高亮那几个字: ${JSON.stringify(fd)}`);
+    await p.keyboard.press('Escape');
     // 字体大小 (侧边栏 A- A+) 对话里的字跟着一起变 (同 CLI 模式)
     const fs0 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
     await p.click('#fontInc'); await p.click('#fontInc'); await wait(200);
@@ -398,10 +415,15 @@ run(async () => {
       `${who}：往上翻着 (历史画面)：下方输入框藏起来，右下角「回到实时画面」(同 CLI 模式)`);
     // 搜索：Ctrl+Shift+F 在对话里找
     await p.keyboard.press('Control+Shift+F');
-    const fb = await p.evaluate(() => { const f = document.querySelector('.term.active .ch-find').getBoundingClientRect(), c = document.querySelector('.term.active .chat').getBoundingClientRect(); return { dx: Math.round((f.left + f.right) / 2 - (c.left + c.right) / 2), dy: Math.round(f.top - c.top), w: Math.round(f.width) }; });
-    ok(await shown(p, '.term.active .ch-find') && Math.abs(fb.dx) <= 1 && fb.dy === 8 && fb.w < 500, `${who}：Ctrl+Shift+F 打开对话里的搜索，同 CLI 模式的搜索框浮在上面正中间 (不占满一行、不伸到右上角的状态卡片下面): ${JSON.stringify(fb)}`);
+    const fb = await p.evaluate(() => {
+      const f = document.querySelector('.term.active .ch-find').getBoundingClientRect(), c = document.querySelector('.term.active .chat').getBoundingClientRect(), hf = document.getElementById('hostFloat'), h = hf.getClientRects().length ? hf.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0, width: 0 };
+      return { dx: Math.round((f.left + f.right) / 2 - (c.left + c.right) / 2), dy: Math.round(f.top - c.top), w: Math.round(f.width), over: f.right > h.left && f.left < h.right && f.bottom > h.top && f.top < h.bottom && h.width > 0, left: Math.round(f.left - c.left) };
+    });
+    ok(await shown(p, '.term.active .ch-find') && fb.dy === 8 && fb.w < 500 && !fb.over && (Math.abs(fb.dx) <= 1 || fb.left === 8),
+      `${who}：Ctrl+Shift+F 打开对话里的搜索：同 CLI 的搜索框浮在上面 (正中间；和状态卡片叠在一起时放左边)，不被状态卡片挡住: ${JSON.stringify(fb)}`);
     await p.keyboard.type('第 7 轮的问题'); await p.keyboard.press('Enter'); await wait(300);
-    ok((await texts(p, '.term.active .ch-hit')).join() === '第 7 轮的问题', `${who}：找到并跳过去: ${await texts(p, '.term.active .ch-hit')}`);
+    const f7 = await p.evaluate(() => (CSS.highlights.get('chfind') ? [...CSS.highlights.get('chfind')].map((r) => r.toString()) : []));
+    ok(JSON.stringify(f7) === JSON.stringify(['第 7 轮的问题']), `${who}：找到并跳过去，高亮那几个字: ${JSON.stringify(f7)}`);
     await p.keyboard.press('Escape');
     // 回到实时画面：滚到最下面，按钮收起，下方输入框出来，光标在里面
     const atEnd = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60; });
@@ -455,6 +477,8 @@ run(async () => {
     up = true; redraw();
     emit({ hook_event_name: 'SessionStart', source: 'resume' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
+    const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize), term: +document.getElementById('fontLabel').textContent }));
+    ok(Math.abs(mf.chat - mf.term) < 0.01, `${who}：对话的字和终端一样大 (同样的字号): ${JSON.stringify(mf)}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';

@@ -4,6 +4,7 @@
 // turn_duration、attachment、api-request 等)；别的 Agent 照各自文件里写的、会话历史测试里用的格式
 const { ok } = require('./helpers');
 const J = (o) => JSON.stringify(o);
+const pendingChecks = []; // 要等的 (异步的检查)
 const lines = (...a) => a.map(J).join('\n') + '\n';
 const by = (items, id) => items.filter((x) => x.id === id).pop();
 
@@ -72,6 +73,33 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   ok(J(q1) === J([{ id: 'q:T1', k: 'queue', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙' }])
     && J(q2) === J([{ id: 'q:T1', k: 'queue', t: '排队甲', gone: true }, { id: 'uq', k: 'user', t: '排队甲' }, { id: 'q:T2', k: 'queue', t: '排队乙', gone: true }]),
   'Claude：排队的话 (enqueue 出一条 queue，dequeue 去掉最早的，别的操作不带 content 全去掉，空的不算): ' + J(q1) + J(q2));
+}
+
+// ---- 没装钩子 (不知道对话号) 时找哪个会话文件：同一个目录最近写过好几个，按这个标签终端上出现的你说的话认 (lib/agents/claude.js 的 chatFile)
+{
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const C = require('../lib/agents/claude').chat;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chatfile-'));
+  const dir = path.join(home, '.claude/projects/-srv-p');
+  fs.mkdirSync(dir, { recursive: true });
+  const U = (t) => J({ type: 'user', uuid: t, message: { role: 'user', content: t }, origin: { kind: 'human' } });
+  fs.writeFileSync(path.join(dir, 'aaa.jsonl'), [U('标签一问的第一句话'), U('标签一问的第二句话')].join('\n') + '\n');
+  fs.writeFileSync(path.join(dir, 'bbb.jsonl'), [U('标签二问的另一件事情'), U('标签二接着问的事情')].join('\n') + '\n');
+  const now = Date.now() / 1000;
+  fs.utimesSync(path.join(dir, 'aaa.jsonl'), now - 60, now - 60); fs.utimesSync(path.join(dir, 'bbb.jsonl'), now, now); // bbb 最近写过
+  // 用本地文件模拟 SFTP
+  const sftp = {
+    readdir: (d, cb) => { try { cb(null, fs.readdirSync(d).map((n) => { const st = fs.statSync(path.join(d, n)); return { filename: n, attrs: { isFile: () => st.isFile(), mtime: st.mtimeMs / 1000 | 0, size: st.size } }; })); } catch (e) { cb(e); } },
+    open: (f, m, cb) => { try { cb(null, fs.openSync(f, 'r')); } catch (e) { cb(e); } },
+    read: (h, buf, off, len, pos, cb) => { try { cb(null, fs.readSync(h, buf, off, len, pos)); } catch (e) { cb(e); } },
+    close: (h, cb) => { fs.closeSync(h); cb && cb(); },
+  };
+  const x = (screen) => ({ sftp, home, sid: '', cwds: ['/srv/p'], screen });
+  pendingChecks.push((async () => {
+    const r1 = await C.file(x('❯ 标签一问的第一句话\n● 回答……\n❯ 标签一问的第\n  二句话'));
+    const r2 = await C.file(x('❯ 别的什么'));
+    ok(path.basename(r1) === 'aaa.jsonl' && path.basename(r2) === 'bbb.jsonl', `Claude：没装钩子时同目录两个对话，按终端上你说的话认 (折行也认)，对不上用最近写过的: ${path.basename(r1)} ${path.basename(r2)}`);
+  })());
 }
 
 // ---- Grok (同 test/grokhist 的格式)
