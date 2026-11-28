@@ -141,7 +141,7 @@ run(async () => {
   const shown = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s); return !!e && !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'; }, sel);
   const texts = (p, sel) => p.$$eval(sel, (xs) => xs.map((x) => x.textContent.trim()));
   // 自己往上翻 (先报一下滚轮，算自己滑的；不报的是浏览器自己挪的滚动位置，不进历史画面，见 67-chat.js 的 chatOnScroll)
-  const uscroll = (p, d) => p.evaluate((d) => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new Event('wheel')); sc.scrollTop = d === 'top' ? 0 : sc.scrollTop + d; }, d);
+  const uscroll = (p, d) => p.evaluate((d) => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new WheelEvent('wheel', { deltaY: d === 'top' || d < 0 ? -100 : 100 })); sc.scrollTop = d === 'top' ? 0 : sc.scrollTop + d; }, d);
 
   // ================= 电脑
   {
@@ -378,6 +378,22 @@ run(async () => {
     got = ''; await p.tap('.term.active .ch-bottom'); await p.mouse.click(cx, cy); await wait(600);
     const under = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e?.closest('#mobileBar') ? (e.closest('button')?.id || e.closest('button')?.textContent || 'bar') : ''; }, [cx, cy]);
     ok(under && !got && !chooser && await shown(p, '#mobileBar'), `${who}：按钮那里现在是输入栏的「${under}」，紧跟着补的 click 没发回车 (${JSON.stringify(got)})、没打开选文件 (${chooser})`);
+    // 手指往上滑 (往新的看)：就算滚动位置往上跳了 (浏览器的回弹之类) 也不进历史画面；手指往下拖才进
+    // (项目负责人「有时候往上滑也会触发进入历史会话模式，正常往下滑才对」)
+    const drag = (dy) => p.evaluate(async (dy) => {
+      const sc = document.querySelector('.term.active .ch-scroll'), r = sc.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const ev = (type, yy) => sc.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 7, target: sc, clientX: x, clientY: yy })],
+        changedTouches: [new Touch({ identifier: 7, target: sc, clientX: x, clientY: yy })] }));
+      ev('touchstart', y); ev('touchmove', y + dy / 2); ev('touchmove', y + dy);
+      sc.scrollTop -= 400; // 滚动位置往上跳了一截
+      await new Promise((r) => setTimeout(r, 200));
+      ev('touchend', y + dy);
+    }, dy);
+    await wait(800); await drag(-120); await wait(300);
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：手指往上滑时滚动位置往上跳了：不进历史画面`);
+    await drag(120); await wait(300);
+    ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：手指往下拖：进历史画面`);
+    await p.tap('.term.active .ch-bottom'); await wait(400);
     // 不是自己滑的 (弹 / 收输入法时浏览器自己挪了滚动位置)：不进历史画面，还在最底下 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
     await wait(800); // 点「回到实时画面」以后过了一会儿 (不是它的惯性那一下)
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop -= 400; }); await wait(400);

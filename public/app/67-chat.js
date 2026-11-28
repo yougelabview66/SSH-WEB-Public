@@ -219,10 +219,21 @@
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
     new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatToBottom(s); }).observe(scroll);
-    // 是不是自己在滑 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条
+    // 是不是自己在滑、往哪边 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条。
+    // 往哪边 (chatIntent)：'older' = 往前看 (手指往下拖、滚轮往上、PageUp / ↑ / Home)，'newer' = 往新的看，'any' = 鼠标拖滚动条 / 搜索跳过去
     const touched = () => { s.chatUserAt = performance.now(); };
-    for (const t of ['pointerdown', 'wheel', 'keydown']) scroll.addEventListener(t, touched, { passive: true });
-    scroll.addEventListener('touchstart', () => { s.chatTouchOn = true; touched(); }, { passive: true });
+    scroll.addEventListener('pointerdown', (e) => { touched(); if (e.pointerType === 'mouse') s.chatIntent = 'any'; }, { passive: true });
+    scroll.addEventListener('wheel', (e) => { touched(); if (e.deltaY) s.chatIntent = e.deltaY < 0 ? 'older' : 'newer'; }, { passive: true });
+    scroll.addEventListener('keydown', (e) => {
+      touched();
+      if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
+    }, { passive: true });
+    scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = e.touches[0]?.clientY; touched(); }, { passive: true });
+    scroll.addEventListener('touchmove', (e) => { // 手指最近一段往哪边挪 (中途换方向跟着换)
+      const y = e.touches[0]?.clientY;
+      if (y == null || s.chatTy == null) return;
+      if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
+    }, { passive: true });
     for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
     el.addEventListener('click', (e) => chatClick(s, e));
@@ -590,9 +601,10 @@
       // 自己在滑 (手指按着、松开 1.5 秒内的惯性、滚轮 / 按键)，而且是「回到实时画面」以后又碰过的：往上 60px 以上进历史画面。
       // 不是自己滑的 (弹 / 收输入法、对话区变大小、上面的条目排出来变高，浏览器自己挪了滚动位置；点了「回到实时画面」以后惯性剩下的那点)：
       // 留在实时画面，拉回最底下 —— 以前弹 / 收输入法有时误进历史画面 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
-      // 手指按着一直算 (自己拖的，不跟它抢)；松开后 1.5 秒内的惯性要是回到实时画面以后才碰的
+      // 手指按着一直算 (自己拖的，不跟它抢)；松开后 1.5 秒内的惯性要是回到实时画面以后才碰的。
+      // 而且要是往前看的 (手指往下拖 / 滚轮往上)：手指往上滑 (往新的看) 不进 (项目负责人「有时候往上滑也会触发进入历史会话模式，正常往下滑才对」)
       const user = s.chatTouchOn || (performance.now() - (s.chatUserAt || -1e9) < 1500 && (s.chatUserAt || 0) > (s.chatLiveAt || -1));
-      if (gap > 60 && user) chatHistOn(s);
+      if (gap > 60 && user && !down && (s.chatIntent === 'older' || s.chatIntent === 'any')) chatHistOn(s);
       else if (gap > 4 && !user) { sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop; }
       return;
     }
@@ -671,7 +683,7 @@
     const el = s.chatEl.querySelector(`.ch-items [data-id="${CSS.escape(f.hits[f.i])}"]`);
     if (!el) return;
     const it = s.chat.byId.get(f.hits[f.i]);
-    s.chatUserAt = performance.now(); // 跳过去算自己滑的 (进历史画面)
+    s.chatUserAt = performance.now(); s.chatIntent = 'any'; // 跳过去算自己滑的 (进历史画面)
     if (it?.k === 'tool' || it?.k === 'think') { s.chat.open.add(it.id); const n = chatItemEl(s, it); el.replaceWith(n); n.classList.add('ch-hit'); n.scrollIntoView({ block: 'center' }); }
     else { el.classList.add('ch-hit'); el.scrollIntoView({ block: 'center' }); }
     $('.ch-find-n', s.chatEl).textContent = `${f.i + 1}/${f.hits.length}`;
