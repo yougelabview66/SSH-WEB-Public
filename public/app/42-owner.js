@@ -50,6 +50,19 @@
     requestAnimationFrame(scale); // 改行列后渲染器下一帧才更新大小
   }
 
+  // 对话模式显示着对话时终端藏着、不按本机屏幕排 (见 10-session.js 的 s.fit.fit)。别的设备在用 (终端是它的大小) 时照它的行列排：
+  // 以前一直是这台设备原来的行列 (一打开就是对话模式的，是 xterm 默认的 80 × 24)，Claude Code 按电脑上 118 列画的横线在这里折成两行，
+  // 行数不够时下面几行画乱 —— 对话最下面的状态栏第一行多出一截横线、干活时显示不全 (项目负责人 2026-11-28 截图)。
+  // 改了行列以后要一整屏现在的画面 (之前按错的行列画进来的对不上)
+  function chatSyncSize(s) {
+    const m = s.srvSize;
+    if (!s.chatView || s.mine !== false || !m?.cols || !m?.rows || (s.term.cols === m.cols && s.term.rows === m.rows)) return;
+    s.term.resize(m.cols, m.rows);
+    if (s.ws?.readyState !== WebSocket.OPEN) return; // 还没连上：连上时整屏给
+    s.offset = undefined; s.awaitScreen = true; s.screenAt = Date.now();
+    send(s, { type: 'sync' });
+  }
+
   // 这个标签正在别的设备上用
   const usedElsewhere = (s) => !!s && s.mine === false && !!s.ownerNotice;
   // 这个标签被别的设备锁住了。对话模式显示着对话时不锁 (v1.86.4，项目负责人「在对话模式的时候，可以不用出现其他设备占用的提示，

@@ -90,7 +90,7 @@
       // 正在写的回复 (还没记进会话文件)：输入框上面那一段「● …」(下面的行缩进两格)；「● Bash(…)」这种是工具，不算 (见 67-chat.js 的 chatScan)
       stream: (rows, cols) => {
         let top = -1;
-        for (let i = rows.length - 2; i > 0; i--) if (/^\s*❯/.test(rows[i]) && /^\s*─{8,}/.test(rows[i - 1])) { top = i - 1; break; }
+        for (let i = rows.length - 2; i > 0; i--) if (/^\s*[❯>]/.test(rows[i]) && /^\s*─{8,}/.test(rows[i - 1])) { top = i - 1; break; }
         if (top < 1) return '';
         let j = top - 1;
         // 先跳过下面的空行、转圈那一行、提示 (「  ⎿  Tip: …」和它缩进更深的续行)
@@ -113,8 +113,10 @@
         }
         return out.trim();
       },
-      // 屏幕下面有没有它的输入框 (上面一条横线、下一行「❯ 」)：没有 = 开着 /config、/model、/resume 这类界面 (见 67-chat.js 的 chatScan)
-      inputBox: (rows) => { const r = rows.slice(-16); return r.some((l, i) => /^\s*❯(\s|$)/.test(l) && /^\s*─{8,}/.test(r[i - 1] || '')); },
+      // 屏幕下面有没有它的输入框 (上面一条横线、下一行「❯ 」)：没有 = 开着 /config、/model、/resume 这类界面 (见 67-chat.js 的 chatScan)。
+      // Windows 上它的输入框是「> 」(它在 Windows、TERM=linux 时用 > 代替 ❯；测试机上 TERM=linux 的 2.1.319 实测别的都一样)，以前只认 ❯，
+      // Windows 主机上一直当成开着界面、下面一个黄框，状态栏、预测、Esc 拿回刚发的话也都读不到 (项目负责人 2026-11-28 截图)。这里几个都认 >
+      inputBox: (rows) => { const r = rows.slice(-16); return r.some((l, i) => /^\s*[❯>](\s|$)/.test(l) && /^\s*─{8,}/.test(r[i - 1] || '')); },
       // 输入框里淡色的预测 (Claude Code 的 prompt suggestion：回答过两轮以后猜你下一句要说什么；刚启动时的示例提示也是这样画的)。
       // 真的 2.1.319 实测：输入框那一行「❯ 跑一下测试」(❯ 后面是不换行空格 U+00A0)，光标在「❯ 」后面 (盖着第一个字，那个字不是淡色)，后面的字都是淡色 (dim)；
       // Tab / → 填进它的输入框，Ctrl+U 清掉、打了字又删光会再出来，输入框空着回车什么都不发。有一个不是淡色的字 = 你打的字，不算
@@ -122,7 +124,7 @@
         const b = term.buffer.active, top = b.baseY, cell = b.getNullCell();
         const at = (y) => b.getLine(top + y), str = (y) => at(y)?.translateToString(true) || '';
         for (let y = term.rows - 1; y > 0; y--) {
-          const m = /^(\s*)❯[ \u00a0]/.exec(str(y));
+          const m = /^(\s*)[❯>][ \u00a0]/.exec(str(y));
           if (!m || !/^\s*─{8,}/.test(str(y - 1))) continue;
           const x0 = m[0].length;
           if (b.cursorY !== y || b.cursorX !== x0) return '';
@@ -154,7 +156,7 @@
         const b = term.buffer.active, str = (y) => b.getLine(b.baseY + y)?.translateToString(true) || '';
         const sep = (y) => /^\s*─{8,}/.test(str(y));
         for (let y = term.rows - 2; y > 0; y--) {
-          const m = /^\s*❯(?:[  ](.*))?$/.exec(str(y));
+          const m = /^\s*[❯>](?:[  ](.*))?$/.exec(str(y));
           if (!m || !sep(y - 1)) continue;
           if (/^\s*[/@]/.test(m[1] || '')) return null;
           let z = y + 1;
@@ -163,7 +165,8 @@
           const ys = [];
           for (let k = z + 1; k < term.rows; k++) ys.push(k);
           while (ys.length && !str(ys.at(-1)).trim()) ys.pop();
-          while (ys.length && !str(ys[0]).trim()) ys.shift();
+          // 开头只有横线的行不要 (终端比它画的窄时，输入框下面那条横线折过来的一截；项目负责人「下方的状态栏去掉顶上的那条横线」)
+          while (ys.length && (!str(ys[0]).trim() || /^\s*─+\s*$/.test(str(ys[0])))) ys.shift();
           // 按 ? 开着的快捷键说明 (2.1.319 实测 12 行：「! for shell mode」「/ for commands」…) 不是状态栏
           return ys.length > 12 || ys.some((k) => /^\s*(! for (shell|bash) mode|\/ for commands)\b/.test(str(k))) ? null : ys;
         }

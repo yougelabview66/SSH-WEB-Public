@@ -34,7 +34,7 @@
     --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
     --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-    --term-bg: #ffffff; --term-fg: #1f2328;
+    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-ink: #1f2328;
     --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
     --dl: #2a78d6; --ul: #eb6834;
@@ -47,7 +47,7 @@
   --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
   --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-  --term-bg: #ffffff; --term-fg: #1f2328;
+  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-ink: #1f2328;
   --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
   --dl: #2a78d6; --ul: #eb6834;
@@ -1081,9 +1081,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-user { display: flex; justify-content: flex-end; }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
-.chat { --bubble-bg: #15803d; --bubble-fg: #ffffff; }
+/* 你说的话的气泡：淡绿底 (v1.86.15 以前的样子)、白字；浅色主题白字看不见，用终端的字色 (--bubble-ink) */
+.chat { --bubble-bg: color-mix(in srgb, var(--accent) 16%, var(--panel)); --bubble-fg: var(--bubble-ink, #ffffff); }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap;
-  background: var(--bubble-bg); color: var(--bubble-fg); }
+  background: var(--bubble-bg); color: var(--bubble-fg); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--term-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */

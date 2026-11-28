@@ -87,8 +87,9 @@
     s.fit = new FitAddon.FitAddon();
     s.term.loadAddon(s.fit);
     const rawFit = s.fit.fit.bind(s.fit);
-    // 被别的设备锁住时按它的行列镜像显示 (见 42-owner.js)；对话模式显示着对话时不改行列 (终端藏着，见 67-chat.js：弹 / 收输入法不让 Agent 重画)
-    s.fit.fit = () => { if (!s.chatView) mirrorFit(s, rawFit); };
+    // 被别的设备锁住时按它的行列镜像显示 (见 42-owner.js)；对话模式显示着对话时不按本机屏幕改行列 (终端藏着，见 67-chat.js：弹 / 收输入法不让 Agent 重画)，
+    // 别的设备在用时照它的行列 (chatSyncSize)
+    s.fit.fit = () => { if (s.chatView) chatSyncSize(s); else mirrorFit(s, rawFit); };
     s.term.loadAddon(new WebLinksAddon.WebLinksAddon());
     s.term.open(s.box);
     fixViewportSync(s.term);
@@ -573,9 +574,11 @@
         s.mine = m.mine; // 是不是这台设备在用 (终端按它排版)
         if (m.cols) s.srvSize = { cols: m.cols, rows: m.rows };
         updateOwnerNotice(s, m);
+        chatSyncSize(s);
         if (active === s && s.box.clientWidth && !s.scrollView) s.fit.fit(); // 锁住：换成镜像；解锁：按本机排版
       } else if (m.type === 'tsize') {
         s.srvSize = { cols: m.cols, rows: m.rows }; // 使用者那边尺寸变了，镜像跟着变
+        chatSyncSize(s);
         if (active === s && s.mine === false && s.box.clientWidth && !s.scrollView) s.fit.fit();
       } else if (m.type === 'agent') {
         s.agent = { id: m.agent, name: m.name }; // 钩子报的这个标签里在跑的 Agent (按键栏「立即发送」用，见 30-mobile-input.js)

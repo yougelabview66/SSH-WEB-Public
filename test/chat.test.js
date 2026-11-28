@@ -48,6 +48,7 @@ let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
 let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
+let ptr = '❯', intr = false, exitT = false; // 输入框前面的字 (Windows 上 Claude Code 画「>」)；回答到一半被 Esc 打断；打了 /exit 还没退干净
 let statusL = [], helpOn = false; // 状态栏 (settings.json 的 statusLine 配的命令打出来的几行，画在输入框下面)；按了 ? 的快捷键说明
 let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
@@ -61,6 +62,7 @@ function draw(st) {
     streamT.split('\n').forEach((l, i) => (l ? wrap(l) : ['']).forEach((part, k) => bottom.push(!part ? '' : i === 0 && k === 0 ? '● ' + part : '  ' + part)));
   }
   if (busy) bottom.push(`✽ Spinning… (${spin} · ↓ 1.2k tokens · esc to interrupt)`, '');
+  if (intr) bottom.push('  ⎿  Interrupted · What should Claude do instead?', '');
   if (prompt) {
     // 第 2 项太长，像 Claude Code 那样按终端宽度在空格处折开，续行缩进到选项文字那里
     const full = '   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab) ' + 'and more words '.repeat(Math.max(0, Math.ceil((cols - 100) / 15)));
@@ -68,10 +70,11 @@ function draw(st) {
     bottom.push(' Create file', ' a.txt', ' Do you want to create a.txt?', ' ❯ 1. Yes', full.slice(0, cut), '      ' + full.slice(cut + 1).trim(), '   3. No', '', ' Esc to cancel · Tab to amend');
   }
   else if (slashT != null) { // 打了 /：输入框下面弹出命令列表 (说明太长折到下一行)
-    bottom.push('─'.repeat(cols), '❯ ' + slashT, '─'.repeat(cols));
+    bottom.push('─'.repeat(cols), ptr + ' ' + slashT, '─'.repeat(cols));
     SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
-  } else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
-  else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? '❯\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
+  } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
+  else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
+  else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? ptr + '\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : ptr + ' ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
     : [...statusL, '  ⏵⏵ auto mode on (shift+tab to cycle)']));
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
@@ -210,9 +213,20 @@ run(async () => {
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
     const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
-    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」「气泡蓝色不好看，换成绿色的，但比之前的绿色颜色要深一点」：实色的深绿底白字
-    const bub = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color }; });
-    ok(bub.bg === 'rgb(21, 128, 61)' && bub.fg === 'rgb(255, 255, 255)', `${who}：你说的话：深绿底白字的气泡: ${JSON.stringify(bub)}`);
+    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」(v1.86.15 白字)、「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」：
+    // 淡绿底 (主题色 16% 混面板色，一圈淡绿边)、白字
+    const bubOf = () => p.evaluate(() => {
+      const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble'));
+      const pr = document.createElement('div'); pr.style.background = 'color-mix(in srgb, var(--accent) 16%, var(--panel))';
+      document.querySelector('.term.active .chat').appendChild(pr); const want = getComputedStyle(pr).backgroundColor; pr.remove();
+      return { bg: b.backgroundColor, want, fg: b.color, term: getComputedStyle(document.querySelector('.term.active .chat')).color, border: b.borderTopStyle + ' ' + b.borderTopWidth };
+    });
+    await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
+    const bubD = await bubOf();
+    await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
+    const bub = await bubOf();
+    ok(bubD.bg === bubD.want && bubD.fg === 'rgb(255, 255, 255)' && bubD.border === 'solid 1px', `${who}：你说的话 (深色主题)：淡绿底白字的气泡，一圈边: ${JSON.stringify(bubD)}`);
+    ok(bub.bg === bub.want && bub.fg === bub.term && bub.border === 'solid 1px', `${who}：你说的话 (浅色主题)：淡绿底，白字看不见，用终端的字色: ${JSON.stringify(bub)}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const col = await p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
@@ -302,7 +316,7 @@ run(async () => {
     ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：下方输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
     ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('#dInput').inputValue() === '', `${who}：发出去后输入框清空、对话里先显示一条还没进对话记录的`);
     const pb = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-user.pending .ch-bubble'), c = getComputedStyle(b); return { op: c.opacity, fg: c.color, bg: c.backgroundColor }; });
-    ok(pb.op === '1' && pb.fg === 'rgb(255, 255, 255)' && pb.bg !== 'rgb(21, 128, 61)', `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
+    ok(pb.op === '1' && pb.fg === bub.fg && pb.bg !== bub.bg, `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
     add(U('hello chat'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
@@ -425,12 +439,16 @@ run(async () => {
     // 刚发出去就按 Esc：它停了、把这句放回它自己的输入框 → 拿到下方输入框里、它的输入框清掉 (不然下一句会接在后面)，这句气泡上写已打断
     escRestore = true; busy = true; fin = ''; redraw();
     await p.locator('#dInput').click(); await p.keyboard.type('stop me now'); await p.keyboard.press('Enter'); await wait(600);
-    add(U('stop me now'));
+    emit({ hook_event_name: 'UserPromptSubmit', prompt: 'stop me now' }); add(U('stop me now'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     got = ''; await p.keyboard.press('Escape'); await wait(1200);
     const ea = { inp: await p.locator('#dInput').inputValue(), got, note: (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1), fin };
     ok(ea.got.startsWith('\x1b') && ea.got.includes('\x15') && ea.inp === 'stop me now' && /已打断 · 放回了输入框/.test(ea.note) && ea.fin === '',
       `${who}：刚发就按 Esc：停了，放回它输入框的那句拿到下方输入框、它的输入框清掉，气泡上写已打断: ${JSON.stringify(ea)}`);
+    // 它被 Esc 打断时一个钩子事件都不报 (2.1.319 实测)：以前一直当它在跑 (钩子说在跑的 10 分钟后才不信)，对话最下面一直转圈
+    // (项目负责人「发送消息出去之后，我点击 esc 执行根本不会停止」)。现在输入框里的被拿走了、上面没有转圈、也没有这句 → 已中断
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-busy .ch-spin').count()), `${who}：刚发就按 Esc：几秒内对话最下面不再转圈 (不再一直当它在跑)`);
     await p.locator('#dInput').fill('');
     // 有排队的话时按 Esc：先按 ↑ 把排队的拿回来再 Esc (不然它停了这一轮马上把排队的发出去)，拿回来的放进下方输入框
     busy = true; fq = '排队乙'; redraw();
@@ -449,6 +467,16 @@ run(async () => {
     await p.keyboard.type('after esc'); await p.keyboard.press('Enter'); await wait(1500);
     ok(got.startsWith('\x1bafter esc') && got.endsWith('\r') && !got.includes('\x15') && await p.locator('#dInput').inputValue() === '', `${who}：按了 Esc 马上又发一句：照常发出去，没被拿走: ${JSON.stringify(got)}`);
     add(U('after esc'));
+    // 回答到一半按 Esc：它在输入框上面写「⎿  Interrupted · What should Claude do instead?」、不报事件 → 不再转圈 (在跑的时候一直转圈)
+    busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: 'after esc' });
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
+    const i0 = await p.locator('.term.active .ch-busy .ch-spin').count();
+    await wait(2000);
+    const i1 = await p.locator('.term.active .ch-busy .ch-spin').count();
+    busy = false; intr = true; redraw();
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 5000).catch(() => {});
+    ok(i0 === 1 && i1 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()), `${who}：回答到一半按 Esc (它写了 Interrupted、不报事件)：不再转圈；在跑的时候 (屏幕上在转圈) 一直转圈: ${JSON.stringify({ i0, i1 })}`);
+    intr = false; redraw();
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -520,6 +548,15 @@ run(async () => {
     const sbs = await stx();
     ok(sbs?.length === 4 && /Opus/.test(sbs[0]), `${who}：输入框里打了 / (下面是命令列表)：状态栏留着上一次的，不把命令列表当成状态栏: ${JSON.stringify(sbs)}`);
     slashT = null; statusL = []; redraw(); await wait(500);
+    // Windows 主机上 Claude Code 的输入框前面是「>」(它在 Windows 上用 > 代替 ❯；项目负责人 2026-11-28「连接主机老是出现这个东西，我没有触发 / 命令」
+    // 「连接的 win 主机没有显示状态栏」：以前认不出输入框，一直当成开着 /config 那种界面、出黄框，状态栏也读不到)
+    ptr = '>'; statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K)']; redraw(); await wait(1200);
+    const wv = { wait: await p.locator('.term.active .ch-wait').count(), st: await stx() };
+    ok(!wv.wait && JSON.stringify(wv.st) === JSON.stringify(['◆ Opus 5.5 (200K)', '⏵⏵ auto mode on (shift+tab to cycle)']), `${who}：输入框前面是「>」(Windows)：不当成开着界面，状态栏照样有: ${JSON.stringify(wv)}`);
+    // 打了 /exit、它回了「⎿ Goodbye!」还没退干净 (Windows 上退出慢)：不当成开着界面
+    exitT = true; redraw(); await wait(1200);
+    ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：打了 /exit、屏幕停在「⎿ Goodbye!」：不当成开着界面`);
+    exitT = false; ptr = '❯'; statusL = []; redraw(); await wait(500);
 
     // 对话模式下改窗口大小：终端不改行数 (主机上没收到改大小)
     const wc0 = wc;
@@ -761,6 +798,17 @@ run(async () => {
       ok(await shown(q, '.term.active .chat') && !noticeQ && got.startsWith('from desk') && got.endsWith('\r') && !(await q.locator('#dInput').inputValue()),
         `${who} 在用、电脑显示着对话：没有占用提示，下方输入框直接发出去了: ${JSON.stringify(got)}`);
       ok(wc === wc1 && !(await p.locator('.term.active .owner-notice').count()), `${who}：电脑发了消息，手机还是使用者 (没被锁)，终端没改大小 (${wc - wc1} 次)`);
+      // 手机换成终端看、窗口变高 (终端是手机的大小，行数变多了)：电脑上显示着对话、藏着的终端跟着它的行列 (以前一直是原来的行列，
+      // 按手机的行列画的在这里画乱：状态栏多出一截横线、显示不全，认不出输入框当成开着界面；项目负责人 2026-11-28 截图)
+      await p.tap('#mobileBar .mkeys button[data-k=cli]'); await wait(500);
+      await p.setViewportSize({ width: 412, height: 1200 }); await wait(1200);
+      redraw(); await wait(1500);
+      const pr = await p.evaluate(() => document.querySelectorAll('.term.active .xterm-rows > div').length);
+      const qs = await q.evaluate(() => ({ wait: !!document.querySelector('.term.active .ch-wait'),
+        st: [...(document.querySelector('.term.active .ch-status')?.children || [])].map((d) => d.textContent) }));
+      ok(wc > wc1 && !qs.wait && qs.st.join('|') === '⏵⏵ auto mode on (shift+tab to cycle)',
+        `手机 (在用) 的终端变高了 (${pr} 行)：电脑上藏着的终端跟着它的行列，状态栏完整、不当成开着界面: ${JSON.stringify(qs)}`);
+      await p.setViewportSize({ width: 412, height: 839 }); await wait(600); await p.tap('#mInput'); await wait(800);
       await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
       ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
       await ctx2.close();

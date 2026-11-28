@@ -167,6 +167,7 @@
       chatBuild(s);
       s.chatEl.classList.remove('hidden');
       s.box.classList.add('chat-hide');
+      chatSyncSize(s); // 别的设备在用：藏着的终端照它的行列排 (见 42-owner.js)
       if (s.reconnectBtn) $('.ch-main', s.chatEl).appendChild(s.reconnectBtn);
       chatRenderAll(s);
       if (active === s && wasFocus) chatFocus(s); // 光标在终端里 (连按两下 Alt 切过去的)：终端藏起来了，回到下方输入框
@@ -657,7 +658,7 @@
     // 输入框那一行：上下都是横线 (列表里选中的那项「❯ /config」也紧挨着输入框下面那条横线，下面却不是横线)；找不到上下都是的，取最上面那个
     const sep = (r) => /^\s*─{8,}/.test(r || '');
     const cand = [];
-    for (let i = Math.max(1, rows.length - 40); i < rows.length; i++) if (/^\s*[❯›]\s*\//.test(rows[i]) && sep(rows[i - 1])) cand.push(i);
+    for (let i = Math.max(1, rows.length - 40); i < rows.length; i++) if (/^\s*[❯›>]\s*\//.test(rows[i]) && sep(rows[i - 1])) cand.push(i);
     const at = cand.find((i) => sep(rows[i + 1])) ?? cand[0] ?? -1;
     if (at < 0) return null;
     const opts = [];
@@ -665,7 +666,7 @@
     for (let i = at + 1; i < rows.length; i++) {
       const r = rows[i];
       if (/^\s*─{8,}/.test(r) || !r.trim()) { if (opts.length) break; continue; }
-      const m = /^\s*([❯›]\s+)?(\/[\w:.-]+(?: \([^)]*\))?)(?:\s{2,}(\S.*))?$/.exec(r);
+      const m = /^\s*([❯›>]\s+)?(\/[\w:.-]+(?: \([^)]*\))?)(?:\s{2,}(\S.*))?$/.exec(r);
       if (m) { if (m[1]) cur = opts.length; opts.push({ c: m[2], d: (m[3] || '').trim() }); continue; }
       if (opts.length && /^\s{8,}\S/.test(r)) { const o = opts[opts.length - 1]; o.d = (o.d + ' ' + r.trim()).trim(); continue; } // 说明折过来的
       break;
@@ -783,13 +784,17 @@
     chatStatusSync(s, A);
     const sg = !bm && A.suggest ? A.suggest(s.term) : '';
     if (sg !== (s.chatSuggest || '')) { s.chatSuggest = sg; if (s === active) chatSuggestSync(); }
-    const w = chatChoice(rows, s.term.cols);
+    const w = chatChoice(rows, s.term.cols, !!s.winHost);
     const waiting = s.srvState?.label === '待选择';
     // 输入框不见了、也不在干活：终端里开着 /config、/model、/resume 这类界面 (斜杠命令打开的，排队的斜杠命令这一轮做完才打开)。
     // 以前对话里什么都不显示，接着发的话都打进了那个界面，看着就是「斜杠命令不成功」(项目负责人「agent 在干活的时候触发 / 命令不成功」)：
     // 显示终端画面 + ↑ ↓ 回车 Esc。连着两次都这样才算 (屏幕正在重画时可能刚好看到一半)
     // Claude Code 退出时打的「Resume this session with: claude --resume …」在最下面：它退出了 (服务端也会认出来，见 lib/status.js 的 claudeExitedOnScreen)，不是界面
-    const gone = /Resume this session with:?\s*\n\s*claude (?:--resume|-r) [\w-]{8,}/.test(rows.filter((r) => r.trim()).slice(-5).join('\n'));
+    // 打了 /exit (或 /quit)、它回了一句「⎿ Goodbye!」这类正在退出 (Windows 上退出慢，钩子的退出事件到之前有一阵屏幕停在这里；项目负责人 2026-11-28 截图) 也不是界面
+    const tail5 = rows.filter((r) => r.trim()).slice(-5);
+    const ex = tail5.findLastIndex((r) => /^\s*[❯>]\s*\/(?:exit|quit)\s*$/.test(r));
+    const gone = /Resume this session with:?\s*\n\s*claude (?:--resume|-r) [\w-]{8,}/.test(tail5.join('\n'))
+      || (ex >= 0 && tail5.length - ex <= 3 && tail5.slice(ex + 1).every((r) => /^\s*⎿/.test(r)));
     const panel = !w && !waiting && !bm && !gone && !!A.inputBox && !!s.chat?.conv?.live && !A.inputBox(rows);
     s.chatPanelN = panel ? (s.chatPanelN || 0) + 1 : 0;
     const snap = () => rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n');
@@ -802,12 +807,14 @@
     if ((s.chatWait || cmdMode?.s === s) && !s.chatHist) chatKeepBottom(s);
   }
   // 屏幕最下面的选择框：「❯」(Codex 是「›」) 指着的那一项 + 同样缩进的几项；更深的缩进是上一项的说明 / 续行。
-  // 输入框那一行 (上下都是横线) 不算；下面要有「Enter to select / ↑↓ to navigate / Esc to cancel」这类提示
-  function chatChoice(rows, cols = 80) {
+  // 输入框那一行 (上下都是横线) 不算；下面要有「Enter to select / ↑↓ to navigate / Esc to cancel」这类提示。
+  // Windows 主机上 Claude Code 指着的是「>」(win，同它的输入框，见 09-agents.js 的 inputBox)
+  function chatChoice(rows, cols = 80, win = false) {
     const n = rows.length, from = Math.max(0, n - 30);
+    const PT = win ? /^(\s*)[❯›>]\s+(\S.*)$/ : /^(\s*)[❯›]\s+(\S.*)$/, PC = win ? /^[❯›>]/ : /^[❯›]/;
     let at = -1, m = null;
     for (let i = n - 1; i >= from; i--) {
-      const x = /^(\s*)[❯›]\s+(\S.*)$/.exec(rows[i]);
+      const x = PT.exec(rows[i]);
       if (!x) continue;
       const sep = (r) => /^\s*[─━╌—-]{6,}/.test(r || '');
       if (sep(rows[i - 1]) && sep(rows[i + 1])) continue; // 输入框
@@ -815,7 +822,7 @@
     }
     if (at < 0) return null;
     const ind = m[1].length, col = ind + 2;
-    const isOpt = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && (x[1].length === col || x[1].length === ind) && !/^[─━╌—-]{6,}/.test(x[2]) && !/^[❯›]/.test(x[2]) ? x[2] : null; };
+    const isOpt = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && (x[1].length === col || x[1].length === ind) && !/^[─━╌—-]{6,}/.test(x[2]) && !PC.test(x[2]) ? x[2] : null; };
     const deeper = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && x[1].length > col ? x[2] : null; };
     const opts = [];
     let top = at;
@@ -831,7 +838,7 @@
       const r = rows[i];
       if (/^\s*[─━╌—-]{6,}/.test(r)) continue; // 中间的分隔线 (Claude 的「Chat about this」上面)
       if (!r.trim()) { if (opts.length && !/^\s+\S/.test(rows[i + 1] || '')) break; continue; }
-      const sel = /^(\s*)[❯›]\s+(\S.*)$/.exec(r);
+      const sel = PT.exec(r);
       if (sel && sel[1].length === ind) { cur = opts.length; opts.push({ t: sel[2].trim(), d: '' }); continue; }
       // 更深的缩进：上一行写满了一行 (终端宽度) 是这一项折过来的，接回去；不然是说明 (选择题选项下面的那行)
       if (deeper(r) != null && opts.length) {
@@ -931,15 +938,15 @@
     setTimeout(() => { send(s, { type: 'data', data: '\x1b' }); armed(); }, 150);
     return true;
   }
-  // Agent 输入框里的字 (上下两条横线中间，「❯ 」后面；多行的接起来)
+  // Agent 输入框里的字 (上下两条横线中间，「❯ 」后面 (Windows 上是「> 」)；多行的接起来)
   function chatAgentInput(rows) {
     const sep = (r) => /^\s*─{8,}/.test(r || '');
     for (let i = rows.length - 2; i > 0; i--) {
       if (!sep(rows[i])) continue;
       let j = i - 1;
       while (j > 0 && !sep(rows[j])) j--;
-      if (j <= 0 || i - j < 2 || !/^\s*❯/.test(rows[j + 1])) continue;
-      const lines = rows.slice(j + 1, i).map((r, k) => (k ? r.replace(/^\s{0,2}/, '') : r.replace(/^\s*❯\s?/, '')).replace(/\s+$/, ''));
+      if (j <= 0 || i - j < 2 || !/^\s*[❯>]/.test(rows[j + 1])) continue;
+      const lines = rows.slice(j + 1, i).map((r, k) => (k ? r.replace(/^\s{0,2}/, '') : r.replace(/^\s*[❯>]\s?/, '')).replace(/\s+$/, ''));
       return { t: lines.join('\n').trim(), n: lines.length };
     }
     return null;
