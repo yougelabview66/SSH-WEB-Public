@@ -213,11 +213,11 @@ run(async () => {
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
     const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
-    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」(v1.86.15 白字)、「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」：
-    // 淡绿底 (主题色 16% 混面板色，一圈淡绿边)、白字
+    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」(v1.86.15 白字)、「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」、
+    // 「发送的消息框颜色再深一点，现在看文字有点看不清」：绿底 (主题色 30% 混面板色，一圈绿边)、白字
     const bubOf = () => p.evaluate(() => {
       const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble'));
-      const pr = document.createElement('div'); pr.style.background = 'color-mix(in srgb, var(--accent) 16%, var(--panel))';
+      const pr = document.createElement('div'); pr.style.background = 'color-mix(in srgb, var(--accent) 30%, var(--panel))';
       document.querySelector('.term.active .chat').appendChild(pr); const want = getComputedStyle(pr).backgroundColor; pr.remove();
       return { bg: b.backgroundColor, want, fg: b.color, term: getComputedStyle(document.querySelector('.term.active .chat')).color, border: b.borderTopStyle + ' ' + b.borderTopWidth };
     });
@@ -225,8 +225,8 @@ run(async () => {
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    ok(bubD.bg === bubD.want && bubD.fg === 'rgb(255, 255, 255)' && bubD.border === 'solid 1px', `${who}：你说的话 (深色主题)：淡绿底白字的气泡，一圈边: ${JSON.stringify(bubD)}`);
-    ok(bub.bg === bub.want && bub.fg === bub.term && bub.border === 'solid 1px', `${who}：你说的话 (浅色主题)：淡绿底，白字看不见，用终端的字色: ${JSON.stringify(bub)}`);
+    ok(bubD.bg === bubD.want && bubD.fg === 'rgb(255, 255, 255)' && bubD.border === 'solid 1px', `${who}：你说的话 (深色主题)：绿底白字的气泡，一圈边: ${JSON.stringify(bubD)}`);
+    ok(bub.bg === bub.want && bub.fg === bub.term && bub.border === 'solid 1px', `${who}：你说的话 (浅色主题)：绿底，白字看不见，用终端的字色: ${JSON.stringify(bub)}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const col = await p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
