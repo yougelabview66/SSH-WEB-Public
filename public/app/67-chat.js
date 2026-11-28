@@ -284,7 +284,8 @@
     el.innerHTML = `<div class="ch-find tsearch hidden"><input type="search" placeholder="在对话里找…" enterkeyhint="search" spellcheck="false" autocomplete="off" autocapitalize="off"><span class="ch-find-n ts-info"></span>
         <button type="button" data-a="fprev" title="上一个">↑</button><button type="button" data-a="fnext" title="下一个">↓</button><button type="button" data-a="fclose" title="关闭" aria-label="关闭">×</button></div>
       <div class="ch-main"><div class="ch-scroll"><div class="ch-list"><div class="ch-more hidden">加载更早的…</div><div class="ch-items"></div><div class="ch-live"></div><div class="ch-pad"></div></div></div>
-        <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>`;
+        <button type="button" class="ls-close ch-bottom hidden" data-a="bottom" title="滚到最新的对话">回到实时画面 ✕</button></div>
+      <div class="ch-status hidden" data-a="stfold" title="Agent 的状态栏 (终端里它输入框下面那几行)：点一下只留第一行 / 全部显示"></div>`;
     s.box.after(el);
     const scroll = s.chatScroll = $('.ch-scroll', el);
     s.chatHist = false; s.chatTop = 0;
@@ -312,7 +313,8 @@
       if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
     }, { passive: true });
     for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
-    el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom')) e.preventDefault(); }); // 不抢下方输入框的焦点
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
+    $('.ch-status', el).classList.toggle('fold', chatStatusFold());
     el.addEventListener('click', (e) => chatClick(s, e));
     $('.ch-find input', el).addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); chatFindGo(s, e.shiftKey ? 1 : -1); } // 回车往旧的找、Shift+回车往新的 (同 CLI 模式的搜索)
@@ -615,7 +617,7 @@
     if (s.chatStream && !liveProc) h += '<div class="ch-item ch-proc live ch-streamrow"><div class="ch-fold"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-proc-t">执行过程</span><span class="ch-proc-now"></span></div></div>';
     // 最下面一行：正在干活 (转圈 + 中文的用时、token) + 右边现在的模式 (顶上那条去掉以后放这里；闲着也写模式)。
     // 字 (每秒都在变) 只换字，不整块重画 (见下面)
-    const mode = c?.conv?.live ? s.chatModeText || '' : '';
+    const mode = c?.conv?.live && !(s.chatStatusHtml && !chatStatusFold()) ? s.chatModeText || '' : '';
     if (busy || mode) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
@@ -698,6 +700,64 @@
     c.pending.splice(i, 1);
   }
 
+  // ---- 状态栏 (项目负责人 2026-11-28「参考 claude code 状态栏，在现在的对话模式快捷键上方显示一个状态栏」)：
+  // 终端里 Agent 输入框下面那几行 (Claude Code：settings.json 的 statusLine 配的命令打出来的、「⏵⏵ auto mode on」那一行、右边的提示，
+  // 见 09-agents.js 的 status) 照终端里的颜色、粗细画在对话最下面 (手机按键栏、电脑下方输入栏的上面)。
+  // 读不到 (要你选、开着 /config 这类界面、打了 / 弹着命令列表) 时留着上一次的；Agent 退出了不显示。点一下只留第一行，再点全部显示 (每台设备记住)
+  function chatStatusFold() { try { return localStorage.getItem('sshweb.chatStatusFold') === '1'; } catch { return false; } }
+  function chatStatusSync(s, A) {
+    const el = s.chatEl && $('.ch-status', s.chatEl);
+    if (!el) return;
+    let h = s.chatStatusHtml || '';
+    if (!s.chat?.conv?.live || !A.status) h = '';
+    else { const ys = A.status(s.term); if (ys) h = chatTermRows(s.term, ys); }
+    s.chatStatusHtml = h;
+    if (el._h === h) return;
+    el._h = h;
+    el.innerHTML = h;
+    el.classList.toggle('hidden', !h);
+  }
+  // 终端第 ys 行 (屏幕上的) → HTML：字的颜色、底色、粗体、淡色、斜体、下划线、反色照终端的；几行共同的缩进去掉
+  const ANSI16 = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', // xterm.js 默认的
+    '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec'];
+  function chatAnsiColor(term, i) {
+    const c = term._core?._themeService?.colors?.ansi?.[i]?.css; // 终端现在用的色板 (主题里配的)
+    if (c) return c;
+    if (i < 16) return ANSI16[i];
+    if (i >= 232) { const v = (i - 232) * 10 + 8; return `rgb(${v},${v},${v})`; }
+    const n = i - 16, f = (x) => (x ? x * 40 + 55 : 0);
+    return `rgb(${f(Math.floor(n / 36))},${f(Math.floor(n / 6) % 6)},${f(n % 6)})`;
+  }
+  function chatTermRows(term, ys) {
+    const b = term.buffer.active, cell = b.getNullCell();
+    const color = (rgb, pal, v) => (rgb ? '#' + v.toString(16).padStart(6, '0') : pal ? chatAnsiColor(term, v) : '');
+    const rows = ys.map((y) => { // 一格一项 (中文、emoji 的后半格跳过)：字、样式、是不是空格
+      const line = b.getLine(b.baseY + y), cells = [];
+      for (let x = 0; line && x < line.length; x++) {
+        line.getCell(x, cell);
+        if (!cell.getWidth()) continue;
+        const ch = cell.getChars() || ' ';
+        let fg = color(cell.isFgRGB(), cell.isFgPalette(), cell.getFgColor()), bg = color(cell.isBgRGB(), cell.isBgPalette(), cell.getBgColor());
+        if (cell.isInverse()) [fg, bg] = [bg || 'var(--term-bg)', fg || 'var(--term-fg)'];
+        const st = (fg ? `color:${fg};` : '') + (bg ? `background:${bg};` : '') + (cell.isBold() ? 'font-weight:700;' : '') + (cell.isDim() ? 'opacity:.6;' : '')
+          + (cell.isItalic() ? 'font-style:italic;' : '') + (cell.isUnderline() ? 'text-decoration:underline;' : '') + (cell.isInvisible() ? 'visibility:hidden;' : '');
+        cells.push({ ch, st, blank: !ch.trim() && !bg });
+      }
+      const lead = cells.findIndex((c) => !c.blank), end = cells.findLastIndex((c) => !c.blank) + 1;
+      return lead < 0 ? null : { cells, lead, end };
+    });
+    const cut = Math.min(...rows.map((r) => (r ? r.lead : Infinity)));
+    return rows.map((r) => {
+      let h = '', seg = null;
+      const flush = () => { if (seg) h += seg.st ? `<span style="${seg.st}">${esc(seg.t)}</span>` : esc(seg.t); };
+      for (const c of r ? r.cells.slice(cut, r.end) : []) {
+        if (seg?.st === c.st) seg.t += c.ch; else { flush(); seg = { st: c.st, t: c.ch }; }
+      }
+      flush();
+      return `<div>${h || ' '}</div>`;
+    }).join('');
+  }
+
   // ---- 从终端屏幕上读：在干活的那一行、模式、要你选的选项
   function chatScanSoon(s) {
     if (s.chatScanT) return;
@@ -720,6 +780,7 @@
     const flat = (t) => String(t || '').replace(/[\s*_`#>-]+/g, '');
     s.chatStream = live && !(lastText?.k === 'text' && flat(lastText.t).startsWith(flat(live).slice(0, 20))) ? live : '';
     s.chatModeText = A.mode ? A.mode(rows.slice(-6).join('\n')) : '';
+    chatStatusSync(s, A);
     const sg = !bm && A.suggest ? A.suggest(s.term) : '';
     if (sg !== (s.chatSuggest || '')) { s.chatSuggest = sg; if (s === active) chatSuggestSync(); }
     const w = chatChoice(rows, s.term.cols);
@@ -816,6 +877,12 @@
       if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
       if (open && it?.agent) chatSubLoad(s, it.agent);
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
+    else if (a === 'stfold') {
+      const f = !chatStatusFold();
+      try { localStorage.setItem('sshweb.chatStatusFold', f ? '1' : ''); } catch {}
+      for (const x of sessions) { if (x.chatEl) $('.ch-status', x.chatEl).classList.toggle('fold', f); }
+      for (const x of sessions) if (x.chatView) chatRefreshLive(x);
+    }
     else if (a === 'img' && item) { // 点开你说的话里的图片：问服务端要 (见 lib/session/chat.js 的 chatImg)
       (s.chatImgs ||= new Map()).set(item.dataset.id, 'loading');
       send(s, { type: 'chat-img', id: item.dataset.id });

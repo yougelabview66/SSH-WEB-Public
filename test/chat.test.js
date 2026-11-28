@@ -48,6 +48,7 @@ let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
 let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
+let statusL = [], helpOn = false; // 状态栏 (settings.json 的 statusLine 配的命令打出来的几行，画在输入框下面)；按了 ? 的快捷键说明
 let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
@@ -70,7 +71,8 @@ function draw(st) {
     bottom.push('─'.repeat(cols), '❯ ' + slashT, '─'.repeat(cols));
     SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
   } else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
-  else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? '❯\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
+  else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? '❯\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
+    : [...statusL, '  ⏵⏵ auto mode on (shift+tab to cycle)']));
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
@@ -208,6 +210,9 @@ run(async () => {
     ok(users.at(-1) === '看一下目录然后写个文件', `${who}：你说的话在右边的气泡里: ${users.at(-1)}`);
     const rad = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-user .ch-bubble')); return [b.borderTopLeftRadius, b.borderTopRightRadius, b.borderBottomRightRadius, b.borderBottomLeftRadius].join(); });
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
+    // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：实色的蓝底白字
+    const bub = await p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color }; });
+    ok(bub.bg === 'rgb(29, 91, 216)' && bub.fg === 'rgb(255, 255, 255)', `${who}：你说的话：蓝底白字的气泡: ${JSON.stringify(bub)}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     const col = await p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
@@ -296,6 +301,8 @@ run(async () => {
     await p.keyboard.type('hello chat'); await p.keyboard.press('Enter'); await wait(800);
     ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：下方输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
     ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('#dInput').inputValue() === '', `${who}：发出去后输入框清空、对话里先显示一条还没进对话记录的`);
+    const pb = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-user.pending .ch-bubble'), c = getComputedStyle(b); return { op: c.opacity, fg: c.color, bg: c.backgroundColor }; });
+    ok(pb.op === '1' && pb.fg === 'rgb(255, 255, 255)' && pb.bg !== 'rgb(29, 91, 216)', `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
     add(U('hello chat'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
@@ -320,7 +327,7 @@ run(async () => {
     spin = '4s'; redraw(); await wait(600);
     const bz = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-busy'); return { mark: b?.dataset.mark, t: b?.textContent }; });
     ok(bz.mark === '1' && /4 秒/.test(bz.t), `${who}：正在干活那一行的字变了只换字 (同一个元素): ${JSON.stringify(bz)}`);
-    ok(/^运行中 · 4 秒 · ↓ 1\.2k tokens/.test(bz.t) && /自动模式$/.test(bz.t), `${who}：那一行写成中文 (运行中 · 用时 · token)，右边是现在的模式: ${JSON.stringify(bz.t)}`);
+    ok(/^运行中 · 4 秒 · ↓ 1\.2k tokens/.test(bz.t) && !/模式/.test(bz.t), `${who}：那一行写成中文 (运行中 · 用时 · token)；模式在下面的状态栏里，这里不再写: ${JSON.stringify(bz.t)}`);
     // 正在写的回复 (还没记进会话文件)：写在干活中那一轮折叠那一行 (一行，最新写的那几个字)，记进来了换成真的折叠那一行，高度不变
     // (项目负责人「执行过程过程显示下方会突然出文字，之后又消失，造成界面文字一会上移一会下移」：以前整段显示在下面)
     add(U('写一段长的'));
@@ -481,6 +488,38 @@ run(async () => {
     const ph2 = await p.locator('#dInput').getAttribute('placeholder');
     ok(!/跑一下测试/.test(ph2), `${who}：它输入框里是打的字 (不是淡色)：不算预测，提示字换回来: ${JSON.stringify(ph2)}`);
     sugg = ''; redraw(); await wait(500);
+    // 状态栏 (项目负责人「参考 claude code 状态栏，在现在的对话模式快捷键上方显示一个状态栏」)：终端里输入框下面那几行照终端的颜色画在对话最下面
+    const stx = () => p.evaluate(() => { const e = document.querySelector('.term.active .ch-status'); return e && !e.classList.contains('hidden') ? [...e.children].map((d) => d.textContent) : null; });
+    const sb0 = await stx();
+    ok(JSON.stringify(sb0) === JSON.stringify(["⏵⏵ auto mode on (shift+tab to cycle)"]), `${who}：状态栏：它输入框下面那一行 (缩进去掉): ${JSON.stringify(sb0)}`);
+    statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K) · \x1b[1mhigh\x1b[22m', '  📁  /data/项目', '  Context \x1b[32m▬▬▬▬\x1b[90m▭▭▭▭\x1b[0m  35%']; redraw();
+    await waitFor(p, () => document.querySelector('.term.active .ch-status')?.children.length === 4, null, 4000).catch(() => {});
+    const stv = () => p.evaluate(() => {
+      const e = document.querySelector('.term.active .ch-status'), r = e.getBoundingClientRect(), d = document.getElementById('deskBar').getBoundingClientRect(), sc = document.querySelector('.term.active .ch-scroll').getBoundingClientRect();
+      const span = (t) => [...e.querySelectorAll('span')].find((x) => x.textContent.includes(t));
+      return { rows: [...e.children].filter((x) => x.offsetHeight).map((x) => x.textContent), h: Math.round(r.height), above: r.bottom <= d.top + 1 && d.top - r.bottom < 12 && sc.bottom <= r.top + 1,
+        c214: span('Opus') && getComputedStyle(span('Opus')).color, bold: span('high') && getComputedStyle(span('high')).fontWeight,
+        fs: parseFloat(getComputedStyle(e).fontSize), term: +document.getElementById('fontLabel').textContent, mode: document.querySelector('.term.active .ch-mode')?.textContent || '' };
+    });
+    const sbv = await stv();
+    ok(sbv.rows.join('|') === '◆ Opus 5.5 (200K) · high|📁  /data/项目|Context ▬▬▬▬▭▭▭▭  35%|⏵⏵ auto mode on (shift+tab to cycle)' && sbv.above,
+      `${who}：状态栏：它配的几行都在，在对话最下面、下方输入框上面: ${JSON.stringify(sbv)}`);
+    ok(sbv.c214 === 'rgb(255, 175, 0)' && sbv.bold === '700' && sbv.fs === sbv.term, `${who}：状态栏：颜色、粗体照终端的，字和终端一样大: ${JSON.stringify(sbv)}`);
+    ok(sbv.mode === '', `${who}：状态栏里有模式那一行了：对话最下面不再写一遍模式: ${JSON.stringify(sbv.mode)}`);
+    await p.locator('#dInput').click();
+    await p.click('.term.active .ch-status'); await wait(300);
+    const sbf = await stv();
+    ok(sbf.rows.length === 1 && /^◆ Opus 5\.5/.test(sbf.rows[0]) && sbf.h < sbv.h / 2 && /模式$/.test(sbf.mode) && await p.evaluate(() => localStorage.getItem('sshweb.chatStatusFold') === '1' && document.activeElement?.id === 'dInput'),
+      `${who}：点一下状态栏：只留第一行 (模式写回对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
+    await p.click('.term.active .ch-status'); await wait(300);
+    ok((await stv()).rows.length === 4, `${who}：再点一下：全部显示`);
+    helpOn = true; redraw(); await wait(600); helpOn = false;
+    const sbq = await stx();
+    ok(sbq?.length === 4 && /Opus/.test(sbq[0]), `${who}：按了 ? (输入框下面是快捷键说明)：状态栏留着上一次的: ${JSON.stringify(sbq)}`);
+    slashT = '/co'; redraw(); await wait(600);
+    const sbs = await stx();
+    ok(sbs?.length === 4 && /Opus/.test(sbs[0]), `${who}：输入框里打了 / (下面是命令列表)：状态栏留着上一次的，不把命令列表当成状态栏: ${JSON.stringify(sbs)}`);
+    slashT = null; statusL = []; redraw(); await wait(500);
 
     // 对话模式下改窗口大小：终端不改行数 (主机上没收到改大小)
     const wc0 = wc;
@@ -626,6 +665,12 @@ run(async () => {
     await p.evaluate(() => { const m = document.getElementById('mInput'); m.textContent = ''; m.dispatchEvent(new Event('input', { bubbles: true })); });
     sugg = ''; redraw(); await wait(600);
     ok(!/提交推送/.test(await p.evaluate(() => document.getElementById('mInput').dataset.placeholder)), `${who}：没有预测了：提示字换回原来的`);
+    // 状态栏在按键栏上面
+    const ms = await p.evaluate(() => {
+      const e = document.querySelector('.term.active .ch-status'), r = e?.getBoundingClientRect(), k = document.querySelector('#mobileBar .mkeys').getBoundingClientRect();
+      return e && { rows: [...e.children].map((x) => x.textContent), above: r.height > 0 && r.bottom <= k.top + 1 && k.top - r.bottom < 6, fs: parseFloat(getComputedStyle(e).fontSize), term: +document.getElementById('fontLabel').textContent, w: r.right - r.left <= innerWidth };
+    });
+    ok(ms && ms.rows.join('|') === '⏵⏵ auto mode on (shift+tab to cycle)' && ms.above && ms.fs === ms.term && ms.w, `${who}：状态栏在按键栏上面，字和终端一样大: ${JSON.stringify(ms)}`);
     // 搜索 (⋯ 更多 → 搜索历史)：手机上搜索框开着时状态卡片藏起来 (同 CLI 模式)
     await p.evaluate(() => document.getElementById('btnSearch')?.click()); await wait(300);
     ok(await shown(p, '.term.active .ch-find') && !(await shown(p, '#hostFloat')), `${who}：搜索框打开，状态卡片藏起来`);

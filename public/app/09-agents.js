@@ -145,6 +145,30 @@
         }
         return '';
       },
+      // 状态栏：输入框下面那条横线往下、有字的那几行 (settings.json 里 statusLine 配的命令打出来的、「⏵⏵ auto mode on」那一行、右边的提示)，
+      // 真的 2.1.319 实测：横线下面先是 statusLine 的几行 (缩进两格，没写颜色的字它画成 246 号灰色，第一行右边可能有「◐ medium · /effort」这种提示)，
+      // 最后一行是模式 (「⏸ manual mode on」「⏵⏵ accept edits on (shift+tab to cycle)」)；干活时一样
+      // 返回屏幕上的行号 (见 67-chat.js 的 chatStatusSync)。不知道的时候返回 null (显示上一次的)：输入框不在 (要你选、开着 /config 这类界面)、
+      // 输入框里打了 / 或 @ (下面是命令 / 文件列表)、下面行太多 (按 ? 开着的快捷键说明)
+      status(term) {
+        const b = term.buffer.active, str = (y) => b.getLine(b.baseY + y)?.translateToString(true) || '';
+        const sep = (y) => /^\s*─{8,}/.test(str(y));
+        for (let y = term.rows - 2; y > 0; y--) {
+          const m = /^\s*❯(?:[  ](.*))?$/.exec(str(y));
+          if (!m || !sep(y - 1)) continue;
+          if (/^\s*[/@]/.test(m[1] || '')) return null;
+          let z = y + 1;
+          while (z < term.rows && !sep(z)) z++; // 输入框里的字折成好几行
+          if (z >= term.rows) return null;
+          const ys = [];
+          for (let k = z + 1; k < term.rows; k++) ys.push(k);
+          while (ys.length && !str(ys.at(-1)).trim()) ys.pop();
+          while (ys.length && !str(ys[0]).trim()) ys.shift();
+          // 按 ? 开着的快捷键说明 (2.1.319 实测 12 行：「! for shell mode」「/ for commands」…) 不是状态栏
+          return ys.length > 12 || ys.some((k) => /^\s*(! for (shell|bash) mode|\/ for commands)\b/.test(str(k))) ? null : ys;
+        }
+        return null;
+      },
     },
     codex: { busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
   };

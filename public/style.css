@@ -1079,9 +1079,13 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
 /* 你说的话：右边的气泡 */
 .ch-user { display: flex; justify-content: flex-end; }
+/* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
+   刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
+.chat { --bubble-bg: #1d5bd8; --bubble-fg: #ffffff; }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap;
-  background: color-mix(in srgb, var(--accent) 16%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); }
-.ch-user.pending .ch-bubble { opacity: .65; }
+  background: var(--bubble-bg); color: var(--bubble-fg); }
+.ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
+.ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--term-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */
 .ch-user.queued { align-items: center; gap: 6px; }
 .ch-sendnow { flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
@@ -1162,6 +1166,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(13px * var(--chat-k, 1)); margin: 10px 0; }
 .ch-busy .ch-mode { margin-left: auto; font-size: calc(12px * var(--chat-k, 1)); padding: 1px 8px; border-radius: 999px; background: var(--panel2); white-space: nowrap; }
 .ch-busy .ch-mode:empty { display: none; }
+/* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
+   字和终端一样大、一样的字体；点一下只留第一行 (.fold) */
+.ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: calc(14px * var(--chat-k, 1) - 1px); line-height: 1.35;
+  white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.ch-status::-webkit-scrollbar { display: none; }
+.ch-status.hidden, #app.chat-hist .ch-status { display: none; }
+.ch-status.fold > :not(:first-child) { display: none; }
+.ch-status.fold > :first-child::after { content: ' …'; opacity: .6; }
 .ch-busy.idle { margin: 4px 0; }
 /* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
 .ch-item.proc-hide { display: none; }
