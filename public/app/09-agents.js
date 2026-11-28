@@ -115,6 +115,36 @@
       },
       // 屏幕下面有没有它的输入框 (上面一条横线、下一行「❯ 」)：没有 = 开着 /config、/model、/resume 这类界面 (见 67-chat.js 的 chatScan)
       inputBox: (rows) => { const r = rows.slice(-16); return r.some((l, i) => /^\s*❯(\s|$)/.test(l) && /^\s*─{8,}/.test(r[i - 1] || '')); },
+      // 输入框里淡色的预测 (Claude Code 的 prompt suggestion：回答过两轮以后猜你下一句要说什么；刚启动时的示例提示也是这样画的)。
+      // 真的 2.1.319 实测：输入框那一行「❯ 跑一下测试」(❯ 后面是不换行空格 U+00A0)，光标在「❯ 」后面 (盖着第一个字，那个字不是淡色)，后面的字都是淡色 (dim)；
+      // Tab / → 填进它的输入框，Ctrl+U 清掉、打了字又删光会再出来，输入框空着回车什么都不发。有一个不是淡色的字 = 你打的字，不算
+      suggest(term) {
+        const b = term.buffer.active, top = b.baseY, cell = b.getNullCell();
+        const at = (y) => b.getLine(top + y), str = (y) => at(y)?.translateToString(true) || '';
+        for (let y = term.rows - 1; y > 0; y--) {
+          const m = /^(\s*)❯[ \u00a0]/.exec(str(y));
+          if (!m || !/^\s*─{8,}/.test(str(y - 1))) continue;
+          const x0 = m[0].length;
+          if (b.cursorY !== y || b.cursorX !== x0) return '';
+          let dim = 0, own = 0, out = '';
+          for (let yy = y; yy < term.rows && (yy === y || !/^\s*─{8,}/.test(str(yy))); yy++) { // 长的折到下一行的接上
+            const line = at(yy);
+            if (!line) break;
+            for (let x = yy === y ? x0 : 0; x < line.length; x++) {
+              line.getCell(x, cell);
+              if (!cell.getWidth()) continue; // 中文后半格
+              const ch = cell.getChars() || ' ';
+              out += ch;
+              if (yy === y && x === x0) continue; // 光标盖着的
+              if (ch.trim()) { if (cell.isDim()) dim++; else own++; }
+            }
+            out = out.replace(/\s+$/, '') + ' ';
+          }
+          const t = out.replace(/\s+/g, ' ').trim();
+          return dim && !own && !/^Try "/.test(t) ? t : ''; // 刚启动时的示例提示 (Try "edit <filepath> to...") 不是猜的下一句
+        }
+        return '';
+      },
     },
     codex: { busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
   };

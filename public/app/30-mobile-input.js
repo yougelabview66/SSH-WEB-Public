@@ -417,6 +417,11 @@
       return onMobileText();
     }
     const k = b.dataset.k;
+    // 对话模式：输入框空着时 Tab 把 Claude Code 猜的下一句填进来 (见 67-chat.js 的 chatSuggestTake)
+    if (k === 'tab' && !mText() && !mods.shift && !mods.ctrl && !mods.alt && !cmdMode) {
+      const sg = chatSuggestTake(active);
+      if (sg) { setMobileText(sg, sg.length); return onMobileText(); }
+    }
     // 对话模式：↑ / ↓ 翻以前说过的话 (见 67-chat.js 的 chatRecall)
     if ((k === 'up' || k === 'down') && !mods.shift && !mods.ctrl && !mods.alt && chatRecall(active, k, mText())) return;
     // 立即发送 (Claude Code 的 Ctrl+X Ctrl+S)：钩子说这个标签里是不认这两个键的 Agent (见 09-agents.js 的 sendNow)、或 Agent 已退出就不发 ——

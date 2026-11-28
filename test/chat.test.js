@@ -47,6 +47,7 @@ let slashT = null, slashCur = 0; // 输入框里打的 / 命令 (像 Claude Code
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
+let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
 let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
@@ -69,7 +70,7 @@ function draw(st) {
     bottom.push('─'.repeat(cols), '❯ ' + slashT, '─'.repeat(cols));
     SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
   } else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
-  else bottom.push('─'.repeat(cols), '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : '')), '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
+  else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? '❯\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : '❯ ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
@@ -465,6 +466,21 @@ run(async () => {
     ok(got === '\x1b', `${who}：点 Esc 发给终端: ${JSON.stringify(got)}`);
     panelOn = false; redraw(); await wait(800);
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：界面关了 (输入框回来了)：那块收起`);
+    // 消息预测 (项目负责人「对话模式的输入框增加消息预测功能，cli 输入框是有显示的」)：Claude Code 输入框里淡色的那句 → 下方输入框的提示字，
+    // 空着时 Tab 填进来 (不发给终端)；它没了提示字换回来
+    await p.locator('#dInput').fill('');
+    sugg = '跑一下测试'; redraw();
+    await waitFor(p, () => /^跑一下测试/.test(document.getElementById('dInput').placeholder), null, 4000).catch(() => {});
+    const ph = await p.locator('#dInput').getAttribute('placeholder');
+    ok(/^跑一下测试 · Tab 填入$/.test(ph), `${who}：Claude Code 猜的下一句显示成下方输入框的提示字: ${JSON.stringify(ph)}`);
+    await p.locator('#dInput').click();
+    got = ''; await p.keyboard.press('Tab'); await wait(300);
+    ok(await p.locator('#dInput').inputValue() === '跑一下测试' && got === '' && await p.evaluate(() => document.activeElement?.id) === 'dInput', `${who}：空着按 Tab：填进下方输入框，没发给终端: ${JSON.stringify(got)}`);
+    await p.locator('#dInput').fill('');
+    fin = 'x'; redraw(); await wait(600); fin = '';
+    const ph2 = await p.locator('#dInput').getAttribute('placeholder');
+    ok(!/跑一下测试/.test(ph2), `${who}：它输入框里是打的字 (不是淡色)：不算预测，提示字换回来: ${JSON.stringify(ph2)}`);
+    sugg = ''; redraw(); await wait(500);
 
     // 对话模式下改窗口大小：终端不改行数 (主机上没收到改大小)
     const wc0 = wc;
@@ -600,6 +616,16 @@ run(async () => {
     const mtext = () => p.evaluate(() => document.getElementById('mInput').textContent.replace(/\u200b/g, ''));
     got = ''; await p.tap('#mobileBar .mkeys button[data-k=up]'); const m1 = await mtext(); await p.tap('#mobileBar .mkeys button[data-k=down]'); const m2 = await mtext(); await wait(200);
     ok(m1 === 'from phone' && m2 === '' && got === '', `${who}：按键栏 ↑ 翻出上一句「${m1}」，↓ 回到空的，没发给终端: ${JSON.stringify(got)}`);
+    // 消息预测：输入框的提示字是 Claude Code 猜的下一句，按键栏 Tab 填进来
+    sugg = '提交推送'; redraw();
+    await waitFor(p, () => /^提交推送/.test(document.getElementById('mInput').dataset.placeholder), null, 4000).catch(() => {});
+    const mph = await p.evaluate(() => document.getElementById('mInput').dataset.placeholder);
+    got = ''; await p.tap('#mobileBar .mkeys button[data-k=tab]'); await wait(300);
+    const mt = await mtext();
+    ok(mph === '提交推送 · Tab 填入' && mt === '提交推送' && got === '', `${who}：提示字是猜的下一句，按键栏 Tab 填进输入框 (没发给终端): ${JSON.stringify({ mph, mt, got })}`);
+    await p.evaluate(() => { const m = document.getElementById('mInput'); m.textContent = ''; m.dispatchEvent(new Event('input', { bubbles: true })); });
+    sugg = ''; redraw(); await wait(600);
+    ok(!/提交推送/.test(await p.evaluate(() => document.getElementById('mInput').dataset.placeholder)), `${who}：没有预测了：提示字换回原来的`);
     // 搜索 (⋯ 更多 → 搜索历史)：手机上搜索框开着时状态卡片藏起来 (同 CLI 模式)
     await p.evaluate(() => document.getElementById('btnSearch')?.click()); await wait(300);
     ok(await shown(p, '.term.active .ch-find') && !(await shown(p, '#hostFloat')), `${who}：搜索框打开，状态卡片藏起来`);

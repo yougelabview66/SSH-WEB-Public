@@ -65,7 +65,8 @@
   const CMD_PH = ['命令模式：直接输入到终端，Enter 执行，Esc 退出', '命令模式 · Enter 执行 · Esc 退出'];
   const phCtx = document.createElement('canvas').getContext('2d');
   function fitPlaceholder() {
-    const list = cmdMode ? CMD_PH : DESK_PH;
+    const sg = !cmdMode && chatSuggestFor(active); // 对话模式：Claude Code 猜的下一句 (见 67-chat.js 的 chatSuggestSync)
+    const list = cmdMode ? CMD_PH : sg ? [`${sg} · Tab 填入`, sg] : DESK_PH;
     const cs = getComputedStyle(dInput);
     const room = dInput.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
     phCtx.font = cs.font;
@@ -162,6 +163,11 @@
     if (e.key === 'Escape') { e.preventDefault(); if (!md.alt && !inCmd && chatEsc(active)) return; return sendKeys(md.alt ? '\x1b\x1b' : '\x1b'); } // 对话模式：见 67-chat.js 的 chatEsc
     // 对话模式：↑ / ↓ 翻以前说过的话 (见 67-chat.js 的 chatRecall)
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !md.shift && !md.ctrl && !md.alt && chatRecall(active, e.key === 'ArrowUp' ? 'up' : 'down', dInput.value)) { e.preventDefault(); return; }
+    // 对话模式：输入框空着时 Tab / → 把 Claude Code 猜的下一句填进来 (见 67-chat.js 的 chatSuggestTake)
+    if ((e.key === 'Tab' || e.key === 'ArrowRight') && !dInput.value && !md.shift && !md.ctrl && !md.alt && !inCmd) {
+      const sg = chatSuggestTake(active);
+      if (sg) { e.preventDefault(); dInput.value = sg; dInput.setSelectionRange(sg.length, sg.length); active.draft = sg; autosizeDesk(); return; }
+    }
     if (dInput.value) {
       if (e.key === 'Tab') e.preventDefault(); // 有文字时 Tab 不跳走焦点
       return;

@@ -179,7 +179,27 @@
     }
     if (active === s) chatAppClass();
   }
+  // ---- 消息预测 (项目负责人 2026-11-28「对话模式的输入框增加消息预测功能，cli 输入框是有显示的」)：Claude Code 在它的输入框里用淡色字写着
+  // 猜你下一句要说的 (见 09-agents.js 的 suggest)，终端藏着看不到 —— 下方输入框空着时提示字换成它 (后面写「Tab 填入」)，
+  // 空着时按 Tab (电脑上 → 也行，同 Claude Code；手机按键栏的 Tab) 填进下方输入框，改了再发 (不发给终端)
+  function chatSuggestFor(s) { return s?.chatView && !s.chatPeek && !s.chatHist && !s.chatWait ? s.chatSuggest || '' : ''; }
+  function chatSuggestSync() {
+    const sg = chatSuggestFor(active);
+    mInput.dataset.ph0 ??= mInput.dataset.placeholder; // 原来的提示字
+    const ph = sg ? `${sg} · Tab 填入` : mInput.dataset.ph0;
+    if (mInput.dataset.placeholder !== ph) mInput.dataset.placeholder = ph;
+    fitPlaceholder();
+  }
+  // 输入框空着、有预测：返回它 (填进去)
+  function chatSuggestTake(s) {
+    const sg = chatSuggestFor(s);
+    if (!sg || inputLocked(s)) return '';
+    s.chatSuggest = '';
+    chatSuggestSync();
+    return sg;
+  }
   function chatAppClass() {
+    chatSuggestSync();
     $('#app').classList.toggle('chat-on', !!active?.chatView);
     $('#app').classList.toggle('chat-hist', !!(active?.chatView && active.chatHist)); // 往上翻着：下方输入栏藏起来 (同 CLI 模式的历史画面，style.css)
     updateMobileBar();
@@ -700,6 +720,8 @@
     const flat = (t) => String(t || '').replace(/[\s*_`#>-]+/g, '');
     s.chatStream = live && !(lastText?.k === 'text' && flat(lastText.t).startsWith(flat(live).slice(0, 20))) ? live : '';
     s.chatModeText = A.mode ? A.mode(rows.slice(-6).join('\n')) : '';
+    const sg = !bm && A.suggest ? A.suggest(s.term) : '';
+    if (sg !== (s.chatSuggest || '')) { s.chatSuggest = sg; if (s === active) chatSuggestSync(); }
     const w = chatChoice(rows, s.term.cols);
     const waiting = s.srvState?.label === '待选择';
     // 输入框不见了、也不在干活：终端里开着 /config、/model、/resume 这类界面 (斜杠命令打开的，排队的斜杠命令这一轮做完才打开)。
@@ -858,7 +880,7 @@
   function chatTakeBack(s, rows) {
     if (!s.chatEscAt || performance.now() - s.chatEscAt > 4000 || cmdMode?.s === s) return;
     const inp = chatAgentInput(rows);
-    if (!inp?.t || /press up to edit queued/i.test(inp.t)) return;
+    if (!inp?.t || /press up to edit queued/i.test(inp.t) || inp.t === s.chatSuggest) return; // 淡色的预测不是它输入框里的字
     const c = s.chat, b = chatNorm(inp.t);
     const users = c.items.filter((x) => x.k === 'user').slice(-3);
     const same = (t) => { const a = chatNorm(t); return a && (a === b || b.startsWith(a.slice(0, 24)) || a.startsWith(b.slice(0, 24))); };
