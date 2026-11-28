@@ -61,6 +61,9 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   const all = text.split('\n');
   const a1 = A.parse(all.slice(0, 6).join('\n') + '\n', st2), a2 = A.parse(all.slice(6).join('\n'), st2);
   ok(a1.some((x) => x.id === 'toolu_1' && x.st === 'run') && a2.some((x) => x.id === 'toolu_1' && x.st === 'ok'), 'Claude：分两次读，工具的结果在后一次也对得上');
+  // 不是你打的 (斜杠命令自己写进来的，origin.kind 不是 human)：不当成你说的话
+  const nh = A.parse(J({ type: 'user', uuid: 'nh', origin: { kind: 'command' }, message: { role: 'user', content: '## Context Usage' } }) + '\n', { off: 0 });
+  ok(!nh.length, 'Claude：不是你打的 (origin 不是 human) 不显示成你说的话: ' + J(nh));
   // 排队的话 (照真的 2.1.319：在干活时又发 → enqueue 带 content；轮到它 / Ctrl+X Ctrl+S → dequeue 不带 content，紧接着一条 user)
   const q = (op, ts, content) => J({ type: 'queue-operation', operation: op, timestamp: ts, sessionId: 's', ...(content != null && { content }) });
   const st3 = { off: 0 };

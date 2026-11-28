@@ -81,8 +81,15 @@
   // 对话模式 (v1.86.0，见 67-chat.js) 里各 Agent 不一样的：busy = 屏幕上在干活的那一行 (Claude Code 的「✽ Spinning… (12s · ↓ 1.2k tokens)」)，
   // 对话最下面「正在…」后面写它；没写的 Agent 写钩子报的在做什么 / 「运行中」。
   // v1.86.1 起输入用下方输入栏 (同 CLI 模式)，不再列斜杠命令、没有停止按钮；v1.86.2 起去掉顶上那条 (Agent 名字、模式)
+  // mode：屏幕最下面几行里的模式 (Claude Code「⏵⏵ auto mode on」「⏸ manual mode on」)，写在对话最下面那一行的右边
+  const CLAUDE_MODES = { 'auto mode': '自动', 'manual mode': '手动确认', 'accept edits': '自动改文件', 'plan mode': '计划', 'bypass permissions': '不用确认', 'default mode': '默认' };
   const CHAT_AGENTS = {
-    claude: { busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m },
+    claude: {
+      busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
+      mode: (t) => { const m = /(⏵⏵|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
+      // 屏幕下面有没有它的输入框 (上面一条横线、下一行「❯ 」)：没有 = 开着 /config、/model、/resume 这类界面 (见 67-chat.js 的 chatScan)
+      inputBox: (rows) => { const r = rows.slice(-16); return r.some((l, i) => /^\s*❯(\s|$)/.test(l) && /^\s*─{8,}/.test(r[i - 1] || '')); },
+    },
     codex: { busy: /^\s*[•◦·]?\s*(Working.*esc to interrupt.*)$/m },
   };
   const chatAgent = (id) => CHAT_AGENTS[id] || {};

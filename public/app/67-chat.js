@@ -46,10 +46,11 @@
   }
   $('#btnChat')?.addEventListener('click', () => setChatMode(!chatOn));
 
-  // 连上 (attached) 了：开着对话模式就告诉服务端 (断线重连后也要再说一次)
+  // 连上 (attached) 了：开着对话模式就告诉服务端 (断线重连后也要再说一次)。手里已经有对话 (重连、切回前台)：带上是哪一份 (fk)、
+  // 收到第几版 (v)，服务端只补之后新加 / 改过的，不整个重发、重画 (以前每次重连都重发最近 300 条、跳回最底下，往上翻读进来的更早的也没了)
   function chatAttached(s) {
     s.chatMode = chatOn;
-    if (s.chatMode) send(s, { type: 'chat', on: true });
+    if (s.chatMode) send(s, { type: 'chat', on: true, ...(s.chat?.fk && { fk: s.chat.fk, v: s.chat.v || 0 }) });
     chatSync(s);
     if (s === active) updateChatMenu();
   }
@@ -60,12 +61,20 @@
     const c = s.chat ||= { items: [], byId: new Map(), queue: new Map(), conv: null, more: false, none: '', pending: [], open: new Set() };
     if (m.reset) {
       const same = c.conv && m.conv && c.conv.sid === m.conv.sid && c.conv.agent === m.conv.agent && c.conv.file === m.conv.file;
+      // 还是同一个对话 (服务端重读了一遍：服务重启、读的那份扔掉了)：当成补来的，不整个重画 —— 看到哪里还停在哪里、往上翻读进来的还在
+      // (项目负责人「在历史画面滑动手，有时候会自动跳回到实时画面」)
+      if (same && c.items.length) { c.queue = new Map(); m = { ...m, reset: false, more: undefined }; }
+    }
+    if (m.reset) {
+      const same = c.conv && m.conv && c.conv.sid === m.conv.sid && c.conv.agent === m.conv.agent && c.conv.file === m.conv.file;
       c.items = []; c.byId = new Map(); c.queue = new Map(); c.more = !!m.more; c.loadingOlder = false;
       if (!same) { s.chatKeep = false; c.open = new Set(); }
       c.conv = m.conv; c.none = '';
       for (const it of m.items || []) chatPut(c, it);
       if (s.chatEl) chatRenderAll(s);
     }
+    if (m.fk) c.fk = m.fk;
+    if (Number.isInteger(m.v)) c.v = m.v;
     if (m.conv && !m.reset) { const was = c.conv?.live; c.conv = m.conv; if (m.conv.live && !was) s.chatKeep = false; }
     if ('none' in m) c.none = m.none || '';
     if (m.items && !m.reset) {
@@ -74,7 +83,7 @@
         if (it.k === 'queue') { if (!it.gone && !c.queue.has(it.id)) chatDropPending(s, it.t); chatPut(c, it); continue; } // 排队的：画在最下面 (chatRefreshLive)
         const isNew = !c.byId.has(it.id); chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t);
       }
-      if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatToBottom(s); }
+      if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }
     }
     if (m.older) {
       c.loadingOlder = false;
@@ -98,7 +107,7 @@
   function chatOnState(s) {
     // 排队中的那几条 (发的时候 Agent 在干活)：它停下来了还没进对话记录，按平常的算
     if (s.srvState?.cls !== 'run') for (const p of s.chat?.pending || []) if (p.queued) chatPendingTimer(s, p);
-    if (s.chatView) { chatRefreshLive(s); chatScanSoon(s); }
+    if (s.chatView) { chatRefreshLive(s); chatScanSoon(s); const last = $('.ch-items', s.chatEl)?.lastElementChild; if (last) chatFold(s, last); }
   }
 
   // ---- 显示对话还是终端
@@ -214,11 +223,13 @@
     const scroll = s.chatScroll = $('.ch-scroll', el);
     s.chatHist = false; s.chatTop = 0;
     scroll.addEventListener('scroll', () => {
+      if (scroll.scrollTop !== s.chatSetTop) s.chatScrollAt = performance.now(); // 不是自己设的 (手指、惯性、回弹在动)，见 chatKeepBottom
+      s.chatSetTop = -1;
       if (scroll.scrollTop < 300) chatLoadOlder(s);
       chatOnScroll(s);
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
-    new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatToBottom(s); }).observe(scroll);
+    new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatKeepBottom(s); }).observe(scroll);
     // 是不是自己在滑、往哪边 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条。
     // 往哪边 (chatIntent)：'older' = 往前看 (手指往下拖、滚轮往上、PageUp / ↑ / Home)，'newer' = 往新的看，'any' = 鼠标拖滚动条 / 搜索跳过去
     const touched = () => { s.chatUserAt = performance.now(); };
@@ -255,6 +266,7 @@
     const frag = document.createDocumentFragment();
     for (const it of list) frag.appendChild(chatItemEl(s, it));
     box.appendChild(frag);
+    chatFoldAll(s);
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(c.more || s.chatShownFrom > 0));
     chatRefreshLive(s);
     requestAnimationFrame(() => chatToBottom(s));
@@ -265,7 +277,76 @@
     const el = chatItemEl(s, it);
     if (old) old.replaceWith(el);
     else if (isNew) box.appendChild(el);
+    else return;
+    chatFold(s, el);
   }
+  // ---- 执行过程折起来 (项目负责人「agent 执行过程的消息默认搞个大折叠，最后的回复就全部显示」)：
+  // 一轮 = 你说的一句话 (或一条斜杠命令) 之后、下一句之前，一轮做完的「用时」也算结束。这一轮最后连着的几段回复照常显示 (最后的回复)，后面的用时 / 提示也照常；
+  // 前面的工具、思考、中间说的话 (两条以上) 折成一行「执行过程 · N 个工具…」，点开看 (每轮各自记开没开)。还在干活的那一轮折着，那一行写现在在干什么
+  const chatIt = (s, el) => (el?.dataset?.id ? s.chat?.byId.get(el.dataset.id) : null);
+  const chatBound = (it) => !!it && (it.k === 'user' || (it.k === 'sys' && it.sub === 'cmd'));
+  function chatFold(s, el) {
+    if (!el?.parentElement || !s.chat) return;
+    let a = el;
+    if (chatBound(chatIt(s, a))) { a = a.nextElementSibling; if (!a) return; } // 是你说的话：管它后面那一轮
+    else while (a.previousElementSibling && !chatBound(chatIt(s, a.previousElementSibling)) && chatIt(s, a.previousElementSibling)?.k !== 'done') a = a.previousElementSibling;
+    const els = [];
+    let end = null;
+    for (let x = a; x; x = x.nextElementSibling) {
+      if (chatBound(chatIt(s, x))) { end = x; break; }
+      els.push(x);
+      if (chatIt(s, x)?.k === 'done') { end = x; break; } // 一轮做完了
+    }
+    for (const x of els) if (x.classList.contains('ch-proc')) x.remove();
+    const items = els.filter((x) => !x.classList.contains('ch-proc'));
+    let i = items.length;
+    while (i > 0 && /^(done|sys)$/.test(chatIt(s, items[i - 1])?.k || '')) i--; // 最后的用时、提示
+    let j = i;
+    while (j > 0 && chatIt(s, items[j - 1])?.k === 'text') j--; // 最后连着的几段回复
+    const proc = items.slice(0, j);
+    for (const x of items) { x.classList.remove('in-proc', 'proc-hide'); delete x.dataset.pid; }
+    if (proc.length < 2) return;
+    const pid = 'p:' + proc[0].dataset.id, open = s.chat.open.has(pid);
+    const its = proc.map((x) => chatIt(s, x)).filter(Boolean);
+    const n = (k) => its.filter((x) => x.k === k).length;
+    const err = its.filter((x) => x.k === 'tool' && x.st === 'err').length;
+    const live = !end && s.chat.conv?.live && s.srvState?.cls === 'run'; // 还在干活的这一轮
+    const last = its.at(-1);
+    const parts = [n('tool') && `${n('tool')} 个工具`, n('think') && `思考 ${n('think')} 段`, n('text') && `${n('text')} 段说明`, err && `${err} 个出错`].filter(Boolean);
+    const now = live && last ? `正在${last.k === 'tool' ? `：${last.name || last.tool}${last.sum || last.cmd || last.path ? ' ' + (last.sum || last.cmd || last.path) : ''}` : last.k === 'think' ? '思考' : '说明'}` : '';
+    const h = document.createElement('div');
+    h.className = 'ch-item ch-proc' + (open ? ' open' : '') + (live ? ' live' : '') + (err ? ' err' : '');
+    h.dataset.pid = pid;
+    h.innerHTML = `<button type="button" class="ch-fold" data-a="proc"><span class="ch-st">${live ? '<span class="ch-spin"></span>' : err ? '✕' : '✓'}</span>`
+      + `<span class="ch-proc-t">执行过程 · ${parts.join('、')}</span>${now ? `<span class="ch-proc-now">${esc(now)}</span>` : ''}<span class="ch-chev">›</span></button>`;
+    proc[0].before(h);
+    for (const x of proc) { x.classList.add('in-proc'); x.classList.toggle('proc-hide', !open); x.dataset.pid = pid; }
+  }
+  function chatFoldAll(s) {
+    const box = s.chatEl && $('.ch-items', s.chatEl);
+    if (!box?.firstElementChild) return;
+    chatFold(s, box.firstElementChild);
+    for (const x of [...box.children]) {
+      if (chatBound(chatIt(s, x))) chatFold(s, x);
+      else if (chatIt(s, x)?.k === 'done' && x.nextElementSibling) chatFold(s, x.nextElementSibling);
+    }
+  }
+  function chatProcToggle(s, h, open) {
+    if (!h) return;
+    const pid = h.dataset.pid;
+    open ??= !s.chat.open.has(pid);
+    if (open) s.chat.open.add(pid); else s.chat.open.delete(pid);
+    h.classList.toggle('open', open);
+    for (const x of s.chatEl.querySelectorAll(`.ch-items [data-pid="${CSS.escape(pid)}"].in-proc`)) x.classList.toggle('proc-hide', !open);
+  }
+  // 终端状态行 (Claude Code「Spinning… (12s · ↓ 1.2k tokens · esc to interrupt)」、Codex「Working (12s • esc to interrupt)」) 写成中文：运行中 / 思考中 · 用时 · token
+  function chatBusyZh(raw) {
+    const t = /(?:(\d+)h\s*)?(?:(\d+)m\s*)?(\d+)s\b/.exec(raw);
+    const time = t ? `${t[1] ? t[1] + ' 小时 ' : ''}${t[2] ? t[2] + ' 分 ' : ''}${t[3]} 秒` : '';
+    const k = /([↓↑])\s*([\d.,]+\s*[kKmM]?)\s*tokens?/.exec(raw);
+    return [/thinking|thought/i.test(raw) ? '思考中' : '运行中', time, k && `${k[1]} ${k[2].replace(/\s+/g, '')} tokens`].filter(Boolean).join(' · ');
+  }
+
   // 往上翻拿到 / 内存里更早的：插到最上面，看着的那条不动
   function chatPrepend(s, list) {
     const box = $('.ch-items', s.chatEl), sc = s.chatScroll;
@@ -273,6 +354,7 @@
     const frag = document.createDocumentFragment();
     for (const it of list) frag.appendChild(chatItemEl(s, it));
     box.prepend(frag);
+    chatFoldAll(s);
     sc.scrollTop = t0 + (sc.scrollHeight - h0);
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(s.chat.more || s.chatShownFrom > 0));
   }
@@ -392,7 +474,10 @@
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
     const busy = c?.conv?.live && st?.cls === 'run';
-    if (busy) h += `<div class="ch-busy"><span class="ch-spin"></span><span>${esc(s.chatBusyText || st.detail || '运行中')}</span></div>`;
+    // 最下面一行：正在干活 (转圈 + 中文的用时、token) + 右边现在的模式 (顶上那条去掉以后放这里；闲着也写模式)。
+    // 字 (每秒都在变) 只换字，不整块重画 (见下面)
+    const mode = c?.conv?.live ? s.chatModeText || '' : '';
+    if (busy || mode) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     if (cmdMode?.s === s && c?.conv?.live) h += `<div class="ch-wait ch-cmdview"><div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(chatCmdRows(s))}</pre></div>`;
     const w = s.chatWait;
@@ -406,10 +491,14 @@
       h += '</div>';
     }
     if (c?.conv && !c.conv.live) h += '<div class="ch-item ch-sys"><span>— Agent 已退出 —</span></div>';
-    if (live.innerHTML !== h) {
-      live.innerHTML = h;
-      if (!s.chatHist) chatToBottom(s);
-    }
+    // 结构变了才整块换；正在干活那一行只换字。高度变了、在实时画面：贴到最底下 (手指 / 惯性 / 回弹还在动时等它停，见 chatKeepBottom)
+    const h0 = live.offsetHeight;
+    if (live._h !== h) { live._h = h; live.innerHTML = h; }
+    const bt = $('.ch-busy-t', live), btxt = busy ? s.chatBusyText || st.detail || '运行中' : '';
+    if (bt && bt.textContent !== btxt) bt.textContent = btxt;
+    const md = $('.ch-mode', live), mtxt = mode ? `${mode}模式` : '';
+    if (md && md.textContent !== mtxt) md.textContent = mtxt;
+    if (!s.chatHist && live.offsetHeight !== h0) chatKeepBottom(s);
   }
   function chatCmdRows(s) {
     const rows = chatScreen(s), y = s.term.buffer.active.cursorY;
@@ -417,9 +506,12 @@
     while (out.length && !out.at(-1).trim()) out.pop();
     return out.join('\n');
   }
+  // 发出去的话和对话记录里的对上：Agent 可能改了写法 (Claude Code 把图片路径换成「[Image #1]」、长粘贴写成「[Pasted text #1 …]」、空白)，
+  // 去掉这些再比，整句一样或者前 24 个字一样就算 (以前要一字不差，对不上的「已发送」挂一分多钟、和正式那条重复显示)
+  const chatNorm = (t) => String(t || '').replace(/\[(Image|Pasted text)[^\]]*\]/gi, ' ').replace(/(^|\s)\S+\.(png|jpe?g|gif|webp|bmp|heic)(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
   function chatDropPending(s, t) {
-    const c = s.chat;
-    const i = c.pending.findIndex((p) => p.t.trim() === String(t || '').trim());
+    const c = s.chat, b = chatNorm(t);
+    const i = c.pending.findIndex((p) => { const a = chatNorm(p.t); return a === b || (Math.min(a.length, b.length) >= 8 && a.slice(0, 24) === b.slice(0, 24)); });
     if (i < 0) return;
     clearTimeout(c.pending[i].timer);
     c.pending.splice(i, 1);
@@ -439,13 +531,22 @@
     if (!s.chatView) return;
     const A = chatAgent(s.chat?.conv?.agent), rows = chatScreen(s), tail = rows.slice(-15).join('\n');
     const bm = A.busy?.exec(tail);
-    s.chatBusyText = bm ? bm[1].trim() : '';
+    s.chatBusyText = bm ? chatBusyZh(bm[1].trim()) : '';
+    s.chatModeText = A.mode ? A.mode(rows.slice(-6).join('\n')) : '';
     const w = chatChoice(rows, s.term.cols);
     const waiting = s.srvState?.label === '待选择';
-    s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n') } : null);
+    // 输入框不见了、也不在干活：终端里开着 /config、/model、/resume 这类界面 (斜杠命令打开的，排队的斜杠命令这一轮做完才打开)。
+    // 以前对话里什么都不显示，接着发的话都打进了那个界面，看着就是「斜杠命令不成功」(项目负责人「agent 在干活的时候触发 / 命令不成功」)：
+    // 显示终端画面 + ↑ ↓ 回车 Esc。连着两次都这样才算 (屏幕正在重画时可能刚好看到一半)
+    const panel = !w && !waiting && !bm && !!A.inputBox && !!s.chat?.conv?.live && !A.inputBox(rows);
+    s.chatPanelN = panel ? (s.chatPanelN || 0) + 1 : 0;
+    const snap = () => rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n');
+    s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
+      : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null);
+    if (s.chatPanelN === 1) chatScanSoon(s); // 再看一次
     if (s.chatWait && !w) s.chatSnapOpen = true;
     chatRefreshLive(s);
-    if ((s.chatWait || cmdMode?.s === s) && chatAtBottom(s, 200)) chatToBottom(s);
+    if ((s.chatWait || cmdMode?.s === s) && !s.chatHist) chatKeepBottom(s);
   }
   // 屏幕最下面的选择框：「❯」(Codex 是「›」) 指着的那一项 + 同样缩进的几项；更深的缩进是上一项的说明 / 续行。
   // 输入框那一行 (上下都是横线) 不算；下面要有「Enter to select / ↑↓ to navigate / Esc to cancel」这类提示
@@ -490,7 +591,7 @@
       if (t == null || /^(Enter|Esc|↑|Tab)\b|to (select|navigate|cancel|confirm)/i.test(t)) break;
       opts.push({ t: t.trim(), d: '' });
     }
-    const hint = rows.slice(at, Math.min(n, at + 14)).some((r) => /enter to (select|confirm)|to navigate|esc to (cancel|exit)|tab to amend/i.test(r));
+    const hint = rows.slice(at, Math.min(n, at + 14)).some((r) => /enter(\/\S+)? to (select|confirm)|to navigate|esc to (cancel|exit|clear|close|go back)|tab to amend|type to filter/i.test(r));
     // 一定要有提示：对话区里以前说的话也画成「❯ …」，回答里也常有「1. 2.」的列表，光看编号会认错
     if (opts.length < 2 || !hint) return null;
     // 问题：选项上面最近一行有字的 (不是分隔线)
@@ -520,8 +621,9 @@
       const id = item.dataset.id, open = !item.classList.contains('open');
       if (open) s.chat.open.add(id); else s.chat.open.delete(id);
       const it = s.chat.byId.get(id);
-      if (it) item.replaceWith(chatItemEl(s, it));
-    } else if (a === 'copy') {
+      if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
+    } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
+    else if (a === 'copy') {
       const pre = b.closest('pre');
       const code = pre ? [...pre.childNodes].filter((x) => x !== b).map((x) => x.textContent).join('').replace(/\n$/, '') : '';
       const ok = await copyText(code);
@@ -591,7 +693,6 @@
   // 下方输入栏 (按键栏、输入框) 藏起来，右下角「回到实时画面 ✕」(同 CLI 模式的 .ls-close)。回去：点它、电脑上 Esc / End / 直接打字、
   // 往下滑到最底 (输入栏藏起来让出的那段空白也滑过去，同 CLI 历史画面最下面那段空白)
   const chatGap = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight;
-  const chatAtBottom = (s, slack = 60) => { const sc = s.chatScroll; return !sc || chatGap(sc) < slack; };
   function chatOnScroll(s) {
     const sc = s.chatScroll, top = sc.scrollTop, down = top > s.chatTop;
     s.chatTop = top;
@@ -647,7 +748,17 @@
     const sc = s.chatScroll;
     if (!sc) return;
     if (s.chatHist) return chatHistOff(s);
-    sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop;
+    sc.scrollTop = sc.scrollHeight; s.chatTop = s.chatSetTop = sc.scrollTop;
+  }
+  // 在实时画面时跟着到底 (新消息、正在干活那一行变了、对话区变矮)：手指按着、刚滚过 (惯性、回弹还在动) 时先不拉，等停了再贴到底 ——
+  // 以前 Agent 干活时那一行每秒都变、每次都拉一下，往上滑到底回弹的时候跟回弹抢，掉帧 (项目负责人「往上滑回弹的时候，画面有点掉帧」)
+  function chatKeepBottom(s) {
+    if (s.chatHist || !s.chatScroll) return;
+    if (s.chatTouchOn || performance.now() - (s.chatScrollAt || -1e9) < 160) {
+      if (!s.chatKeepT) s.chatKeepT = setTimeout(() => { s.chatKeepT = 0; chatKeepBottom(s); }, 160);
+      return;
+    }
+    if (chatGap(s.chatScroll) > 1) chatToBottom(s);
   }
 
   // ---- 在对话里找 (Ctrl+Shift+F、「⋯ 更多 → 搜索历史」在对话模式下到这里，见 58-term-search.js)
@@ -684,7 +795,9 @@
     if (!el) return;
     const it = s.chat.byId.get(f.hits[f.i]);
     s.chatUserAt = performance.now(); s.chatIntent = 'any'; // 跳过去算自己滑的 (进历史画面)
-    if (it?.k === 'tool' || it?.k === 'think') { s.chat.open.add(it.id); const n = chatItemEl(s, it); el.replaceWith(n); n.classList.add('ch-hit'); n.scrollIntoView({ block: 'center' }); }
-    else { el.classList.add('ch-hit'); el.scrollIntoView({ block: 'center' }); }
+    let hit = el;
+    if (it?.k === 'tool' || it?.k === 'think') { s.chat.open.add(it.id); hit = chatItemEl(s, it); el.replaceWith(hit); chatFold(s, hit); }
+    if (hit.classList.contains('proc-hide')) chatProcToggle(s, s.chatEl.querySelector(`.ch-proc[data-pid="${CSS.escape(hit.dataset.pid)}"]`), true); // 在折起来的执行过程里：展开
+    hit.classList.add('ch-hit'); hit.scrollIntoView({ block: 'center' });
     $('.ch-find-n', s.chatEl).textContent = `${f.i + 1}/${f.hits.length}`;
   }

@@ -1132,6 +1132,18 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 .ch-done { text-align: left; margin-top: 2px; }
 /* 正在干活、要你选的 */
 .ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(13px * var(--chat-k, 1)); margin: 10px 0; }
+.ch-busy .ch-mode { margin-left: auto; font-size: calc(12px * var(--chat-k, 1)); padding: 1px 8px; border-radius: 999px; background: var(--panel2); white-space: nowrap; }
+.ch-busy .ch-mode:empty { display: none; }
+.ch-busy.idle { margin: 4px 0; }
+/* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
+.ch-item.proc-hide { display: none; }
+.ch-proc { margin: 6px 0 4px; }
+.ch-proc .ch-fold { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; margin: 0; }
+.ch-proc .ch-proc-t { white-space: nowrap; }
+.ch-proc .ch-proc-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text); opacity: .8; }
+.ch-proc.err .ch-st { color: var(--danger); }
+.ch-proc:not(.err):not(.live) .ch-st { color: var(--accent); }
+.ch-item.in-proc { padding-left: 10px; border-left: 2px solid var(--border); margin-left: 6px; }
 .ch-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ch-spin .8s linear infinite; flex-shrink: 0; }
 @keyframes ch-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ch-spin { animation-duration: 2.4s; } }

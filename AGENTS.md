@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.6（对话模式：只有往前翻才进历史画面；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.7（对话模式：执行过程折叠、中文状态行和模式、重连只补缺的、回弹不掉帧、斜杠命令界面；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.6）
+## 最近完成（v1.84.37 ~ v1.86.7）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -347,6 +347,14 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 搜索框加 `.tsearch` (同 CLI 模式的搜索框：浮在上面正中间，不占满一行)，`.ts-info`、没找到时 `.none`；手机上搜索框开着时状态卡片藏起来的那条改成 `.tsearch:not(.hidden)`。
   - 测试 chat：电脑上空输入框 ↑↑↓↓ 是「排队的话 / hello chat / 排队的话 / 空」、没发给终端，要你选的时候 ↑ 照常发；搜索框在对话正中间、离顶 8px、不到 500px 宽；手机按键栏 ↑ 翻出上一句、↓ 回到空的，搜索时状态卡片藏起来；滑到底退出后惯性往上挪 8 下不变回历史画面。chat、chatparse、mob、keys、keytouch、btntouch、desk、lspanel、search、lscroll、attach、version 通过 (测试机2 跑到一半又被 instabox 断开，search 在测试机1 上补跑)。
 - v1.86.6：对话模式只有往前翻才进历史画面 (项目负责人 2026-11-28「有时候往上滑也会触发进入历史会话模式，正常往下滑才对」)。`67-chat.js` 记这一下往哪边 (`chatIntent`)：手指最近一段往下挪 / 滚轮往上 / PageUp、↑、Home = 'older'，反过来 = 'newer'，鼠标拖滚动条、搜索跳过去 = 'any'；`chatOnScroll` 要 older / any、而且这一下滚动位置是往上的 (`!down`) 才进。手指往上滑时滚动位置往上跳 (回弹之类，具体是哪种没在真机上确认) 不再进。测试 chat 安卓手机：手指往上滑的同时滚动位置往上跳 400px 不进，手指往下拖进；测试里的滚轮带方向。chat、lscroll、mob、keytouch、version 通过 (测试机1 跑 lscroll，测试机2 有上一轮断开后还在跑的，等它跑完再跑其余的)。
+- v1.86.7：对话模式一批 (项目负责人 2026-11-28 让分析对话模式要优化什么，列了 13 条，说「按照你的计划去修改」：先做 1 回弹掉帧、2 重连跳回最底下、5 发的话对不上，再做 8 工具合并、9 状态行中文、10 模式；中途又提了「agent 在干活的时候触发 / 命令不成功；agent 执行过程的消息默认搞个大折叠，最后的回复就全部显示」「在历史画面滑动手，有时候会自动跳回到实时画面」)。
+  - 回弹掉帧：Agent 干活时状态行每秒变，每次都整块重画最下面、拉到底，跟回弹抢。`chatRefreshLive` 结构变了才换 innerHTML (`live._h`)，状态行 / 模式只换字；跟着到底改成 `chatKeepBottom`：手指按着、最近 160ms 有不是自己设的滚动 (`chatScrollAt`，自己设的记在 `chatSetTop`) 时先不拉，停了再贴到底 (新消息、对话区变矮、要你选的也走这里)。
+  - 重连 / 跳回实时画面：服务端每条新加、改过时记版本号 (`lib/session/chat.js` 的 `chatIds`：f.id、f.seq、f.vers)，快照和补发都带 `fk` / `v`；网页重连时 `chat` 带上 fk / v (`ws.js` 传进 `chatWatch`)，还是这一份就只补版本号更大的。没有网页在看时读到的留 10 分钟 (`chatPark`，以前马上扔掉，手机切后台回来一定从头读、整份重发)。没装钩子时每 15 秒重新找对话文件，找到的还是这个就接着读 (`f.recheck`，以前整份重来)。网页收到同一个对话的整份 (服务重启等) 当成补来的，不整个重画 (保险)。
+  - 发的话对不上：`chatDropPending` 去掉「[Image #…]」「[Pasted text …]」、图片路径、空白再比，整句一样或前 24 个字一样就算。
+  - 执行过程折叠 (代替原计划的「连续工具合并」)：`chatFold` / `chatFoldAll` / `chatProcToggle`，一轮 = 你说的话 / 斜杠命令之后到下一句，或者到「用时」(done) 为止；最后连着的回复 (text) 和之后的用时、提示不折，前面的两条以上折成 `.ch-proc` 一行 (✓ / ✕ / 转圈 + 「执行过程 · N 个工具、思考 N 段、N 段说明、N 个出错」+ 在干活时现在在干什么)，成员 `.in-proc` (左边一条竖线)、折着时 `.proc-hide`；每轮开没开记在 `chat.open` (`p:` + 第一条的 id)。新条目、条目更新、往前翻、点开工具都重算那一轮；搜索命中折着的内容时展开。
+  - 状态行中文 + 模式：`chatBusyZh` (运行中 / 思考中 · N 秒 / N 分 N 秒 · ↓ 1.2k tokens)；Claude Code 的模式 (`09-agents.js` 的 `mode` / `CLAUDE_MODES` 加回来) 写在那一行右边 (`.ch-mode`)，闲着也显示 (`.ch-busy.idle`)。
+  - 斜杠命令：在测试机上用真的 Claude Code 2.1.319 看了，干活时发的斜杠命令会排队 (`queue-operation` enqueue，这一轮做完执行，可以立即发送)；/config、/model 这类打开终端里的界面，对话里以前什么都不显示，接着发的话打进了那个界面。`09-agents.js` 加 `inputBox` (屏幕下面有没有「─── / ❯」的输入框)，`chatScan` 连着两次没有输入框、不在干活、没认出选项时，最下面显示终端画面 + ↑ ↓ 回车 Esc；`chatChoice` 的提示多认「Enter/↓ to select」「Esc to clear / close / go back」「Type to filter」。`lib/agents/claude.js`：type=user 的字符串 `origin.kind` 不是 human、`isVisibleInTranscriptOnly` 的不当成你说的话 (斜杠命令自己写进来的结果，如 /context 的「## Context Usage」；那一行的标记没看全，按这个推断)。
+  - 测试 chat：状态行只换字 (同一个元素)、写成「运行中 · 4 秒 · ↓ 1.2k tokens」、右边「自动模式」；图片路径换成 [Image #1] 照样对上；断线重连 (关掉页面的 WebSocket，断线时写了一条) 不整个重画、还停在看的地方、还在历史画面、新的那条补上了；手指按着时来了新消息先不拉、松开贴到底；执行过程默认折着 (2 个工具、1 段说明)、最后的回复显示、点开看到工具；用时以后又来的算下一轮；/config 这类界面显示终端画面、Esc 发出去、关了收起。chatparse 加了不是你打的不显示。截图看过折叠、状态行、界面。chat、chatparse、mob、keys、keytouch、btntouch、desk、lspanel、search、lscroll、attach、owner、ownerlock、version 两台测试机全部通过。
 - Windows 上第一次打开 OpenCode 会话历史不再等整个数据库拷完：列表走 OpenCode 2 后台服务的接口，历史画面先导出这一条，数据库在后台慢慢拷（v1.84.65）。
 - OpenCode 2 在 Linux 上实测补全：插件新旧版都能加载、状态里写出你说的话和回复、认出打断、「继续」不再把命令打进还没退干净的 OpenCode（v1.84.64）。
 

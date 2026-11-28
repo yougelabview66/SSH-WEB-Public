@@ -42,19 +42,20 @@ add(U('看一下目录然后写个文件'),
   D(1496), J({ type: 'ai-title', aiTitle: '整理目录' }));
 
 // ---- 模拟主机
-let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false; // up：Claude Code 起来了 (之前只画 shell 提示符)
+let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, spin = '3s', panelOn = false; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
   const { rows, cols } = st.size;
   if (!up) return st.write('\x1b[2J\x1b[H$ ');
   const bottom = [];
-  if (busy) bottom.push('✽ Spinning… (3s · esc to interrupt)', '');
+  if (busy) bottom.push(`✽ Spinning… (${spin} · ↓ 1.2k tokens · esc to interrupt)`, '');
   if (prompt) {
     // 第 2 项太长，像 Claude Code 那样按终端宽度在空格处折开，续行缩进到选项文字那里
     const full = '   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab) ' + 'and more words '.repeat(Math.max(0, Math.ceil((cols - 100) / 15)));
     const cut = full.lastIndexOf(' ', cols - 1);
     bottom.push(' Create file', ' a.txt', ' Do you want to create a.txt?', ' ❯ 1. Yes', full.slice(0, cut), '      ' + full.slice(cut + 1).trim(), '   3. No', '', ' Esc to cancel · Tab to amend');
   }
+  else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
   else bottom.push('─'.repeat(cols), '❯ ', '─'.repeat(cols), '  ⏵⏵ auto mode on (shift+tab to cycle)');
   let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
@@ -107,6 +108,9 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
 }).listen(2402, '127.0.0.1');
 
 const SPY = () => {
+  // 记下页面开的 WebSocket (测试里关掉它们 = 断线，见「断线重连」)
+  const W = window.WebSocket; window.__socks = [];
+  window.WebSocket = class extends W { constructor(...a) { super(...a); window.__socks.push(this); } };
   const w = async (t) => { window.__copied = t; };
   try { if (navigator.clipboard) navigator.clipboard.writeText = w; else Object.defineProperty(navigator, 'clipboard', { value: { writeText: w } }); } catch {}
   const g = HTMLCanvasElement.prototype.getContext;
@@ -165,6 +169,15 @@ run(async () => {
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
+    // 执行过程折起来：这一轮的「我先看一下…」、执行命令、改文件折成一行，最后的回复「完成了」照常显示
+    const pv = await p.evaluate(() => {
+      const h = [...document.querySelectorAll('.term.active .ch-proc')].at(-1), fin = [...document.querySelectorAll('.term.active .ch-text')].at(-1);
+      return h && { t: h.textContent, hidden: [...document.querySelectorAll(`.term.active [data-pid="${h.dataset.pid}"].in-proc`)].map((x) => getComputedStyle(x).display === 'none'), fin: fin.textContent.slice(0, 4), finShown: getComputedStyle(fin).display !== 'none' };
+    });
+    ok(pv && /执行过程/.test(pv.t) && /2 个工具/.test(pv.t) && /1 段说明/.test(pv.t) && pv.hidden.length === 3 && pv.hidden.every(Boolean) && pv.fin === '完成了：' && pv.finShown,
+      `${who}：执行过程默认折起来 (2 个工具、1 段说明)，最后的回复照常显示: ${JSON.stringify(pv)}`);
+    await p.locator('.term.active .ch-proc').last().click();
+    ok(await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().isVisible(), `${who}：点开执行过程看到里面的工具`);
     // 改文件：点开看改动 (真行号)
     await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().click();
     const dl = await p.$$eval('.term.active .ch-tool.open .ch-diff .dl', (xs) => xs.map((x) => x.className.replace('dl ', '') + ':' + x.querySelector('.ln').textContent + ':' + x.querySelector('.tx').textContent));
@@ -183,6 +196,8 @@ run(async () => {
     add(R('toolu_9', 'all passed', { stdout: 'all passed', stderr: '' }));
     await waitFor(p, () => !document.querySelector('.term.active .ch-tool.st-run'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-tool.st-run').count()), `${who}：有了结果变成 ✓`);
+    const fin = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].find((x) => x.textContent.startsWith('完成了')); return t && !t.classList.contains('in-proc'); });
+    ok(fin, `${who}：一轮做完 (用时) 以后又来的算下一轮，上一轮最后的回复不被折进去`);
 
     // 下方输入框发消息：照样打进终端 (回车等显示出来再写)，进了对话记录前先显示「已发送」
     got = '';
@@ -194,10 +209,22 @@ run(async () => {
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
 
+    // 发的话被 Agent 改了写法 (图片路径换成 [Image #1])：照样对上，「已发送」那条去掉，不重复显示
+    await p.locator('#dInput').click(); await p.keyboard.type('看看 /tmp/shot.png 这张图'); await p.keyboard.press('Enter'); await wait(600);
+    add(J({ ...base, type: 'user', uuid: 'img1', message: { role: 'user', content: [{ type: 'text', text: '看看 [Image #1] 这张图' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }] } }));
+    await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-user.pending').count()) && /\[Image #1\]/.test((await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1)),
+      `${who}：发的话里的图片路径被换成 [Image #1]：照样对上，「已发送」那条去掉`);
     // 在干活：状态、正在干什么 (终端里的状态行)、停止按钮 = Esc
     busy = true; redraw();
     emit({ hook_event_name: 'UserPromptSubmit', prompt: 'hello chat' }); await wait(1200);
-    ok(/Spinning/.test(await p.locator('.term.active .ch-busy').textContent().catch(() => '')), `${who}：在干活：最下面写终端状态行里的`);
+    ok(/运行中 · 3 秒/.test(await p.locator('.term.active .ch-busy').textContent().catch(() => '')), `${who}：在干活：最下面写终端状态行里的 (中文)`);
+    // 那一行每秒在变：只换字，不整块重画 (以前每次都重画、拉到底，回弹时掉帧)
+    await p.evaluate(() => { document.querySelector('.term.active .ch-busy').dataset.mark = '1'; });
+    spin = '4s'; redraw(); await wait(600);
+    const bz = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-busy'); return { mark: b?.dataset.mark, t: b?.textContent }; });
+    ok(bz.mark === '1' && /4 秒/.test(bz.t), `${who}：正在干活那一行的字变了只换字 (同一个元素): ${JSON.stringify(bz)}`);
+    ok(/^运行中 · 4 秒 · ↓ 1\.2k tokens/.test(bz.t) && /自动模式$/.test(bz.t), `${who}：那一行写成中文 (运行中 · 用时 · token)，右边是现在的模式: ${JSON.stringify(bz.t)}`);
     got = ''; await p.locator('#dInput').press('Escape'); await wait(300);
     ok(got === '\x1b', `${who}：下方输入框里按 Esc = 打断 (同 CLI 模式): ${JSON.stringify(got)}`);
     got = ''; await p.locator('#dInput').press('Shift+Tab'); await wait(300);
@@ -232,7 +259,7 @@ run(async () => {
     got = ''; const rec = [];
     for (const k of ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown']) { await p.keyboard.press(k); rec.push(await p.locator('#dInput').inputValue()); }
     await wait(200);
-    ok(JSON.stringify(rec) === JSON.stringify(['排队的话', 'hello chat', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
+    ok(JSON.stringify(rec) === JSON.stringify(['排队的话', '看看 [Image #1] 这张图', '排队的话', '']) && got === '', `${who}：↑ / ↓ 翻以前说过的话放进下方输入框: ${JSON.stringify(rec)}，没发给终端: ${JSON.stringify(got)}`);
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });
@@ -248,6 +275,15 @@ run(async () => {
     ok(got === '\x1b[B\x1b[B\r', `${who}：点第 3 个：往下两次再回车: ${JSON.stringify(got)}`);
     prompt = false; redraw(); emit({ hook_event_name: 'PostToolUse', tool_name: 'Write' }); await wait(800);
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：确认框没了，按钮也没了`);
+    // 斜杠命令打开的界面 (/config 这类，屏幕上没有输入框了)：对话最下面显示终端画面和 ↑ ↓ 回车 Esc (以前什么都不显示，接着发的话打进了那个界面)
+    panelOn = true; redraw();
+    await p.waitForSelector('.term.active .ch-wait .ch-snap', { timeout: 4000 }).catch(() => {});
+    const pn = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait-q')?.textContent || '', snap: document.querySelector('.term.active .ch-wait .ch-snap')?.textContent || '' }));
+    ok(/终端里打开了一个界面/.test(pn.q) && /Settings/.test(pn.snap), `${who}：终端里开着 /config 这类界面：对话里显示终端画面: ${JSON.stringify(pn)}`);
+    got = ''; await p.locator('.term.active .ch-wait [data-k=esc]').click(); await wait(300);
+    ok(got === '\x1b', `${who}：点 Esc 发给终端: ${JSON.stringify(got)}`);
+    panelOn = false; redraw(); await wait(800);
+    ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：界面关了 (输入框回来了)：那块收起`);
 
     // 对话模式下改窗口大小：终端不改行数 (主机上没收到改大小)
     const wc0 = wc;
@@ -289,6 +325,15 @@ run(async () => {
     }
     const firstU = (await texts(p, '.term.active .ch-items .ch-user .ch-bubble'))[0];
     ok(firstU === '第 1 轮的问题', `${who}：往上翻读到了文件最前面: ${firstU}`);
+    // 断线重连 (手机切后台回来常见)：只补缺的，不整个重画、不跳回最底下，往上翻读进来的还在
+    const before = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); box.firstElementChild.dataset.mark = '1'; return { n: box.children.length, top: sc.scrollTop }; });
+    await p.evaluate(() => window.__socks.forEach((w) => w.close()));
+    add(A([{ type: 'text', text: '断线时写的 RECONNECTED' }]));
+    await wait(800);
+    await waitFor(p, () => /RECONNECTED/.test(document.querySelector('.term.active .ch-items').textContent), null, 10000).catch(() => {});
+    const after = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), box = document.querySelector('.term.active .ch-items'); return { n: box.children.length, top: sc.scrollTop, mark: box.firstElementChild.dataset.mark, rec: /RECONNECTED/.test(box.textContent) }; });
+    ok(after.mark === '1' && after.n === before.n + 1 && Math.abs(after.top - before.top) < 5 && after.rec && !(await shown(p, '#deskBar')),
+      `${who}：断线重连：没有整个重画 (还是原来那些、只多了断线时写的一条)，还停在看的地方、还在历史画面: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     ok(await shown(p, '.term.active .ch-bottom') && /回到实时画面/.test(await p.locator('.term.active .ch-bottom').textContent()) && !(await shown(p, '#deskBar')),
       `${who}：往上翻着 (历史画面)：下方输入框藏起来，右下角「回到实时画面」(同 CLI 模式)`);
     // 搜索：Ctrl+Shift+F 在对话里找
@@ -394,8 +439,18 @@ run(async () => {
     await drag(120); await wait(300);
     ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：手指往下拖：进历史画面`);
     await p.tap('.term.active .ch-bottom'); await wait(400);
+    // 手指按着的时候来了新消息：先不拉到底 (不跟手指 / 回弹抢)，松开后再贴到底
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new TouchEvent('touchstart', { touches: [new Touch({ identifier: 9, target: sc, clientY: 300 })] })); });
+    add(A([{ type: 'text', text: '按着的时候来的 HOLDTEXT ' + 'y'.repeat(200) }]));
+    await waitFor(p, () => /HOLDTEXT/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    await wait(300);
+    const held = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new TouchEvent('touchend', { changedTouches: [new Touch({ identifier: 9, target: sc, clientY: 300 })] })); });
+    await wait(500);
+    const rel = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    ok(held > 20 && rel < 2 && await shown(p, '#mobileBar'), `${who}：手指按着时来了新消息先不拉 (离底 ${held}px)，松开后贴到底 (离底 ${rel}px)`);
     // 不是自己滑的 (弹 / 收输入法时浏览器自己挪了滚动位置)：不进历史画面，还在最底下 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
-    await wait(800); // 点「回到实时画面」以后过了一会儿 (不是它的惯性那一下)
+    await wait(1700); // 点「回到实时画面」、手指松开以后过了一会儿 (不是惯性那一下)
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop -= 400; }); await wait(400);
     const gap0 = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap0 < 5, `${who}：不是自己滑的滚动：不进历史画面，拉回最底下 (离底 ${gap0}px)`);
