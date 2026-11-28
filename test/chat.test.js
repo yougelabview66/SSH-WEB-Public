@@ -237,13 +237,19 @@ run(async () => {
     const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
     ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
-    const col = await p.evaluate(() => {
+    // 字的颜色和终端一样；底色参考 Claude 桌面版 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)：浅色 #faf9f5、深色 #262624，状态栏一样
+    const colOf = () => p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
-      probe.style.cssText = 'background: var(--term-bg); color: var(--term-fg)'; document.body.appendChild(probe);
-      const q = getComputedStyle(probe), r = { bg: c.backgroundColor, fg: getComputedStyle(document.querySelector('.term.active .ch-text')).color, tbg: q.backgroundColor, tfg: q.color };
+      probe.style.cssText = 'color: var(--term-fg)'; document.body.appendChild(probe);
+      const r = { bg: c.backgroundColor, fg: getComputedStyle(document.querySelector('.term.active .ch-text')).color, tfg: getComputedStyle(probe).color, st: getComputedStyle(document.querySelector('.term.active .ch-status')).backgroundColor };
       probe.remove(); return r;
     });
-    ok(col.bg === col.tbg && col.fg === col.tfg, `${who}：对话的底色、字的颜色和终端一样: ${JSON.stringify(col)}`);
+    const col = await colOf();
+    await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
+    const colD = await colOf();
+    await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
+    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(38, 38, 36)' && colD.st === colD.bg && colD.fg === colD.tfg,
+      `${who}：对话的底色是 Claude 桌面版的 (浅色 #faf9f5、深色 #262624，状态栏一样)，字的颜色和终端一样: ${JSON.stringify({ col, colD })}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
@@ -497,9 +503,13 @@ run(async () => {
     const i0 = await p.locator('.term.active .ch-busy .ch-spin').count();
     await wait(2000);
     const i1 = await p.locator('.term.active .ch-busy .ch-spin').count();
+    add(A([{ type: 'tool_use', id: 'toolu_intr', name: 'Bash', input: { command: 'sleep 100' } }])); await wait(600); // 正在跑的命令 (被打断时会话文件里没写结果)
     busy = false; intr = true; redraw();
     await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 5000).catch(() => {});
     ok(i0 === 1 && i1 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()), `${who}：回答到一半按 Esc (它写了 Interrupted、不报事件)：不再转圈；在跑的时候 (屏幕上在转圈) 一直转圈: ${JSON.stringify({ i0, i1 })}`);
+    const spins = await p.evaluate(() => ({ stopped: document.querySelectorAll('.term.active .ch-items .ch-tool.stopped').length,
+      spin: [...document.querySelectorAll('.term.active .chat .ch-spin')].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== 'none').length }));
+    ok(spins.stopped >= 1 && !spins.spin, `${who}：被打断的那条命令 (没有结果) 画成停了 (■)，对话里哪儿都不再转圈: ${JSON.stringify(spins)}`);
     intr = false; redraw();
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();

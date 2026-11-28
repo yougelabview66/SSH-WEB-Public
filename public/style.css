@@ -16,6 +16,7 @@
   --shadow: rgba(0,0,0,.5);
   --term-bg: #000000;
   --term-fg: #e5e7eb;
+  --chat-bg: #262624; /* 对话模式的底色：参考 Claude 桌面版 (深色 #262624，浅色 #faf9f5 在下面浅色那两处) */
   --tab-active-bg: #bfdbfe;
   --tab-active-fg: #1e3a8a;
   --tab-active-bar: #3b82f6;
@@ -34,7 +35,7 @@
     --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
     --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21;
+    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21; --chat-bg: #faf9f5;
     --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
     --dl: #2a78d6; --ul: #eb6834;
@@ -47,7 +48,7 @@
   --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
   --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21;
+  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21; --chat-bg: #faf9f5;
   --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
   --dl: #2a78d6; --ul: #eb6834;
@@ -1056,11 +1057,11 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
    v1.86.4 起跟着变，v1.86.10 起和终端同样大，v1.86.13 起大一号，项目负责人「对话模式的文字大小修改成比设置的大 1 号，就是设置的 cli 的现在是 12，那对话模式就 13」) */
 .term-box.chat-hide { display: none !important; }
 #app.chat-hist #deskBar, #app.chat-hist #mobileBar { display: none; }
-/* 底色、字的颜色和 CLI 模式 (终端) 一样 (v1.86.13，项目负责人「对话模式的背景颜色看文字不容易看见，修改成跟 cli 模式一样的背景颜色」
-   「对话模式文字字体颜色修改成跟 cli 一样的」)：正文用终端的字色，淡一些的字 (工具、提示) 是终端字色调淡一点 (以前用页面的底色、灰字，看不清) */
+/* 字的颜色和 CLI 模式 (终端) 一样 (v1.86.13，项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)：正文用终端的字色，淡一些的字 (工具、提示) 是终端字色调淡一点。
+   底色 v1.86.13 ~ 1.86.23 同终端 (黑 / 白)，v1.86.24 起参考 Claude 桌面版 (--chat-bg：深色 #262624、浅色 #faf9f5，项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」) */
 .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; z-index: 6;
-  --text: var(--term-fg); --muted: color-mix(in srgb, var(--term-fg) 70%, var(--term-bg));
-  background: var(--term-bg); color: var(--term-fg); }
+  --text: var(--term-fg); --muted: color-mix(in srgb, var(--term-fg) 70%, var(--chat-bg));
+  background: var(--chat-bg); color: var(--term-fg); }
 .chat.hidden { display: none; }
 .chat .sp { flex: 1; }
 /* 搜索框：同 CLI 模式的 .tsearch (浮在上面正中间，见 67-chat.js 的 chatBuild)；和主机状态卡片叠在一起时放左边 (chatFindPlace) */
@@ -1093,7 +1094,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
-.ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--term-bg)); }
+.ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */
 .ch-user.queued { align-items: center; gap: 6px; }
 .ch-sendnow { flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
@@ -1136,6 +1137,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-st { width: 14px; text-align: center; flex-shrink: 0; }
 .ch-tool.st-ok .ch-st { color: var(--accent); }
 .ch-tool.st-err .ch-st { color: var(--danger); }
+.ch-tool.stopped .ch-st .ch-spin { display: none; }
+.ch-tool.stopped .ch-st::after { content: '■'; color: var(--muted); font-size: .85em; } /* 这一轮停了还没结果的工具 (按 Esc 打断的) */
 .ch-name { color: var(--text); white-space: nowrap; flex-shrink: 0; }
 .ch-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ch-sum.mono, .ch-cmd, .ch-out, .ch-diff, .ch-snap, .ch-path { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; font-size: calc(12px * var(--chat-k, 1)); }
@@ -1176,7 +1179,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-busy .ch-mode:empty { display: none; }
 /* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
    字和终端一样大、一样的字体；点一下只留第一行 (.fold) */
-.ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
+.ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--chat-bg); color: var(--term-fg);
   font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: calc(14px * var(--chat-k, 1) - 1px); line-height: 1.35;
   white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .ch-status::-webkit-scrollbar { display: none; }

@@ -409,6 +409,9 @@
     }
     const proc = items.slice(0, j);
     for (const x of items) { x.classList.remove('in-proc', 'proc-hide'); delete x.dataset.pid; }
+    // 这一轮不在干活了 (做完、按 Esc 打断了)：还没结果的工具 (被打断时会话文件里可能不写结果) 不再转圈，画成停了 (■)；在后台跑的子 Agent 照旧
+    // (项目负责人「点击 esc agent 停止了，但是对话模式还是显示转圈」)
+    for (const x of items) { const it = chatIt(s, x); if (it?.k === 'tool') x.classList.toggle('stopped', !live && it.st === 'run' && !it.bg); }
     if (proc.length < (live ? 1 : 2)) return;
     const pid = 'p:' + proc[0].dataset.id, open = s.chat.open.has(pid);
     const its = proc.map((x) => chatIt(s, x)).filter(Boolean);
@@ -784,7 +787,7 @@
         if (!cell.getWidth()) continue;
         const ch = cell.getChars() || ' ';
         let fg = color(cell.isFgRGB(), cell.isFgPalette(), cell.getFgColor()), bg = color(cell.isBgRGB(), cell.isBgPalette(), cell.getBgColor());
-        if (cell.isInverse()) [fg, bg] = [bg || 'var(--term-bg)', fg || 'var(--term-fg)'];
+        if (cell.isInverse()) [fg, bg] = [bg || 'var(--chat-bg)', fg || 'var(--term-fg)'];
         const st = (fg ? `color:${fg};` : '') + (bg ? `background:${bg};` : '') + (cell.isBold() ? 'font-weight:700;' : '') + (cell.isDim() ? 'opacity:.6;' : '')
           + (cell.isItalic() ? 'font-style:italic;' : '') + (cell.isUnderline() ? 'text-decoration:underline;' : '') + (cell.isInvisible() ? 'visibility:hidden;' : '');
         cells.push({ ch, st, blank: !ch.trim() && !bg });
