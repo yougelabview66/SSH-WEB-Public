@@ -55,15 +55,19 @@ let streamT = '';
 let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
 // ptr：输入框前面的字 (Windows 上 Claude Code 画「>」)；intr：回答到一半被 Esc 打断；exitT：打了 /exit 还没退干净；
 // modeL：模式那一行；padBelow：输入框、状态栏下面还空着几行 (对话短时画在屏幕中间)
+let onlyStatus = null; // 屏幕上只剩这几行 (没有输入框，也不是界面)
 let ptr = '❯', intr = false, exitT = false, modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)', padBelow = 0;
 let bare = 0; // 重画到一半：1 = 输入框下面什么都还没画，2 = 只画了第一行
 let statusL = [], helpOn = false; // 状态栏 (settings.json 的 statusLine 配的命令打出来的几行，画在输入框下面)；按了 ? 的快捷键说明
+// mouseOn：终端里的程序开了鼠标 (像 tmux)，手指在终端上滑 = 去主机抓 tmux 的历史 (CLI 历史画面)；histDelay：抓历史晚多久回；histReqs：抓了几次
+let mouseOn = false, histDelay = 0, histReqs = 0;
 let tails = 0, stats = 0; // 开过几次 tail -F、SFTP 的 STAT 问了几次 // 正在写的回复 (像 Claude Code 那样画在输入框上面：「● 」开头，下面的行缩进两格)
 const SLASH = [['/config', 'Open settings'], ['/context', 'Visualize current context usage as a', 'colored grid'], ['/compact', 'Free up context by summarizing']]; // up：Claude Code 起来了 (之前只画 shell 提示符)；spin：状态行里的用时
 const shells = new Set();
 function draw(st) {
   const { rows, cols } = st.size;
-  if (!up) return st.write('\x1b[2J\x1b[H$ ');
+  const ms = mouseOn ? '\x1b[?1000h\x1b[?1006h' : '';
+  if (!up) { st.lines = ['$ ']; return st.write(ms + '\x1b[2J\x1b[H$ '); }
   const bottom = [];
   if (streamT) { // 像 Claude Code 那样自己按宽度折行 (中文占两格)
     const wrap = (l) => { const out = []; let cur = '', w = 0; for (const ch of l) { const cw = /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 2 : 1; if (w + cw > cols - 2) { out.push(cur); cur = ''; w = 0; } cur += ch; w += cw; } out.push(cur); return out; };
@@ -91,10 +95,12 @@ function draw(st) {
     bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, '1. [ ] 登录'), '         账号密码', o(1, '2. [ ] 导出'), '         CSV', o(2, '3. [ ] 通知'), '         推送',
       o(3, '4. [ ] Type something'), askCur === 4 ? '❯    Submit' : '     Submit', '─'.repeat(cols), o(5, '5. Chat about this'), '', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel');
   } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
-  else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '');
+  else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '', '  ↓ to navigate · ↑ to switch tabs · Esc to go back'); // 最下面的提示照 2.1.332 实测的 /config
+  else if (onlyStatus) bottom.push(...onlyStatus); // 只剩状态栏那几行 (Windows 上退出 / 重画到一半，项目负责人 2026-11-29 截图)
   else bottom.push('─'.repeat(cols), (sugg && !fin && !fq ? ptr + '\u00a0' + sugg[0] + '\x1b[2m' + sugg.slice(1) + '\x1b[22m' : ptr + ' ' + (fin || (fq ? 'Press up to edit queued messages' : ''))), '─'.repeat(cols), ...(helpOn ? ['  ! for shell mode  double tap esc to clear    ctrl + shift + _ to', '  / for commands    input                      undo', '  @ for file paths  shift + tab to auto-accept ctrl + z to suspend']
     : bare === 1 ? [] : bare === 2 ? statusL.slice(0, 1) : [...statusL, modeL]), ...Array(padBelow).fill(''));
-  let out = '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
+  st.lines = ['● 这是 Claude 画在终端里的回答', ...bottom]; // 屏幕上的字 (抓 tmux 历史时最后一屏就是它)
+  let out = ms + '\x1b[2J\x1b[H● 这是 Claude 画在终端里的回答';
   const top = rows - bottom.length + 1;
   bottom.forEach((l, i) => { out += `\x1b[${top + i};1H${l}`; });
   if (slashT != null) out += `\x1b[${rows};1H`; // 光标不在输入框那一行 (Claude Code 在干活时常这样)
@@ -153,6 +159,13 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
         pump();
         const iv = setInterval(pump, 50);
         ch.on('close', () => clearInterval(iv));
+        return;
+      }
+      // 抓 tmux 的历史 (见 lib/session/remote.js 的 captureTmux；常驻的 sh 通道这里不给开，用临时通道)：前面一些旧输出 + 现在这一屏
+      if (mouseOn && /tmux capture-pane/.test(info.command)) {
+        histReqs++;
+        const scr = ([...shells][0]?.lines || []).map((l) => l.replace(/\x1b\[[\d;]*m/g, ''));
+        setTimeout(() => { ch.write('SSHWEB_TMUXV tmux 3.3a\n' + [...Array.from({ length: 60 }, (_, i) => `更早的终端输出 ${i}`), ...scr].join('\n') + '\n'); ch.exit(0); ch.end(); }, histDelay);
         return;
       }
       ch.exit(1); ch.end();
@@ -231,7 +244,9 @@ run(async () => {
     const srvMode = await p.evaluate(async () => (await (await fetch('/api/settings')).json()).chatMode);
     ok(srvMode === true, `${who}：「⋯ 更多 → 对话模式」打开，记在服务端 (所有设备共用): ${JSON.stringify(srvMode)}`);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')), `${who}：还没有 Agent 时显示终端`);
-    ok(/Agent 启动后显示对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：终端左上角写着对话模式在等 Agent`);
+    const chipAt = await p.evaluate(() => { const c = document.querySelector('.term.active .chat-chip').getBoundingClientRect(), b = document.querySelector('.term.active .term-box').getBoundingClientRect(); return { left: Math.round(c.left - b.left), bottom: Math.round(b.bottom - c.bottom), top: Math.round(c.top - b.top) }; });
+    ok(/Agent 启动后显示对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')) && chipAt.left < 20 && chipAt.bottom >= 0 && chipAt.bottom < 20 && chipAt.top > 200,
+      `${who}：终端左下角写着对话模式在等 Agent (以前在左上角，盖住 shell 提示符): ${JSON.stringify(chipAt)}`);
     up = true; redraw();
     emit({ hook_event_name: 'SessionStart', source: 'startup' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
@@ -275,6 +290,25 @@ run(async () => {
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
+    // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
+    // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)
+    const pre = await p.evaluate(async () => {
+      const sc = document.querySelector('.term.active .ch-scroll'), box = sc.querySelector('.ch-items');
+      sc.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); sc.scrollTop = 3000; // 先进历史画面 (离顶上还远，还不读)，等它排好
+      await new Promise((r) => setTimeout(r, 800));
+      const n0 = box.children.length, T0 = performance.now(), log = [], during = [];
+      sc.addEventListener('scroll', () => log.push('s' + Math.round(performance.now() - T0) + ':' + Math.round(sc.scrollTop)), { passive: true });
+      new MutationObserver(() => log.push('M' + Math.round(performance.now() - T0) + ':' + box.children.length)).observe(box, { childList: true });
+      // 再往顶上滑，每 20 毫秒挪一点 (每一下都真的挪了：同一个位置不发滚动事件)，离顶上不到一屏时开始读
+      for (let y = 1200; y >= 0; y -= 40) { await new Promise((r) => setTimeout(r, 20)); log.push('t' + Math.round(performance.now() - T0) + ':' + y); sc.scrollTop = y; during.push(box.children.length); }
+      const st = sc.getBoundingClientRect().top, id = [...box.children].find((x) => x.dataset.id && x.getBoundingClientRect().bottom > st + 20)?.dataset.id;
+      const pos = () => Math.round(box.querySelector(`[data-id="${CSS.escape(id)}"]`).getBoundingClientRect().top - st);
+      const p0 = pos(), seen = [], t0 = performance.now();
+      while (performance.now() - t0 < 2500) { await new Promise((r) => requestAnimationFrame(r)); seen.push(pos()); }
+      return { log: log.slice(0, 40).join(' '), n0, during: Math.max(...during), n1: box.children.length, p0, moved: seen.filter((v) => Math.abs(v - p0) > 2), more: !document.querySelector('.term.active .ch-more').classList.contains('hidden') };
+    });
+    await p.evaluate(() => document.querySelector('.term.active .ch-bottom:not(.hidden)')?.click()); await wait(400); // 回到实时画面
+    ok(pre.during === pre.n0 && pre.n1 > pre.n0 && !pre.moved.length, `${who}：往上翻到顶、还在滑时读到了更早的：停下来才接上 (${pre.n0} → 滑的时候 ${pre.during} → ${pre.n1} 条)，看着的那条没动: ${pre.log} ${JSON.stringify({ p0: pre.p0, moved: pre.moved.slice(0, 5), more: pre.more })}`);
     // 执行过程折起来：这一轮的「我先看一下…」、执行命令、改文件折成一行，最后的回复「完成了」照常显示
     const pv = await p.evaluate(() => {
       const h = [...document.querySelectorAll('.term.active .ch-proc')].at(-1), fin = [...document.querySelectorAll('.term.active .ch-text')].at(-1);
@@ -472,8 +506,13 @@ run(async () => {
       await waitFor(p, () => /共 40 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 8000).catch(() => {});
       await wait(400);
       const pg = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent, names: [...document.querySelectorAll('.term.active .ch-slash-opts button b')].map((b) => b.textContent),
-        cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')) }));
-      ok(pg.names.length === 40 && pg.names[39] === '/cmd-39' && pg.cur === 0 && slashCur === 0, `${who}：命令一页只画 10 个：在后台读全了 40 个、挪回了第一个: ${JSON.stringify({ q: pg.q, n: pg.names.length, cur: pg.cur, host: slashCur })}`);
+        cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')),
+        vis: (() => { const c = document.querySelector('.term.active .ch-slash-opts button.cur'), b = c?.parentElement; if (!c) return false; const r = c.getBoundingClientRect(), br = b.getBoundingClientRect(); return r.top >= br.top - 1 && r.bottom <= br.bottom + 1; })(),
+        h: Math.round(document.querySelector('.term.active .ch-slash-opts button')?.getBoundingClientRect().height || 0),
+        step: (() => { const bs = document.querySelectorAll('.term.active .ch-slash-opts button'); return bs.length > 1 ? Math.round(bs[1].getBoundingClientRect().top - bs[0].getBoundingClientRect().top) : 0; })() }));
+      // 一行矮一点 (项目负责人 2026-11-29「/ 命令有点偏大，要小一点」；以前一行 37px、隔 43px)
+      ok(pg.h > 0 && pg.h <= 28 && pg.step <= 30, `${who}：命令列表一行矮一点: 高 ${pg.h}px，隔 ${pg.step}px`);
+      ok(pg.names.length === 40 && pg.names[39] === '/cmd-39' && pg.cur === 0 && pg.vis && slashCur === 0, `${who}：命令一页只画 10 个：在后台读全了 40 个、挪回了第一个，列表里看得到它: ${JSON.stringify({ vis: pg.vis, q: pg.q, n: pg.names.length, cur: pg.cur, host: slashCur })}`);
       slashRan = ''; await p.locator('.term.active .ch-slash-opts button').nth(33).click(); await wait(700);
       ok(slashRan === '/cmd-33' && !(await p.locator('.term.active .ch-cmdview').count()), `${who}：点第 34 个：挪过去回车，执行的就是它，命令模式结束: ${JSON.stringify(slashRan)}`);
       slashPage = false; slashT = null; busy = b0; redraw(); await wait(400); }
@@ -688,6 +727,11 @@ run(async () => {
     exitT = true; redraw(); await wait(1200);
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：打了 /exit、屏幕停在「⎿ Goodbye!」：不当成开着界面`);
     exitT = false; ptr = '❯'; statusL = []; redraw(); await wait(500);
+    // 屏幕上只剩状态栏那几行 (没有输入框、也没有界面最下面的「Esc to …」)：不冒黄框 (项目负责人 2026-11-29「没有触发什么命令」就冒出「终端里打开了一个界面」)
+    onlyStatus = ['  ◆ auto[1m] (1M) · xhigh · v2.1.277 → github 最新代码', '  📁  D:\\proj\\AutoMaterialHouse', '  Context ▬▭▭▭▭▭▭▭▭▭▭▭      4%    45K / 1M', '  ►► auto mode on (shift+tab to cycle) · ← 2 agents', ''];
+    redraw(); await wait(1500);
+    ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：屏幕上只剩状态栏 (没有输入框，也不是界面)：不冒「终端里打开了一个界面」的黄框`);
+    onlyStatus = null; redraw(); await wait(500);
 
     // 手机后台 / 点推送回来 (页面冻住过，冻住前连接都关了)：这期间写进会话文件的新消息，回来以后多久显示出来
     // (项目负责人「点击推送的消息进页面的时候，对话模式的界面要很久才能刷新新的消息」)
@@ -707,7 +751,7 @@ run(async () => {
     await p.locator('#dInput').click();
     await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(800);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && await p.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea')) && wc > wc0
-      && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：连按两下 Alt：换成终端、光标在终端里、按现在的大小排了 (改大小 ${wc - wc0} 次)，左上角「回到对话」`);
+      && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：连按两下 Alt：换成终端、光标在终端里、按现在的大小排了 (改大小 ${wc - wc0} 次)，左下角「回到对话」`);
     await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(500);
     ok(await shown(p, '.term.active .chat') && await p.evaluate(() => document.activeElement?.id === 'dInput'), `${who}：再连按两下 Alt：光标回到下方输入框，换回对话`);
 
@@ -794,11 +838,11 @@ run(async () => {
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight; }); await wait(300);
     ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：往下滑到底：回到实时画面`);
 
-    // Agent 退出：显示终端，左上角「看刚才的对话」
+    // Agent 退出：显示终端，左下角「看刚才的对话」
     up = false; redraw(); // 退出了：回到 shell 提示符
     emit({ hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' });
     await waitFor(p, () => getComputedStyle(document.querySelector('.term.active .term-box')).display !== 'none', null, 8000).catch(() => {});
-    ok(await shown(p, '.term.active .term-box') && /看刚才的对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：Agent 退出了：显示终端，左上角能看刚才的对话`);
+    ok(await shown(p, '.term.active .term-box') && /看刚才的对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：Agent 退出了：显示终端，左下角能看刚才的对话`);
     await p.locator('.term.active .chat-chip').click(); await wait(300);
     ok(await shown(p, '.term.active .chat') && /已退出/.test(await p.locator('.term.active .ch-live').textContent()), `${who}：点了看到刚才的对话，最下面写着已退出`);
     // 主机设置里没有「对话模式」了 (每台设备自己记)；服务端也不给这个字段
@@ -812,7 +856,7 @@ run(async () => {
     await p.evaluate(() => [...document.querySelectorAll('.host')].find((h) => h.textContent.includes('CHAT'))?.click());
     await waitFor(p, (n) => document.querySelectorAll('.tab').length > n && !!document.querySelector('.tab.active .dot.ok'), n0, 10000).catch(() => {});
     await wait(600);
-    ok(await p.locator('.term.active .chat-chip').count() === 1, `${who}：新开的标签也是对话模式 (左上角有对话模式的小条)`);
+    ok(await p.locator('.term.active .chat-chip').count() === 1, `${who}：新开的标签也是对话模式 (左下角有对话模式的小条)`);
     await ctx.close();
   }
 
@@ -993,6 +1037,41 @@ run(async () => {
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：点「⇄ CLI」：换成终端`);
     await p.tap('#mInput'); await wait(600);
     ok(await shown(p, '.term.active .chat'), `${who}：点下方输入框：切回、换回对话`);
+    // CLI 的历史画面 (终端里开着 tmux 这类开了鼠标的，手指在终端上往下滑去主机抓历史) 和对话：历史视图不能留在藏起来的终端里 ——
+    // 以前留着，看不到，下方输入栏 (按键栏、输入框) 却跟着它一直藏着 (项目负责人 2026-11-29「进入历史画面再返回，出现输入框都不见的 bug」)
+    {
+      mouseOn = true; redraw(); await wait(300);
+      const cdp = await ctx.newCDPSession(p);
+      const swipe = async () => {
+        const b = await p.locator('.term.active .term-box').boundingBox();
+        const x = b.x + b.width / 2, y0 = b.y + 100;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+        for (let i = 1; i <= 15; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 20 }] }); await wait(30); }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      // 1) 在终端上滑了、历史还没回来时换回了对话 (点了下方输入框；重连后对话回来、Agent 起来了也一样)
+      histDelay = 1500; histReqs = 0;
+      await p.tap('#mobileBar .mkeys button[data-k=cli]'); await wait(600);
+      await swipe(); await wait(400);
+      const asked = histReqs;
+      await p.tap('#mInput'); await wait(2500);
+      ok(asked === 1 && await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && !(await p.locator('.term.active .lscroll').count()),
+        `${who}：在终端上滑了、历史还没回来就换回对话：回来的历史不打开，按键栏和输入框照常显示 (抓了 ${asked} 次)`);
+      // 2) 开着 CLI 的历史画面时 Agent 起来了 (换成对话)
+      histDelay = 0;
+      up = false; redraw();
+      emit({ hook_event_name: 'SessionEnd', reason: 'prompt_input_exit' });
+      await waitFor(p, () => getComputedStyle(document.querySelector('.term.active .term-box')).display !== 'none', null, 8000).catch(() => {});
+      await p.evaluate(() => document.activeElement?.blur()); await wait(300);
+      await swipe(); await waitFor(p, () => !!document.querySelector('.term.active .lscroll'), null, 5000).catch(() => {}); await wait(300);
+      const opened = await p.locator('.term.active .lscroll').count() === 1 && !(await shown(p, '#mobileBar'));
+      up = true; redraw();
+      emit({ hook_event_name: 'SessionStart', source: 'resume' });
+      await waitFor(p, () => !!document.querySelector('.term.active .chat:not(.hidden)'), null, 8000).catch(() => {}); await wait(500);
+      ok(opened && await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && !(await p.locator('.term.active .lscroll').count()) && !(await p.evaluate(() => document.getElementById('app').classList.contains('ls-open'))),
+        `${who}：开着 CLI 的历史画面时 Agent 起来了：换成对话，历史视图关掉，按键栏和输入框照常显示 (历史视图打开过 ${opened})`);
+      mouseOn = false; raw('\x1b[?1000l\x1b[?1006l'); redraw();
+    }
     await ctx.close();
   }
 

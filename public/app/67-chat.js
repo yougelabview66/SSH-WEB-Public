@@ -11,7 +11,7 @@
   // 提高网页端使用对话模式的速度，减少 bug」；v1.86.2 ~ 1.86.20 每台设备在浏览器里各记各的)：开着时服务端没人看也接着读对话，
   // 点推送 / 回到前台 / 换台设备打开时只补没收到的 (见 lib/session/chat.js 的 chatModeAll)。浏览器里还留一份 (sshweb.chatMode)，
   // 打开页面时先照它画、不等服务端；服务端说的不一样就照服务端的 (chatServerMode)
-  // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左上角一个小条；Agent 起来了自动换成对话
+  // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左下角一个小条；Agent 起来了自动换成对话
   const CHAT_KEY = 'sshweb.chatMode';
   let chatOn = (() => {
     try {
@@ -157,7 +157,7 @@
       const fresh = m.older.filter((it) => !c.byId.has(it.id) && it.k !== 'queue');
       for (const it of fresh) c.byId.set(it.id, it);
       c.items = [...fresh, ...c.items];
-      if (s.chatEl) { chatPrepend(s, fresh); chatFindOlder(s, fresh); }
+      if (s.chatEl) { chatPrepend(s, fresh, s.chatFind?.wait != null); chatFindOlder(s, fresh); } // 在找的时候读的：马上接上接着找
     }
     if (s.chatEl) chatRefreshLive(s);
     chatSync(s);
@@ -191,6 +191,10 @@
     // (display: none：xterm 自己停下不画，输出照样收)；右下角的连接状态挪到对话里
     const wasFocus = s.box.contains(document.activeElement);
     if (want) {
+      // 终端里开着 / 正在取历史视图 (CLI 历史画面)：关掉。终端要藏起来，历史视图留着也看不到，下方输入栏却一直藏着
+      // (项目负责人 2026-11-29「进入历史画面再返回，出现输入框都不见」)
+      cancelHistoryWait(s);
+      if (s.scrollView) closeLocalScroll(s);
       chatBuild(s);
       s.chatEl.classList.remove('hidden');
       s.box.classList.add('chat-hide');
@@ -269,7 +273,7 @@
     s.term.focus();
     if (!inputLocked(s)) send(s, { type: 'data', data: seq });
   }, true);
-  // 终端左上角的小条：对话模式开着、现在显示的是终端时
+  // 终端左下角的小条：对话模式开着、现在显示的是终端时
   function chatChip(s) {
     const c = s.chat;
     let text = '', act = '';
@@ -322,7 +326,7 @@
     scroll.addEventListener('scroll', () => {
       if (scroll.scrollTop !== s.chatSetTop) s.chatScrollAt = performance.now(); // 不是自己设的 (手指、惯性、回弹在动)，见 chatKeepBottom
       s.chatSetTop = -1;
-      if (scroll.scrollTop < 300) chatLoadOlder(s);
+      if (chatNearTop(scroll)) chatLoadOlder(s);
       chatOnScroll(s);
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
@@ -358,6 +362,7 @@
   function chatRenderAll(s) {
     const c = s.chat, box = $('.ch-items', s.chatEl);
     box.textContent = '';
+    s.chatPreQ = null; clearTimeout(s.chatPreT); // 等着接上的作废 (整个重画了)
     if (!c) return;
     const list = c.items.slice(-CHAT_FIRST);
     s.chatShownFrom = c.items.length - list.length;
@@ -472,20 +477,34 @@
     return [/thinking|thought/i.test(raw) ? '思考中' : '运行中', time, k && `${k[1]} ${k[2].replace(/\s+/g, '')} tokens`].filter(Boolean).join(' · ');
   }
 
-  // 往上翻拿到 / 内存里更早的：插到最上面，看着的那条不动
-  function chatPrepend(s, list) {
+  // 往上翻到离顶上不到一屏 (至少 300px) 就去读：多半还没翻到顶就接上了，不用停在「加载更早的…」那等
+  const chatNearTop = (sc) => sc.scrollTop < Math.max(300, sc.clientHeight);
+  // 往上翻拿到 / 内存里更早的：插到最上面，看着的那条不动 (滚动位置加上多出来的高度)。
+  // 项目负责人 2026-11-29「历史画面滑到最顶，加载出来的时候画面出现闪烁」：以前一到就接上、马上改滚动位置，手指还按着 / 惯性、回弹还在动
+  // (iPhone 上改滚动位置会和手势抢：先跳一下再被手势拉回去、惯性也断了)。现在等手停下来 (没按着、0.16 秒没滚动，同 chatKeepBottom)
+  // 再一次接上、改好位置；搜索要马上找 (now)。等的时候又来了更早的：排在等着的前面 (新来的总是更早的)。
+  // 「加载更早的…」那一行先收起再量高度，不然接上以后它没了、画面又往上跳一下
+  function chatPrepend(s, list, now) {
+    s.chatPreQ = [...list, ...(s.chatPreQ || [])];
+    clearTimeout(s.chatPreT); s.chatPreT = 0;
+    // 到点了在下一帧里再看：滚动事件在一帧开头才发，主线程忙的时候 (正在排一大段) 到点时还有没发出来的滚动，以前当成停了
+    if (!now && (s.chatTouchOn || performance.now() - (s.chatScrollAt || -1e9) < 160)) { s.chatPreT = setTimeout(() => requestAnimationFrame(() => chatPrepend(s, [])), 160); return; }
+    list = s.chatPreQ; s.chatPreQ = null;
     const box = $('.ch-items', s.chatEl), sc = s.chatScroll;
+    if (!list.length || !box) return;
     const h0 = sc.scrollHeight, t0 = sc.scrollTop;
     const frag = document.createDocumentFragment();
     for (const it of list) frag.appendChild(chatItemEl(s, it));
     box.prepend(frag);
     chatFoldAll(s);
-    sc.scrollTop = t0 + (sc.scrollHeight - h0);
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(s.chat.more || s.chatShownFrom > 0));
+    sc.scrollTop = t0 + (sc.scrollHeight - h0);
+    s.chatTop = s.chatSetTop = sc.scrollTop; // 自己改的，不算手在滑 (见 chatOnScroll / chatKeepBottom)
+    if (s.chatHist && chatNearTop(sc)) chatLoadOlder(s); // 接上的这段不到一屏、还停在顶上附近：接着读 (停着不滑就没有滚动事件来叫)
   }
   function chatLoadOlder(s) {
     const c = s.chat;
-    if (!c || c.loadingOlder) return;
+    if (!c || c.loadingOlder || s.chatPreQ) return; // 正在读 / 读到了在等手停下来接上
     if (s.chatShownFrom > 0) { // 内存里有、还没画的
       const from = Math.max(0, s.chatShownFrom - CHAT_FIRST);
       const list = c.items.slice(from, s.chatShownFrom);
@@ -715,8 +734,11 @@
       const keep = [...live.querySelectorAll('.ch-opts')].map((x) => x.scrollTop);
       live._h = h; live.innerHTML = h;
       live.querySelectorAll('.ch-opts').forEach((x, i) => { if (keep[i]) x.scrollTop = keep[i]; });
-      const cur = live.querySelector('.ch-slash-opts:not(.walking) button.cur');
-      if (cur && !keep.some(Boolean)) { const box = cur.parentElement, r = cur.getBoundingClientRect(), br = box.getBoundingClientRect(); if (r.bottom > br.bottom || r.top < br.top) box.scrollTop += r.top - br.top - (br.height - r.height) / 2; } // 只滚列表自己，不带着对话滚
+      // 指着的换了 (按 ↑ ↓、读完全部命令后 Agent 那边挪回第一个) 就滚到能看见它；没换 (别的地方变了重画) 留着自己滑到的位置。
+      // 以前只在列表没滚过时才滚：读全部命令时列表跟着滚到了后面，挪回第一个以后还停在中间，指着的 (第一个) 看不到
+      const cur = live.querySelector('.ch-slash-opts:not(.walking) button.cur'), ci = cur?.dataset.i ?? null, moved = ci !== live._slashCur;
+      live._slashCur = ci;
+      if (cur && (moved || !keep.some(Boolean))) { const box = cur.parentElement, r = cur.getBoundingClientRect(), br = box.getBoundingClientRect(); if (r.bottom > br.bottom || r.top < br.top) box.scrollTop += r.top - br.top - (br.height - r.height) / 2; } // 只滚列表自己，不带着对话滚
     }
     const sr = $('.ch-streamrow', live);
     if (sr) { sr.dataset.now = ''; chatProcNow(s, sr); }
@@ -943,7 +965,8 @@
     const gone = /Resume this session with:?\s*\n\s*claude (?:--resume|-r) [\w-]{8,}/.test(tail5.join('\n'))
       || (ex >= 0 && tail5.length - ex <= 3 && tail5.slice(ex + 1).every((r) => /^\s*⎿/.test(r)));
     // 命令模式 (打了 /) 里弹的是命令列表，做成了按钮 (chatRefreshLive)，不是界面
-    const panel = !w && !waiting && !bm && !gone && cmdMode?.s !== s && !!A.inputBox && !!s.chat?.conv?.live && !A.inputBox(rows);
+    // 要看到它界面最下面的「Esc to cancel」这类提示才算 (A.dialog)：以前只看没有输入框，退出 / 重画到一半只剩状态栏时也冒黄框
+    const panel = !w && !waiting && !bm && !gone && cmdMode?.s !== s && !!A.dialog && !!s.chat?.conv?.live && A.dialog(rows);
     s.chatPanelN = panel ? (s.chatPanelN || 0) + 1 : 0;
     const snap = () => rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n');
     s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
@@ -1356,7 +1379,7 @@
     if (!q) return;
     const c = s.chat, info = $('.ch-find-n', s.chatEl);
     if (!s.chatFind || s.chatFind.q !== q) {
-      if (s.chatShownFrom > 0) { const list = c.items.slice(0, s.chatShownFrom); s.chatShownFrom = 0; chatPrepend(s, list); }
+      if (s.chatShownFrom > 0 || s.chatPreQ) { const list = c.items.slice(0, s.chatShownFrom); s.chatShownFrom = 0; chatPrepend(s, list, true); }
       const hits = c.items.filter((it) => chatMatch(it, q)).map((it) => it.id);
       s.chatFind = { q, hits, i: hits.length, pages: 0 };
     }

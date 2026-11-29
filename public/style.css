@@ -1234,12 +1234,19 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-opts button.submit { font-weight: 600; color: var(--accent); }
 .ch-slash-opts button { flex-direction: row; align-items: baseline; gap: 10px; }
 .ch-slash-opts button b { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; white-space: nowrap; }
-/* 终端左上角的小条：对话模式开着、显示的是终端时 (电脑上主机状态卡片浮在右边，窗口窄时连正中也盖住) */
-.chat-chip { position: absolute; top: 6px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 8; padding: 3px 10px; font-size: 12px; border-radius: 999px; opacity: .9; box-shadow: 0 2px 8px var(--shadow); }
+/* 命令列表紧凑一点 (项目负责人 2026-11-29「/ 命令出现的选择器，/ 命令有点偏大，要小一点」)：字小一号、行距和上下留白小、说明只占一行 (长的省略) */
+.ch-opts.ch-slash-opts { gap: 2px; }
+.ch-opts.ch-slash-opts button { padding: 3px 10px; font-size: calc(13px * var(--chat-k, 1)); line-height: 1.4; min-width: 0; }
+.ch-slash-opts button small { font-size: calc(11.5px * var(--chat-k, 1)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-box:has(> .scroll-hint) > .chat-chip { display: none; }
+/* 终端左下角的小条：对话模式开着、显示的是终端时 (项目负责人 2026-11-29「agent 启动后的提示放到左下角」：以前在左上角，刚开的 shell 提示符就在那，
+   盖住了；右上角是主机状态卡片，右下角是连接状态按钮)。同在下面的滑动提示 (tmux 没开鼠标) 出来时先藏起来 */
+.chat-chip { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; z-index: 8; padding: 3px 10px; font-size: 12px; border-radius: 999px; opacity: .9; box-shadow: 0 2px 8px var(--shadow); }
 @media (pointer: coarse) {
   .ch-list { padding: 6px 12px 10px; }
   .ch-fold, .ch-row { min-height: 34px; } /* 手指好点；字和电脑上一样跟着终端字号 */
   .ch-opts button { padding: 10px 12px; }
+  .ch-opts.ch-slash-opts button { padding: 6px 10px; } /* 命令列表：手指照样好点，比选项按钮矮 */
   .ch-wait-keys button { padding: 6px 12px; font-size: calc(14px * var(--chat-k, 1)); }
   .ch-main:has(> .ch-bottom:not(.hidden)) > .reconnect { right: 28px; bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 54px); }
 }

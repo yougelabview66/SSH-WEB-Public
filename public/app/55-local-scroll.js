@@ -36,6 +36,7 @@
 
   function localScrollWheel(s, e) {
     if (s.bypassWheel) return true;
+    if (s.chatView) return false; // 对话显示着 (终端藏着)：松手后的惯性还在往终端里送滚轮，不开历史视图、也不交给程序
     s.lsWheelAt = performance.now(); // 这一串滚轮最后一下的时间 (见 LS_WHEEL_SEQ)
     if (s.scrollView) { scrollViewWheel(s, e.deltaY); return false; }
     if (e.deltaY > 0) s.lsWantAt = 0; // 又往回滚了：没连上时滑的那一下不算了
@@ -110,6 +111,9 @@
     }
     s.scrollLoading = false;
     clearTimeout(s.lsTimer);
+    // 等的时候换成了对话 (Agent 起来了、重连后对话回来了、点了输入框切回对话)：终端藏着，不打开 —— 以前照样打开在藏着的终端里，
+    // 看不到，下方输入栏却跟着藏起来、一直不出来 (项目负责人 2026-11-29「进入历史画面再返回，出现输入框都不见的 bug」)；也不把滚轮补发给程序
+    if (s.chatView) return resetPull(s);
     if (m.ok && s.heldWheel <= 0) return resetPull(s); // 等结果期间又滚回来了 (最后是往下的)，不打开
     if (m.ok && (m.own || historyMatchesScreen(s, m.data))) return openLocalScroll(s, m.data, Math.max(1, s.heldWheel), !!m.own); // own：Agent 的会话记录，不是终端画面
     resetPull(s);
@@ -164,7 +168,7 @@
     const want = s.lsWantAt;
     s.lsWantAt = 0;
     // 切到别的标签了、已经开着 / 在取、连上后画面不是能看历史视图的样子 (比如程序开了鼠标、进了全屏)：不打开
-    if (!want || Date.now() - want > LS_WANT_MS || s !== active || s.scrollView || s.scrollLoading) return;
+    if (!want || Date.now() - want > LS_WANT_MS || s !== active || s.scrollView || s.scrollLoading || s.chatView) return;
     if (historyReady(s) && historyViewOnly(s)) requestHistory(s, agentDoes(s, 'ownHistory'), true);
   }
   // 手机：历史视图是手指在终端上滑开的，这一次滑动 (连同松手后的惯性) 剩下的部分跟着手指一像素一像素地滚
@@ -395,7 +399,8 @@
   // 关的时候直接出来：输入栏一点点长回来，终端每一帧都要跟着重排、给远端发改大小
   let barAnim = null;
   function syncLsBars() {
-    const app = $('#app'), open = !!active?.scrollView, bar = $('#mobileBar');
+    // 对话显示着时终端 (连同里面的历史视图) 藏着：不算开着，输入栏照常显示
+    const app = $('#app'), open = !!(active?.scrollView && !active.chatView), bar = $('#mobileBar');
     if (barAnim) { barAnim.cancel(); barAnim = null; bar.style.overflow = bar.style.boxSizing = ''; }
     if (open && !app.classList.contains('ls-open') && !bar.classList.contains('hidden') && bar.offsetHeight && bar.animate
       && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

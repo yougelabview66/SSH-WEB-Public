@@ -22,6 +22,16 @@ ok(read('claude', [HR, '❯ /', HR, '  ❯ /add-dir     Add a new working direct
 ok(read('claude', ['● 好的。', '', '  Settings  Status  Config', '  Esc to cancel']) === null, 'Claude Code：开着 /config (没有输入框)：读不到');
 ok(J(read('claude', ['● 好的。', HR, '> ', HR, '  ◆ Opus 5.5', '  ⏵⏵ auto mode on', ...pad(6)])) === J(['◆ Opus 5.5', '⏵⏵ auto mode on']), 'Claude Code (Windows 主机，「> 」)、下面还空着几行：照样读');
 
+// ---- 开着界面 (dialog)：没有输入框、最下面是界面的提示「Esc to …」(2.1.332 实测的几种)；只剩状态栏那几行不算 (项目负责人 2026-11-29 截图：没触发命令就冒黄框)
+const dlg = (agent, lines) => !!CHAT_AGENTS[agent].dialog(lines);
+ok(dlg('claude', ['    Verbose output                              off', '    ↓ 19 more', '', '  ↓ to navigate · ↑ to switch tabs · Esc to go back', '']), 'Claude Code：开着 /config：算界面');
+ok(dlg('claude', ['  ◐ Medium effort (default) ←/→ to adjust', '', '  s to use this session only · Enter to save · Esc to cancel']), 'Claude Code：开着 /model：算界面');
+ok(dlg('claude', ['  ❯ Add a new rule…', '', '  ↓ to navigate · ←/→ to switch · / to search · Esc to close']), 'Claude Code：开着 /permissions：算界面');
+ok(dlg('antigravity', ['  ❯ Copy to clipboard', '', '  ↑/↓ to navigate · Enter to select · Esc to cancel']), 'agy：开着 /export 这类：算界面');
+ok(!dlg('claude', ['  ◆ auto[1m] (1M) · xhigh · v2.1.277', '  📁  D:\\proj', '  Context ▬▭▭      4%    45K / 1M', '  ►► auto mode on (shift+tab to cycle) · ← 2 agents', ...pad(4)]), 'Claude Code：只剩状态栏那几行 (Windows 上退出 / 重画到一半)：不算界面');
+ok(!dlg('claude', ['● 按 Esc to cancel 可以取消', '', HR, '❯ ', HR, '  ⏸ manual mode on']), 'Claude Code：有输入框：不算界面 (上面回答里写着 Esc to cancel 也不算)');
+ok(!dlg('claude', ['● 回答里写着：Esc to cancel', '', '  ⎿  Goodbye!', '', '  ◆ Opus 5.5', '  📁  /data/项目', '  ⏵⏵ auto mode on']), 'Claude Code：退出时上面回答里写着 Esc to cancel：只看最下面三行，不算界面');
+
 // ---- agy (Antigravity CLI)：同 Claude Code，模式画成「►►」
 const agy = ['  需要我帮你进一步排查吗？', '', HR, '>', HR, '✦ Gemini 4 Neon (1M) · high · v1.5.18 → General Greeting', '👤  someone  some****** · Pro', '📁  C:\\Users\\me',
   'Context ▬▬▭▭▭▭▭▭▭▭      4%    40K / 1M', '►► bypass permissions on (shift+tab to cycle)', ...pad(20)];

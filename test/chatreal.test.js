@@ -147,7 +147,8 @@ const start = async (browser, dev, first) => {
   return { ctx, p };
 };
 const cmdInfo = (p) => p.evaluate(() => ({ q: document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || '', names: [...document.querySelectorAll('.term.active .ch-slash-opts button b')].map((b) => b.textContent),
-  cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')), waits: document.querySelectorAll('.term.active .ch-wait').length }));
+  cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')),
+  vis: (() => { const c = document.querySelector('.term.active .ch-slash-opts button.cur'), b = c?.parentElement; if (!c) return false; const r = c.getBoundingClientRect(), br = b.getBoundingClientRect(); return r.top >= br.top - 1 && r.bottom <= br.bottom + 1; })(), waits: document.querySelectorAll('.term.active .ch-wait').length }));
 
 run(async () => {
   if (!fs.existsSync(CLAUDE)) { ok(true, '没有 Claude Code 2.1.332 (/cache/cc332)，跳过'); process.exit(0); }
@@ -172,8 +173,8 @@ run(async () => {
     await waitFor(p, () => /共 \d+ 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 15000).catch(() => {});
     await wait(500);
     const v = await cmdInfo(p), sel = scr().split('\n').find((l) => /^\s+❯ \//.test(l)) || '';
-    ok(v.names.length >= 70 && v.cur === 0 && /\/add-dir/.test(sel) && v.names.length === new Set(v.names).size && /共 \d+ 个/.test(v.q),
-      `${who}：打 / ：全部命令都读出来了 (${v.names.length} 个，不重复)，Claude Code 那边挪回了第一个: ${JSON.stringify({ q: v.q, first: v.names.slice(0, 2), last: v.names.slice(-2), sel: sel.trim().slice(0, 20) })}`);
+    ok(v.names.length >= 70 && v.cur === 0 && v.vis && /\/add-dir/.test(sel) && v.names.length === new Set(v.names).size && /共 \d+ 个/.test(v.q),
+      `${who}：打 / ：全部命令都读出来了 (${v.names.length} 个，不重复)，Claude Code 那边挪回了第一个，列表里看得到它: ${JSON.stringify({ vis: v.vis, q: v.q, ...(!v.names.length && { cols: screen.term?.cols, scr: scr().split('\n').slice(-14) }), first: v.names.slice(0, 2), last: v.names.slice(-2), sel: sel.trim().slice(0, 20) })}`);
     // 删掉 /：命令列表那块收起，不留黄框
     if (mobile) await p.tap('#mobileBar .mkeys button[data-k=bs]'); else await p.keyboard.press('Backspace');
     await waitFor(p, () => !document.querySelector('.term.active .ch-wait'), null, 4000).catch(() => {});
@@ -188,6 +189,18 @@ run(async () => {
     await waitFor(p, () => false, null, 2500).catch(() => {});
     ok(idx >= 0 && /output styles?|Available styles/i.test(scr()), `${who}：点后面的 /output-style：执行的就是它 (第 ${idx + 1} 个)`);
     if (!mobile) {
+      // 斜杠命令打开的界面 (/config，最下面「↓ to navigate · ↑ to switch tabs · Esc to go back」)：对话最下面显示终端画面和 ↑ ↓ 回车 Esc；点 Esc 关掉，那块收起
+      // (/model 那种带编号的做成了选项按钮，不是这个)
+      await typeIn('/config'); await wait(600); await p.keyboard.press('Enter');
+      await waitFor(p, () => /打开了一个界面/.test(document.querySelector('.term.active .ch-wait-q')?.textContent || ''), null, 10000).catch(() => {});
+      const pm = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait-q')?.textContent || '', snap: document.querySelector('.term.active .ch-wait .ch-snap')?.textContent || '' }));
+      for (let i = 0; i < 3 && await p.locator('.term.active .ch-wait [data-k=esc]').count(); i++) { // 它的 /config 按一下 Esc 先退回上一层，再按一下才关
+        await p.locator('.term.active .ch-wait [data-k=esc]').click().catch(() => {});
+        await waitFor(p, () => !document.querySelector('.term.active .ch-wait'), null, 2500).catch(() => {});
+      }
+      const pmGone = !(await p.locator('.term.active .ch-wait').count());
+      ok(/打开了一个界面/.test(pm.q) && /Esc to go back/.test(pm.snap) && pmGone,
+        `${who}：/config 打开的界面：对话里显示终端画面 (认出最下面的「Esc to go back」)，点 Esc 关掉 (它要按两下)、那块收起: ${JSON.stringify({ q: pm.q.slice(0, 20), snap: pm.snap.split('\n').slice(-2), gone: pmGone })}`);
       // bash 模式：在下方输入框打「!echo hi-bash」回车：显示成「你执行的命令」+ 输出，不是带标签的气泡
       await sendIt('!echo hi-bash');
       await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool')].some((x) => /你执行的命令/.test(x.textContent) && x.classList.contains('st-ok')), null, 15000).catch(() => {});

@@ -119,6 +119,13 @@
       // Windows 主机上一直当成开着界面、下面一个黄框，状态栏、预测、Esc 拿回刚发的话也都读不到 (项目负责人 2026-11-28 截图)。这里几个都认 >
       // 整屏找：打了 / 下面弹出的命令列表有 20 多行 (2.1.319 实测)，把输入框挤到屏幕上半截；以前只看最下面 16 行，打 / 就当成开着界面、出黄框
       inputBox: (rows) => rows.some((l, i) => i > 0 && /^\s*[❯>](\s|$)/.test(l) && /^\s*─{8,}/.test(rows[i - 1])),
+      // 开着 /config、/model、/export、/permissions、/hooks 这类界面：没有输入框，而且最下面是它界面的提示「… · Esc to cancel」
+      // (2.1.332 实测：/config「Esc to go back」、/model「Enter to save · Esc to cancel」、/permissions、/hooks「Esc to close」、/export、按两下 Esc 的回退「Esc to cancel」)。
+      // 以前只看没有输入框：Windows 主机上退出 / 重画到一半时屏幕上只剩状态栏那几行，也当成开着界面，冒出黄框 (项目负责人 2026-11-29「没有触发什么命令」截图)
+      dialog(rows) {
+        if (this.inputBox(rows)) return false;
+        return rows.filter((r) => r.trim()).slice(-3).some((r) => /\bEsc to (?:cancel|go back|close|exit)\b/i.test(r));
+      },
       // 输入框里淡色的预测 (Claude Code 的 prompt suggestion：回答过两轮以后猜你下一句要说什么；刚启动时的示例提示也是这样画的)。
       // 真的 2.1.319 实测：输入框那一行「❯ 跑一下测试」(❯ 后面是不换行空格 U+00A0)，光标在「❯ 」后面 (盖着第一个字，那个字不是淡色)，后面的字都是淡色 (dim)；
       // Tab / → 填进它的输入框，Ctrl+U 清掉、打了字又删光会再出来，输入框空着回车什么都不发。有一个不是淡色的字 = 你打的字，不算
