@@ -8,7 +8,8 @@ const { spawn } = require('child_process');
 const { Server, utils: { sftp: { STATUS_CODE } } } = require('ssh2');
 const { Terminal } = require('@xterm/headless');
 const { BASE, ok, wait, run, hostKey, addHost, launch, waitFor, devices } = require('./helpers');
-const CLAUDE = '/cache/cc332/node_modules/.bin/claude';
+let CLAUDE = '/cache/cc332/node_modules/.bin/claude';
+const CC319 = '/cache/cc/node_modules/.bin/claude'; // 2.1.319 (项目负责人 NAS 上的)：命令列表底下不写还有几个，见最后一段
 const WRAP = path.join(__dirname, 'ptywrap.py');
 const J = JSON.stringify;
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rw-')));
@@ -137,11 +138,12 @@ const SPY = () => {
 const start = async (browser, dev, first) => {
   const ctx = await browser.newContext(dev); await ctx.addInitScript(SPY);
   const p = await ctx.newPage(); p.on('pageerror', (e) => ok(false, '页面出错: ' + e.message));
+  const before = new Set(first ? (await (await fetch(BASE + '/api/sessions')).json()).map((x) => x.id) : []); // 新开的标签：不认之前开着的
   await p.goto(BASE + '/'); await p.waitForSelector('#app:not(.hidden)'); await wait(800);
   if (first) await p.evaluate(() => [...document.querySelectorAll('.host')].find((h) => h.textContent.includes('REAL'))?.click());
   else { await p.waitForSelector('.tab', { timeout: 10000 }).catch(() => {}); await p.locator('.tab').first().click().catch(() => {}); } // 别的设备：接上同一个标签
   await waitFor(p, () => !!document.querySelector('.tab.active .dot.ok'), null, 20000).catch(() => {});
-  for (let i = 0; i < 40 && !sid; i++) { sid = ((await (await fetch(BASE + '/api/sessions')).json()).find((x) => x.status === 'connected')?.id) || ''; if (!sid) await wait(250); }
+  for (let i = 0; i < 40 && !sid; i++) { sid = ((await (await fetch(BASE + '/api/sessions')).json()).find((x) => x.status === 'connected' && !before.has(x.id))?.id) || ''; if (!sid) await wait(250); }
   for (let i = 0; i < 60 && !/❯|>/.test(scr().split('\n').slice(-12).join('\n')); i++) await wait(250); // 等它画出输入框
   await wait(1500);
   return { ctx, p };
@@ -173,7 +175,8 @@ run(async () => {
     await waitFor(p, () => /共 \d+ 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 15000).catch(() => {});
     await wait(500);
     const v = await cmdInfo(p), sel = scr().split('\n').find((l) => /^\s+❯ \//.test(l)) || '';
-    ok(v.names.length >= 70 && v.cur === 0 && v.vis && /\/add-dir/.test(sel) && v.names.length === new Set(v.names).size && /共 \d+ 个/.test(v.q),
+    // 第一个不一定是 /add-dir：它把最近用过的排在前面
+    ok(v.names.length >= 70 && v.cur === 0 && v.vis && sel.includes(v.names[0] + ' ') && v.names.length === new Set(v.names).size && /共 \d+ 个/.test(v.q),
       `${who}：打 / ：全部命令都读出来了 (${v.names.length} 个，不重复)，Claude Code 那边挪回了第一个，列表里看得到它: ${JSON.stringify({ vis: v.vis, q: v.q, ...(!v.names.length && { cols: screen.term?.cols, scr: scr().split('\n').slice(-14) }), first: v.names.slice(0, 2), last: v.names.slice(-2), sel: sel.trim().slice(0, 20) })}`);
     // 删掉 /：命令列表那块收起，不留黄框
     if (mobile) await p.tap('#mobileBar .mkeys button[data-k=bs]'); else await p.keyboard.press('Backspace');
@@ -231,6 +234,27 @@ run(async () => {
       const ted = Date.now() - te;
       ok(sp0 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()) && ted < 2000, `${who}：按 Esc 打断：${ted}ms 就不再转圈`);
     }
+    await ctx.close(); await browser.close();
+  }
+  // ---- Claude Code 2.1.319 (项目负责人 NAS 上的，项目负责人 2026-11-29 截图「打了 / 没出现命令」「彻底解决这个 / 命令 bug」)：
+  // 命令列表一屏只画放得下的 9 个左右，底下不写还有几个，指着的过了中间跟着往下滚，最后一个再按 ↓ 回到第一个。窗口窄 (520px，终端 84 列) 时说明折成两行
+  if (fs.existsSync(CC319)) {
+    CLAUDE = CC319; sid = '';
+    const who = '2.1.319', browser = await launch();
+    const { ctx, p } = await start(browser, { viewport: { width: 520, height: 640 } }, true);
+    await p.locator('#dInput').click(); await p.keyboard.type('说一句话'); await p.keyboard.press('Enter');
+    await waitFor(p, () => /好的，说完了/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 25000).catch(() => {});
+    ok(/Claude Code v2\.1\.319/.test(scr()) && await p.evaluate(() => !!document.querySelector('.term.active .chat:not(.hidden) .ch-item')), `${who}：对话模式显示出对话`);
+    await p.locator('#dInput').click(); await p.keyboard.type('/');
+    await waitFor(p, () => /共 \d+ 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 20000).catch(() => {});
+    await wait(500);
+    const v = await cmdInfo(p), sel = scr().split('\n').find((l) => /^\s+❯ \//.test(l)) || '';
+    ok(v.names.length >= 70 && v.cur === 0 && v.vis && sel.includes(v.names[0] + ' ') && v.names.length === new Set(v.names).size && v.names.includes('/add-dir'),
+      `${who}：打 / ：底下不写还有几个，一屏屏挪着读全了 (${v.names.length} 个，不重复)，指着的回到第一个: ${JSON.stringify({ q: v.q, vis: v.vis, first: v.names.slice(0, 2), last: v.names.slice(-2), sel: sel.trim().slice(0, 20), ...(!v.names.length && { scr: scr().split('\n').slice(-12) }) })}`);
+    const idx = v.names.indexOf('/output-style');
+    if (idx >= 0) await p.locator('.term.active .ch-slash-opts button').nth(idx).click();
+    await waitFor(p, () => false, null, 2500).catch(() => {});
+    ok(idx >= 0 && /output styles?|Available styles/i.test(scr()), `${who}：点后面的 /output-style：执行的就是它 (第 ${idx + 1} 个)`);
     await ctx.close(); await browser.close();
   }
   process.exit(0);

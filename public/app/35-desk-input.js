@@ -108,9 +108,10 @@
 
   function cmdEnter() {
     flushCmd();
+    const data = active ? chatCmdKey(active, '\r') : '\r'; // 对话模式在后台挪着读命令列表、它指着的被挪走了：先挪回来再回车 (见 67-chat.js)
     setCmdMode(false);
     if (active) beginCapture(active);
-    sendKeys('\r');
+    sendKeys(data);
   }
 
   const DESK_KEYS = {
@@ -182,7 +183,7 @@
   dInput.addEventListener('input', (e) => {
     if (!e.isComposing && active?.sid) {
       if (cmdMode) return flushCmd();
-      if (dInput.value === '/' && !isLocked(active)) { setCmdMode(true); return flushCmd(); }
+      if (dInput.value === '/' && !isLocked(active)) { const pre = chatCmdPrefix(active); setCmdMode(true); if (pre) sendKeys(pre); return flushCmd(); } // 对话模式：它输入框里剩的字先清掉 (见 67-chat.js)
     }
     if (active) active.draft = dInput.value;
     autosizeDesk();

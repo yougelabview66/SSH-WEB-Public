@@ -709,7 +709,7 @@
     if (cmdMode?.s === s && c?.conv?.live) {
       const cm = chatSlashMenu(s);
       h += '<div class="ch-wait ch-cmdview">' + (cm?.opts.length
-        ? `<div class="ch-wait-q">命令 · ${cm.walking ? `正在读全部命令… (${cm.opts.length} / ${cm.total})` : `共 ${cm.opts.length} 个`} · 点了就执行 (Agent 在干活时排队，这一轮做完执行)</div><div class="ch-opts ch-slash-opts${cm.walking ? ' walking' : ''}">${cm.opts.map((o, i) => `<button type="button" data-a="slashpick" data-i="${i}" class="${i === cm.cur ? 'cur' : ''}"${cm.walking ? ' disabled' : ''}><b>${esc(o.c)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`
+        ? `<div class="ch-wait-q">命令 · ${cm.walking ? `正在读全部命令… (${cm.opts.length}${cm.total ? ' / ' + cm.total : ''})` : `共 ${cm.opts.length} 个`} · 点了就执行 (Agent 在干活时排队，这一轮做完执行)</div><div class="ch-opts ch-slash-opts${cm.walking ? ' walking' : ''}">${cm.opts.map((o, i) => `<button type="button" data-a="slashpick" data-i="${i}" class="${i === cm.cur ? 'cur' : ''}"${cm.walking ? ' disabled' : ''}><b>${esc(o.c)}</b>${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`
         : `<div class="ch-wait-q">命令模式 · 终端画面</div><pre class="ch-snap">${esc(cm?.snap || chatCmdRows(s))}</pre>`) + '</div>';
     }
     const w = s.chatWait;
@@ -762,10 +762,11 @@
     const at = cand.find((i) => sep(rows[i + 1])) ?? cand[0] ?? -1;
     if (at < 0) return null;
     const win = [];
-    let sel = -1, up = 0, down = 0;
+    let sel = -1, up = 0, down = 0, end = at;
     for (let i = at + 1; i < rows.length; i++) {
       const r = rows[i];
       if (/^\s*─{8,}/.test(r) || !r.trim()) { if (win.length) break; continue; }
+      end = i;
       // 底下那行「↑ 15 more  ↓ 46 more」(到头了只有一边)
       const ind = /^\s*(?:↑\s*(\d+)\s*more)?\s*(?:↓\s*(\d+)\s*more)?\s*$/.exec(r);
       if (ind && (ind[1] || ind[2])) { up = +(ind[1] || 0); down = +(ind[2] || 0); break; }
@@ -777,7 +778,9 @@
     }
     const key = rows[at].replace(/^\s*[❯›>]\s*/, '').trim();
     const snap = rows.slice(at - 1).filter((r, i, a) => r.trim() || a[i - 1]?.trim()).join('\n');
-    return { key, win, sel: sel < 0 ? 0 : sel, up, down, snap };
+    // full：列表一直画到屏幕最下面 (下面最多空一行)：可能是放不下截掉了 (2.1.319 截掉的都贴着最下面)；下面还空着好几行的就是全部
+    const full = end >= rows.length - 2;
+    return { key, win, sel: sel < 0 ? 0 : sel, up, down, snap, full };
   }
   // 全部命令 (项目负责人「/ 触发出来的命令不全，完善 / 相关功能」：以前只把画着的那一页做成按钮)：
   // 读到的每一页按位置记在 s.slash.all (第 up + j 个)，没读全就在后台往下挪一页、等它画出来再读 (chatSlashSync)，读全了挪回原来指着的那个
@@ -785,17 +788,34 @@
     const w = chatSlashWindow(s), st = s.slash;
     if (!w) return null;
     if (!st || st.key !== w.key) return { opts: w.win, cur: w.sel, snap: w.snap, walking: w.up + w.down > 0, total: w.win.length + w.up + w.down };
-    const opts = [];
-    for (let i = 0; i < st.total; i++) if (st.all[i]) opts.push({ ...st.all[i], gi: i });
-    return { opts, cur: opts.findIndex((o) => o.gi === (st.walking ? st.home : st.pos)), snap: w.snap, walking: st.walking, total: st.total };
+    const opts = [], n = st.scroll ? st.all.length : st.total;
+    for (let i = 0; i < n; i++) if (st.all[i]) opts.push({ ...st.all[i], gi: i });
+    // 还要读 (等手停、正在挪)：写「正在读」、按钮先不能点 —— 以前等手停的那 0.4 秒里写着「共 21 个」能点，点了以后才开始挪
+    const busy = st.walking || (!st.done && (st.scroll || opts.length < st.total));
+    // total：滚动式的 (底下没写还有几个) 读完之前不知道一共几个
+    return { opts, cur: opts.findIndex((o) => o.gi === (busy ? st.home : st.pos)), snap: w.snap, walking: busy, total: st.scroll && !st.done ? 0 : n };
   }
   // 每次看屏幕 (chatScan) 时：记下这一页，还有没读到的就挪过去 (一次挪一页，挪到了再接着挪)，读全了挪回原来的
   function chatSlashSync(s) {
-    if (cmdMode?.s !== s || !s.chatView) { s.slash = null; return; }
+    if (cmdMode?.s !== s || !s.chatView) { s.slash = null; s.chatHeal = null; return; }
     const w = chatSlashWindow(s);
-    if (!w || !w.win.length) return;
+    if (!w || !w.win.length) return chatSlashHeal(s);
+    s.chatHeal = null;
     let st = s.slash;
-    if (!st || st.key !== w.key) st = s.slash = { key: w.key, all: [], home: w.up + w.sel, walking: false, done: false, steps: 0 };
+    // scroll：底下没写「↓ n more」(2.1.319 实测：一屏只画放得下的 9 个左右，指着的停在中间、跟着往下滚，最后一个再按 ↓ 回到第一个，一共 82 个，
+    // 从来不写还有几个；以前当成就这几个，「共 10 个」—— 项目负责人一直说的「/ 触发出来的命令不全」，他的 NAS 上就是 2.1.319)
+    // 这个标签里见过「↓ n more」(2.1.332 那种，打 / 的全部命令一定写)：没写的就是全部，不用挪着试
+    if (w.up + w.down) s.chatSlashInd = true;
+    // 要挪着试的：没写还有几个、这个标签里也没见过写的，而且画了 6 个以上 (2.1.319 一屏最多 10 个左右) 或者贴着屏幕最下面 (可能放不下截掉了)
+    if (!st || st.key !== w.key) st = s.slash = { key: w.key, all: [], home: 0, walking: false, done: false, steps: 0 };
+    // 还没开始挪 (等手停的时候屏幕可能刚画了一半)：按现在这一屏定是哪种、指着的是哪个 (它默认指着的，挪完回到这)
+    if (!st.steps && !st.done) {
+      const sc = !(w.up + w.down) && !s.chatSlashInd && (w.win.length >= 6 || w.full);
+      if (sc !== st.scroll) { st.scroll = sc; st.all = []; }
+      st.home = sc ? w.sel : w.up + w.sel;
+    }
+    if (st.scroll && w.up + w.down) { st.scroll = false; st.all = []; } // 又写了 (2.1.332 那种)
+    if (st.scroll) return chatSlashScroll(s, st, w);
     st.total = w.up + w.win.length + w.down;
     w.win.forEach((it, j) => { st.all[w.up + j] = it; });
     st.pos = w.up + w.sel;
@@ -809,11 +829,13 @@
     let miss = -1;
     for (let i = 0; i < st.total; i++) if (!st.all[i]) { miss = i; break; }
     const move = (to) => {
+      if (st.aborted) return;
       const d = to - st.pos;
       if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
       st.waitPos = to; st.waitAt = Date.now();
       clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, 150);
     };
+    if (miss >= 0 && !st.walking && chatSlashIdle(s, st)) return;
     if (miss >= 0 && st.steps < 30 && !inputLocked(s)) {
       // 它让指着的那个停在这一页中间 (2.1.332 实测：21 个一页，指着的是第 11 个；到头了才贴边)：
       // 要这一页从没读到的那个开始，就挪到它往后半页 (这一页里指着的那个前面有几个)
@@ -825,11 +847,81 @@
       move(st.home); // 读全了：挪回原来指着的那个
     } else st.done = true;
   }
+  // 滚动式的列表 (底下没写还有几个，见上面)：读到的这一屏按名字和已经读到的对齐 (第一屏从第一个开始)，接在后面；
+  // 还没到底就挪到这一屏最后一个 (一定在，不会挪过头绕回第一个漏掉中间的)，它往下滚、露出后面的，等画出来再读。
+  // 到底了 = 指着的就是这一屏最后一个 (下面没有了，它不再往下滚)；读全了挪回原来指着的那个
+  function chatSlashScroll(s, st, w) {
+    let base = st.all.length ? -1 : 0;
+    for (let j = 0; j < w.win.length && base < 0 && st.all.length; j++) { const k = st.all.findIndex((o) => o.c === w.win[j].c); if (k >= 0) base = k - j; }
+    if (base === -1 && st.all.length) { if (!st.done) { st.done = true; st.walking = false; } return; } // 对不上 (画乱了)：不读了，用读到的
+    if (base < 0) { st.all.unshift(...w.win.slice(0, -base)); st.home -= base; if (st.waitPos != null) st.waitPos -= base; base = 0; }
+    w.win.forEach((it, j) => { st.all[base + j] = it; });
+    st.pos = base + w.sel;
+    const move = (to) => {
+      if (st.aborted) return;
+      const d = to - st.pos;
+      if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
+      st.waitPos = to; st.waitAt = Date.now();
+      clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, 150);
+    };
+    if (st.waitPos != null) {
+      const arrived = st.pos === st.waitPos || (st.probeFrom != null && st.pos !== st.probeFrom);
+      if (!arrived && Date.now() - st.waitAt < 2500) { clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, 150); return; }
+      st.waitPos = null;
+      if (st.probeFrom != null) { // 在这一屏最后一个上又按了一下 ↓
+        const from = st.probeFrom;
+        st.probeFrom = null;
+        if (st.pos <= from) { st.done = true; st.walking = false; move(st.home); return; } // 回到了第一个 (或者没动)：到底了
+      } else if (!st.walking) return;
+    }
+    if (st.done) return;
+    if (st.steps >= 60 || inputLocked(s)) { st.done = true; if (st.walking) { st.walking = false; move(st.home); } return; } // 挪太多次了：用读到的
+    if (!st.walking && chatSlashIdle(s, st)) return;
+    st.walking = true; st.steps++;
+    // 指着的就是这一屏最后一个：再按一下 ↓，往下滚了 = 还有，回到第一个 = 到底了 (2.1.319 让指着的停在中间，到底了才贴着最下面；
+    // 别的版本要是挪出边才滚，这样也不会误当成到底)
+    if (w.sel >= w.win.length - 1) { st.probeFrom = st.pos; move(st.pos + 1); return; }
+    move(st.pos + (w.win.length - 1 - w.sel));
+  }
+  // 开始在后台挪之前等手停下来 (最后一次打字 0.4 秒以后)：还在打「/compact」时挪的 ↓ 会落在过滤后的列表上，挪到别的命令，
+  // 接着回车执行的就不是打的那个了 (测试里打「/config」回车成了 /update-config)。返回 true = 还在等
+  function chatSlashIdle(s, st) {
+    const wait = 400 - (Date.now() - (cmdMode?.typedAt || 0));
+    if (wait <= 0) return false;
+    clearTimeout(st.t); st.t = setTimeout(() => { if (s.slash === st) chatScan(s); }, wait + 20);
+    return true;
+  }
+  // 命令模式里自己按的键 (打字、↑ ↓、回车、退格，见 28-keys.js 的 sendKeys)：在后台挪着读的马上停 (之后不再发 ↓)。
+  // 按的是 ↑ ↓ / 回车 / Tab：它指着的可能被挪走了，先挪回它原来指着的那个 (列表里亮着的就是它) 再按 —— 回车执行的是看到的那个。
+  // 打字、退格：它按新打的重新过滤、指着第一个，不用挪
+  function chatCmdKey(s, data) {
+    if (cmdMode?.s !== s) return data;
+    cmdMode.typedAt = Date.now();
+    const st = s.slash;
+    if (!st || st.aborted) return data;
+    let fix = '';
+    const at = st.waitPos ?? st.pos;
+    if (/^(?:\x1b\[[AB]|\x1bO[AB]|\r|\t)/.test(data) && at != null && at !== st.home) fix = keySeq(st.home > at ? 'down' : 'up', {}).repeat(Math.abs(st.home - at));
+    st.aborted = true; st.walking = false; st.done = true; st.waitPos = null; clearTimeout(st.t);
+    if (fix) st.pos = st.home;
+    return fix + data;
+  }
+  // 打了 / 却读不出命令列表 (画面不对：项目负责人 2026-11-29 截图里藏着的终端画面叠成一团，「/cd  te-config」「 lear」)：
+  // 0.7 秒后还这样，向服务端要一整屏现在的画面 (服务端的终端和主机一样大、按顺序画的，见 10-session.js 的快照带尺寸)，重画后再读。一次命令模式最多要两次
+  function chatSlashHeal(s) {
+    const h = s.chatHeal ||= { at: Date.now(), n: 0 };
+    if (h.n >= 2 || !s.ws || s.ws.readyState !== WebSocket.OPEN) return;
+    const wait = 700 - (Date.now() - h.at);
+    if (wait > 0) { clearTimeout(h.t); h.t = setTimeout(() => { if (s.chatHeal === h) chatScan(s); }, wait + 20); return; }
+    h.n++; h.at = Date.now();
+    s.offset = undefined; s.awaitScreen = true; s.screenAt = Date.now();
+    send(s, { type: 'sync' });
+  }
   // 点了命令列表里的第 i 个：从现在指着的那个按 ↑ / ↓ 挪过去，回车执行 (同 CLI 里选)。还在读全部命令时先不动
   function chatSlashPick(s, i) {
     const cm = chatSlashMenu(s), o = cm?.opts[i];
     if (!o || cm.walking || inputLocked(s)) return;
-    const st = s.slash, d = (o.gi ?? i) - (o.gi != null && st ? st.pos : cm.cur);
+    const st = s.slash, d = (o.gi ?? i) - (o.gi != null && st ? st.waitPos ?? st.pos : cm.cur); // 还在挪回去的路上：按挪到以后的位置算
     if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
     setTimeout(() => send(s, { type: 'data', data: '\r' }), d ? 80 : 0);
     if (cmdMode?.s === s) setCmdMode(false);
@@ -1163,6 +1255,15 @@
     return true;
   }
   // Agent 输入框里的字 (上下两条横线中间，「❯ 」后面 (Windows 上是「> 」)；多行的接起来)
+  // 打 / 进命令模式前：它输入框里还有字 (按 Esc 打断时它放回去的那句、别的设备上打的、没拿走的)，先清掉 ——
+  // 不然打的 / 接在后面 (「慢慢说/」)，它不弹命令列表 (项目负责人 2026-11-29 截图前一句就是「已打断」；测试里 iPhone 接着打 / 就是这样)。
+  // 淡色的预测不算 (打字就没了)。同「它的输入框里 → 清掉」：每行 Ctrl+U、退格接到上一行
+  function chatCmdPrefix(s) {
+    if (!s?.chatView || !chatAgent(s.chat?.conv?.agent).inputBox) return '';
+    const t = chatAgentInput(chatScreen(s))?.t;
+    if (!t || t === s.chatSuggest) return '';
+    return '\x15\x7f'.repeat((t.match(/\n/g) || []).length) + '\x15';
+  }
   function chatAgentInput(rows) {
     const sep = (r) => /^\s*─{8,}/.test(r || '');
     for (let i = rows.length - 2; i > 0; i--) {

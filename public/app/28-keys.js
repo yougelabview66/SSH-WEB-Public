@@ -13,7 +13,7 @@
   }
 
   function sendKeys(data) {
-    if (active) send(active, { type: 'data', data });
+    if (active) send(active, { type: 'data', data: chatCmdKey(active, data) }); // 命令模式：后台读命令列表的停下 (见 67-chat.js)
   }
 
   function clearMods() {

@@ -506,6 +506,7 @@
         s.screenAt = 0;
         s.offset = m.offset;
         // 网页在后台：先不画 (同 holdOut)，回到前台再画；之后的输出接在它后面攒着
+        s.snapSize = m.cols && m.rows ? { cols: m.cols, rows: m.rows } : null; // 这份画面是按多大画的 (见 applySnapshot)
         if (document.hidden) { s.holdSnap = m.data; s.hold = []; s.holdBytes = 0; s.holdFrom = m.offset; return; }
         applySnapshot(s, m.data);
       } else if (m.type === 'resume') {
@@ -883,6 +884,12 @@
   // 还原服务端保存的画面和滚动记录
   function applySnapshot(s, data) {
     predClear(s, false);
+    // 对话模式显示着 (终端藏着、不按本机排)：照这份画面的行列排 —— 服务端的终端和主机一样大。以前藏着的终端可能是别的行列
+    // (刚打开就是对话模式没排过、使用者那边改过大小还没跟上)，按主机的行列画的画面在这里折行、叠乱，读不出 / 后面的命令列表
+    // (项目负责人 2026-11-29 截图「打了 / 没出现命令」)
+    const sz = s.snapSize;
+    s.snapSize = null;
+    if (s.chatView && sz && (s.term.cols !== sz.cols || s.term.rows !== sz.rows)) s.term.resize(sz.cols, sz.rows);
     s.term.reset();
     // 画完停在最底下：几千行的快照手机上要画好一会儿，期间滚动区被滚上去过的话 xterm 不会跟到底，停在中间的旧画面上
     s.term.write(data, () => s.term.scrollToBottom());

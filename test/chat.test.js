@@ -46,6 +46,8 @@ let got = '', wc = 0, tailCh = null, busy = false, prompt = false, up = false, s
 let slashT = null, slashCur = 0, slashLong = false; // slashLong：命令列表像真的 Claude Code 那样有 20 多行
 // slashPage：命令多、一页只画 10 个 (同 Claude Code 2.1.332：指着的停在一页中间，底下「↑ n more  ↓ m more」)；slashRan：回车执行了哪个
 let slashPage = false, slashRan = '';
+// slashScroll：同 Claude Code 2.1.319 (项目负责人 NAS 上的)：一屏只画 9 个、底下不写还有几个，指着的过了中间就跟着往下滚，最后一个再按 ↓ 回到第一个
+let slashScroll = false;
 const PAGE_CMDS = Array.from({ length: 40 }, (_, i) => [`/cmd-${String(i).padStart(2, '0')}`, `第 ${i} 个命令`]);
 // askOn：Claude Code 问你问题的多选题 (2.1.332 实测的样子：上面「← ☒ 数据库 ☐ 功能 ✔ Submit →」，选项下面不带编号的 Submit、横线下面「5. Chat about this」)
 let askOn = false, askCur = 0, askEnter = -1; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
@@ -83,7 +85,10 @@ function draw(st) {
   }
   else if (slashT != null) { // 打了 /：输入框下面弹出命令列表 (说明太长折到下一行)
     bottom.push('─'.repeat(cols), ptr + ' ' + slashT, '─'.repeat(cols));
-    if (slashPage) {
+    if (slashScroll) {
+      const st = Math.max(0, Math.min(PAGE_CMDS.length - 9, slashCur - 4));
+      PAGE_CMDS.slice(st, st + 9).forEach(([c, d], j) => bottom.push(`${st + j === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`));
+    } else if (slashPage) {
       const st = Math.max(0, Math.min(PAGE_CMDS.length - 10, slashCur - 5));
       PAGE_CMDS.slice(st, st + 10).forEach(([c, d], j) => bottom.push(`${st + j === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`));
       const dn = PAGE_CMDS.length - st - 10;
@@ -121,13 +126,21 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
       // 打的字像 Claude Code 那样显示出来 (控制序列不显示)，服务端看到显示了才写回车
       st.on('data', (d) => {
         got += d;
-        const str = String(d);
+        let str = String(d);
+        // Ctrl+U (退格)：清掉它输入框里的字 (同真的 Claude Code)，后面跟着的照常处理
+        const ku = !escRestore && slashT == null && /^([\x15\x7f]+)([\s\S]*)$/.exec(str);
+        if (up && ku && /\x15/.test(ku[1])) { fin = ''; str = ku[2]; if (!str) return redraw(); }
         if (up && slashT != null) { // 命令列表开着：↑ ↓ 挪、回车 / Esc 收起
           const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
-          if (dn || upn) { slashCur = Math.max(0, Math.min((slashPage ? PAGE_CMDS.length : SLASH.length) - 1, slashCur + dn - upn)); return redraw(); }
-          if (str.includes('\r') && slashPage) slashRan = PAGE_CMDS[slashCur][0];
+          if (dn || upn) {
+            const n = slashPage || slashScroll ? PAGE_CMDS.length : SLASH.length;
+            if (slashPage) slashCur = Math.max(0, Math.min(n - 1, slashCur + dn - upn));
+            else slashCur = ((slashCur + dn - upn) % n + n) % n; // 到头了绕回去 (同 Claude Code 2.1.319：最后一个再按 ↓ 回到第一个)
+            if (!str.includes('\r')) return redraw(); // 挪了再回车 (同一段里)：接着回车
+          }
+          if (str.includes('\r') && (slashPage || slashScroll)) slashRan = PAGE_CMDS[slashCur][0];
           if (str.includes('\r') || str === '\x1b') { slashT = null; slashCur = 0; return redraw(); }
-          if (/^[\w-]+$/.test(str)) { slashT += str; return redraw(); }
+          if (/^[\w-]+$/.test(str)) { slashT += str; slashCur = 0; return redraw(); } // 打字：按新打的过滤，指着第一个 (同真的 Claude Code)
           if (str === '\x7f') { slashT = slashT.slice(0, -1) || null; slashCur = 0; return redraw(); } // 退格：删光了命令列表收起
         }
         if (up && askOn) {
@@ -135,7 +148,7 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
           if (dn || upn) { askCur = Math.max(0, Math.min(5, askCur + dn - upn)); return redraw(); }
           if (str === '\r') { askEnter = askCur; return redraw(); }
         }
-        if (up && !prompt && !panelOn && str === '/') { slashT = '/'; return redraw(); }
+        if (up && !prompt && !panelOn && str === '/' && !fin) { slashT = '/'; return redraw(); } // 输入框里有字时打的 / 只是接在后面 (不弹命令列表)
         if (up && escRestore) {
           if (str === '\x1b[A' && fq) { fin = fq; fq = ''; return redraw(); }
           if (str === '\x1b') { busy = false; if (!fin && lastSent) fin = lastSent; return redraw(); }
@@ -474,9 +487,11 @@ run(async () => {
     ok(got === '\x1b[Z', `${who}：下方输入框里 Shift+Tab 切模式 (同 CLI 模式): ${JSON.stringify(got)}`);
     // 命令模式：空输入框打 / 字直接进终端 (同 CLI 模式)，Agent 在干活也照样：它弹出的命令列表在对话最下面做成按钮
     // (项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」：在干活时光标不在输入框那一行，以前按光标截终端画面截错了地方)
-    got = ''; await p.keyboard.type('/co'); await wait(700);
+    // 列表贴着屏幕最下面、底下没写还有几个 (可能截掉了，同 2.1.319)：先挪到最后一个再按一下 ↓ 试，回到第一个 = 就这 3 个
+    got = ''; await p.keyboard.type('/co');
+    await waitFor(p, () => /共 3 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 5000).catch(() => {}); await wait(300);
     const sm = await texts(p, '.term.active .ch-cmdview .ch-slash-opts button');
-    ok(got === '/co' && sm.length === 3 && /^\/config\s*Open settings/.test(sm[0]) && /current context usage as a colored grid/.test(sm[1]) && /^\/compact/.test(sm[2])
+    ok(got.startsWith('/co') && slashCur === 0 && sm.length === 3 && /^\/config\s*Open settings/.test(sm[0]) && /current context usage as a colored grid/.test(sm[1]) && /^\/compact/.test(sm[2])
       && await p.locator('.term.active .ch-cmdview .ch-slash-opts button.cur').count() === 1, `${who}：在干活时打 / ：命令列表做成按钮 (说明折行接回): ${JSON.stringify(got)} ${JSON.stringify(sm)}`);
     got = ''; await p.locator('.term.active .ch-cmdview .ch-slash-opts button').nth(2).click(); await wait(500);
     ok(got === '\x1b[B\x1b[B\r' && !(await p.locator('.term.active .ch-cmdview').count()), `${who}：点 /compact：往下两次再回车 (同 CLI 里选)，命令模式结束: ${JSON.stringify(got)}`);
@@ -499,6 +514,45 @@ run(async () => {
       const left = { wait: await p.locator('.term.active .ch-wait').count(), cmd: await p.evaluate(() => document.getElementById('deskBar').classList.contains('cmd')) };
       ok(on === 1 && !left.wait && !left.cmd, `${who}：它输入框里的 / 没了 (别处删的)：退出命令模式、那块收起: ${JSON.stringify({ on, ...left })}`);
       slashLong = false; busy = b0; redraw(); await wait(400); }
+    // 同 Claude Code 2.1.319：一屏只画 9 个、底下不写还有几个 (项目负责人 NAS 上的，以前「共 9 个」—— 一直说的「/ 命令不全」)：
+    // 一屏屏往下挪着读全 40 个 (按名字接上)，到底了 (最后一个再按 ↓ 回到第一个) 停，指着的回到第一个；点第 34 个执行的就是它
+    { const b0 = busy; busy = false; slashScroll = true; slashCur = 0; redraw(); await wait(300);
+      await p.locator('#dInput').click(); await p.keyboard.type('/');
+      await waitFor(p, () => /共 40 个/.test(document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || ''), null, 10000).catch(() => {});
+      await wait(400);
+      const sc = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent, names: [...document.querySelectorAll('.term.active .ch-slash-opts button b')].map((b) => b.textContent),
+        cur: [...document.querySelectorAll('.term.active .ch-slash-opts button')].findIndex((b) => b.classList.contains('cur')),
+        vis: (() => { const c = document.querySelector('.term.active .ch-slash-opts button.cur'), b = c?.parentElement; if (!c) return false; const r = c.getBoundingClientRect(), br = b.getBoundingClientRect(); return r.top >= br.top - 1 && r.bottom <= br.bottom + 1; })() }));
+      ok(sc.names.length === 40 && new Set(sc.names).size === 40 && sc.names[0] === '/cmd-00' && sc.names[39] === '/cmd-39' && sc.cur === 0 && sc.vis && slashCur === 0,
+        `${who}：底下不写还有几个的列表 (2.1.319)：一屏屏挪着读全了 40 个、不重复、指着的回到第一个: ${JSON.stringify({ q: sc.q, n: sc.names.length, first: sc.names[0], last: sc.names.at(-1), cur: sc.cur, host: slashCur })}`);
+      // 读不出列表 (藏着的终端画面乱了，项目负责人截图那样)：过一会儿向服务端要一整屏现在的画面，列表又出来
+      const seen = await p.evaluate(async () => {
+        const ws = [...window.__socks].reverse().find((w) => w.readyState === 1);
+        const junk = '\x1b[2J\x1b[H' + Array.from({ length: 20 }, (_, i) => `   /cd  te-config ${i}   Move this session toka new`).join('\r\n');
+        const buf = new TextEncoder().encode(junk).buffer;
+        ws.dispatchEvent(new MessageEvent('message', { data: buf }));
+        ws.rx -= buf.byteLength; // 网页按收到的字数回报 (见 10-session.js 的 ackRx)：这段不是服务端发的，不扣回来服务端以为它收多了、之后的回报都不认，当成跟不上不再发输出
+
+        const q = () => document.querySelector('.term.active .ch-cmdview .ch-wait-q')?.textContent || '';
+        let bad = false; const t0 = performance.now();
+        while (performance.now() - t0 < 4000) { await new Promise((r) => setTimeout(r, 50)); if (/终端画面/.test(q())) bad = true; if (bad && /共 40 个/.test(q())) return { bad, back: true, ms: Math.round(performance.now() - t0) }; }
+        return { bad, back: false, q: q() };
+      });
+      ok(seen.bad && seen.back, `${who}：藏着的终端画面乱了、读不出命令列表：向服务端要一整屏画面，列表又出来了: ${JSON.stringify(seen)}`);
+      slashRan = ''; await p.locator('.term.active .ch-slash-opts button').nth(33).click(); await wait(700);
+      ok(slashRan === '/cmd-33', `${who}：底下不写还有几个的列表：点第 34 个执行的就是它: ${JSON.stringify(slashRan)}`);
+      // 后台还在挪着读的时候按回车：先挪回它原来指着的 (亮着的第一个) 再回车 —— 以前在哪就执行哪个 (测试里打「/config」回车成了 /update-config)
+      slashCur = 0; redraw(); await wait(300);
+      await p.locator('#dInput').click(); await p.keyboard.type('/');
+      for (let i = 0; i < 60 && slashCur < 5; i++) await wait(50); // 等它在后台真的挪开了 (手停 0.4 秒以后才开始挪)
+      const midCur = slashCur;
+      slashRan = ''; await p.keyboard.press('Enter'); await wait(800);
+      ok(midCur > 0 && slashRan === '/cmd-00', `${who}：后台还在挪着读的时候按回车 (它指着第 ${midCur + 1} 个)：先挪回第一个再回车，执行的是亮着的那个: ${JSON.stringify(slashRan)}`);
+      // 打了 / 马上接着打字、回车 (手没停，不在后台挪)：执行的就是它默认指着的
+      slashCur = 0; slashT = null; redraw(); await wait(300); got = '';
+      await p.locator('#dInput').click(); await p.keyboard.type('/cmd'); await p.keyboard.press('Enter'); await wait(800);
+      ok(slashRan === '/cmd-00' && !/\x1b\[B/.test(got), `${who}：打了 / 接着打字马上回车：不在后台挪，执行的是它默认指着的: ${JSON.stringify({ slashRan, got })}`);
+      slashScroll = false; slashT = null; busy = b0; redraw(); await wait(400); }
     // 命令多 (同真的 Claude Code：一页只画一部分，底下「↑ n more ↓ m more」；项目负责人「/ 触发出来的命令不全」)：
     // 在后台一页页挪着读全，读全了挪回第一个；点后面的照样执行它
     { const b0 = busy; busy = false; slashPage = true; slashCur = 0; redraw(); await wait(300);
@@ -635,6 +689,13 @@ run(async () => {
     ok(ain === 1 && got.includes('\x15') && ainv === '搜到的那句' && !(await p.locator('.term.active .ch-agentinp').count()),
       `${who}：它输入框里有字：对话最下面写出来，拿过来改 = 清掉它的、放进下方输入框: ${JSON.stringify({ ain, got, ainv })}`);
     await p.locator('#dInput').fill('');
+    // 它输入框里剩着字 (按 Esc 打断时它放回去的那句)、下方输入框打 /：先清掉它的再打 / —— 以前接在后面成了「慢慢说/」，不弹命令列表
+    fin = '慢慢说'; redraw(); await wait(1200);
+    got = ''; await p.locator('#dInput').click(); await p.keyboard.type('/');
+    await waitFor(p, () => document.querySelectorAll('.term.active .ch-cmdview .ch-slash-opts button').length === 3, null, 5000).catch(() => {});
+    ok(got.startsWith('\x15/') && !fin && (await p.locator('.term.active .ch-cmdview .ch-slash-opts button').count()) === 3,
+      `${who}：它输入框里剩着「慢慢说」时打 /：先清掉 (Ctrl+U) 再打 /，命令列表照样弹出来: ${JSON.stringify({ got: got.slice(0, 12), fin })}`);
+    await p.keyboard.press('Escape'); await wait(400); slashT = null; slashCur = 0; redraw(); await wait(300);
     // 确认框：读出问题和选项做成按钮，点第 3 个 = ↓↓ 回车
     busy = false; prompt = true; redraw();
     emit({ hook_event_name: 'PermissionRequest', tool_name: 'Write', tool_input: { file_path: PROJ + '/a.txt' } });

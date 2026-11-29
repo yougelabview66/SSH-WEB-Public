@@ -179,7 +179,7 @@
       return;
     }
     if (cmdMode) return flushInput();
-    if (text === '/' && active?.sid && !isLocked(active)) { setCmdMode(true); return flushInput(); }
+    if (text === '/' && active?.sid && !isLocked(active)) { const pre = chatCmdPrefix(active); setCmdMode(true); if (pre) sendKeys(pre); return flushInput(); } // 对话模式：它输入框里剩的字先清掉 (见 67-chat.js)
     if (active) active.draft = text;
   }
 
@@ -296,7 +296,7 @@
     // 以前先清空输入框再发，没连上发不出去 (submitText 里不发)，打的字就没了
     if (!active?.sid) { if (active) syncConnHint(active, true); return; }
     imeRestart(() => {
-      if (cmdMode) { flushInput(); setCmdMode(false); }
+      if (cmdMode) { flushInput(); const fx = chatCmdKey(active, '\r').slice(0, -1); if (fx) sendKeys(fx); setCmdMode(false); } // 先挪回来再回车 (见 67-chat.js 的 chatCmdKey)
       const text = mText();
       setMobileText('');
       submitText(active, text);
@@ -445,6 +445,7 @@
     }
     // 对话模式按 Esc 打断：排着队的先拿回来再打断 (见 67-chat.js 的 chatEsc)
     if (k === 'esc' && !cmdMode && !mods.shift && !mods.ctrl && !mods.alt && chatEsc(active)) return;
+    if (cmdMode && k === 'enter') { const fx = chatCmdKey(active, '\r').slice(0, -1); if (fx) sendKeys(fx); } // 同 mobileEnter
     if (cmdMode && (['esc', 'escesc', 'enter', '^c'].includes(k) || (k === 'bs' && --cmdMode.n <= 0))) setCmdMode(false);
     if (b.dataset.seq != null) { clearMods(); return sendKeys(b.dataset.seq); }
     if (k === 'paste') return pasteKey();
