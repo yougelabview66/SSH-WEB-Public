@@ -1217,7 +1217,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-cmdview { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
 .ch-cmdview .ch-wait-q { font-weight: 400; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); margin-bottom: 4px; }
 .ch-cmdview .ch-snap { margin: 0; }
-.ch-slash-opts { max-height: min(260px, 40vh); overflow-y: auto; }
+/* 命令列表最多几行 (项目负责人 2026-11-29「显示少几行吧，输入法展开之后显示太多行反而难选」，以前最高 260px，iPhone 上 8 行多)：
+   电脑约 7 行、手机约 5 行、手机弹着输入法 (#app.kb) 约 4 行，多的在列表里滑，指着的那个滚进来 */
+.ch-slash-opts { max-height: min(205px, 36vh); overflow-y: auto; }
 .ch-slash-opts.walking { opacity: .7; }
 .ch-agentinp { margin: 6px 0; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .92em; } /* 它输入框里的字 */
 .ch-agentinp-t { white-space: pre-wrap; word-break: break-word; }
@@ -1247,6 +1249,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
   .ch-fold, .ch-row { min-height: 34px; } /* 手指好点；字和电脑上一样跟着终端字号 */
   .ch-opts button { padding: 10px 12px; }
   .ch-opts.ch-slash-opts button { padding: 6px 10px; } /* 命令列表：手指照样好点，比选项按钮矮 */
+  .ch-slash-opts { max-height: min(162px, 30vh); }
+  #app.kb .ch-slash-opts { max-height: 130px; }
   .ch-wait-keys button { padding: 6px 12px; font-size: calc(14px * var(--chat-k, 1)); }
   .ch-main:has(> .ch-bottom:not(.hidden)) > .reconnect { right: 28px; bottom: calc(max(24px, calc(env(safe-area-inset-bottom) + 12px)) + 54px); }
 }

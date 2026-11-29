@@ -474,7 +474,7 @@
     const t = /(?:(\d+)h\s*)?(?:(\d+)m\s*)?(\d+)s\b/.exec(raw);
     const time = t ? `${t[1] ? t[1] + ' 小时 ' : ''}${t[2] ? t[2] + ' 分 ' : ''}${t[3]} 秒` : '';
     const k = /([↓↑])\s*([\d.,]+\s*[kKmM]?)\s*tokens?/.exec(raw);
-    return [/thinking|thought/i.test(raw) ? '思考中' : '运行中', time, k && `${k[1]} ${k[2].replace(/\s+/g, '')} tokens`].filter(Boolean).join(' · ');
+    return [/^compact/i.test(raw) ? '正在压缩上下文' : /thinking|thought/i.test(raw) ? '思考中' : '运行中', time, k && `${k[1]} ${k[2].replace(/\s+/g, '')} tokens`].filter(Boolean).join(' · ');
   }
 
   // 往上翻到离顶上不到一屏 (至少 300px) 就去读：多半还没翻到顶就接上了，不用停在「加载更早的…」那等
@@ -689,7 +689,10 @@
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
-    const busy = c?.conv?.live && st?.cls === 'run';
+    // 在干活：服务端说在跑，或者屏幕上转着 /compact 的「Compacting conversation…」(斜杠命令不报钩子，服务端不知道在跑，CLI 里转着
+    // 对话里什么都没有 —— 项目负责人 2026-11-29「在执行 / 命令的时候，界面没显示，cli 有显示」)。别的转圈不看屏幕：按 Esc 停了它自己报 idle
+    // 时屏幕上可能还画着转圈 (v1.86.27)
+    const busy = c?.conv?.live && (st?.cls === 'run' || !!s.chatCompacting);
     // 正在写的回复 (还没记进会话文件)：写在干活中那一轮折叠那一行 (chatProcNow)；这一轮还什么都没有时 (刚开始就在写回复)，
     // 最下面一行一样的「执行过程 · 正在写：…」，记进来以后换成真的折叠那一行，高度不变
     const liveProc = [...s.chatEl.querySelectorAll('.ch-items > .ch-proc.live')].at(-1);
@@ -1031,9 +1034,11 @@
   }
   function chatScan(s) {
     if (!s.chatView) return;
-    const A = chatAgent(s.chat?.conv?.agent), rows = chatScreen(s), tail = rows.slice(-15).join('\n');
+    // tail：最下面有字的 15 行 (对话短时它画在屏幕上半截、下面全是空行，以前取整屏最后 15 行，转圈那一行在上面看不到)
+    const A = chatAgent(s.chat?.conv?.agent), rows = chatScreen(s), tail = rows.slice(0, rows.findLastIndex((r) => r.trim()) + 1).slice(-15).join('\n');
     const bm = A.busy?.exec(tail);
     s.chatBusyText = bm ? chatBusyZh(bm[1].trim()) : '';
+    s.chatCompacting = !!bm && /^Compacting/i.test(bm[1].trim()); // /compact 在压缩 (不报钩子，服务端不知道在跑，见 chatRefreshLive)
     // 正在写的回复 (还没记进会话文件，Agent 写完一段才记)：先显示终端里那一段，记进来了就换成正式的
     // (项目负责人 2026-11-28 让把分析里的「回复按段出来，长回复要等很久」也做了；真的 Claude Code 一边收一边画在终端里)
     const live = s.srvState?.cls === 'run' && s.chat?.conv?.live && A.stream ? A.stream(rows, s.term.cols) : '';

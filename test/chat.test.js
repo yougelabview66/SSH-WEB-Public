@@ -57,6 +57,7 @@ let streamT = '';
 let sugg = ''; // Claude Code 猜的下一句 (输入框空着时淡色显示)
 // ptr：输入框前面的字 (Windows 上 Claude Code 画「>」)；intr：回答到一半被 Esc 打断；exitT：打了 /exit 还没退干净；
 // modeL：模式那一行；padBelow：输入框、状态栏下面还空着几行 (对话短时画在屏幕中间)
+let compacting = false; // 斜杠命令 /compact 在压缩上下文 (屏幕上转圈，不报钩子)
 let onlyStatus = null; // 屏幕上只剩这几行 (没有输入框，也不是界面)
 let ptr = '❯', intr = false, exitT = false, modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)', padBelow = 0;
 let bare = 0; // 重画到一半：1 = 输入框下面什么都还没画，2 = 只画了第一行
@@ -76,6 +77,7 @@ function draw(st) {
     streamT.split('\n').forEach((l, i) => (l ? wrap(l) : ['']).forEach((part, k) => bottom.push(!part ? '' : i === 0 && k === 0 ? '● ' + part : '  ' + part)));
   }
   if (busy) bottom.push(`✽ Spinning… (${spin} · ↓ 1.2k tokens · esc to interrupt)`, '');
+  if (compacting) bottom.push('❯ /compact', '✶ Compacting conversation… (3s)', '  ⎿  Tip: Start small, ask Claude for a plan', ''); // 打了 /compact 在压缩 (2.1.332 实测，不报钩子)
   if (intr) bottom.push('  ⎿  Interrupted · What should Claude do instead?', '');
   if (prompt) {
     // 第 2 项太长，像 Claude Code 那样按终端宽度在空格处折开，续行缩进到选项文字那里
@@ -788,6 +790,14 @@ run(async () => {
     exitT = true; redraw(); await wait(1200);
     ok(!(await p.locator('.term.active .ch-wait').count()), `${who}：打了 /exit、屏幕停在「⎿ Goodbye!」：不当成开着界面`);
     exitT = false; ptr = '❯'; statusL = []; redraw(); await wait(500);
+    // 斜杠命令在跑 (/compact 压缩上下文：屏幕上转着「Compacting conversation…」，不报钩子，服务端不知道在跑)：对话最下面照样转圈、写在干什么
+    // (项目负责人 2026-11-29「在执行 / 命令的时候，界面没显示，cli 有显示」)
+    compacting = true; redraw();
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
+    const cbz = await p.evaluate(() => ({ spin: !!document.querySelector('.term.active .ch-busy .ch-spin'), t: document.querySelector('.term.active .ch-busy-t')?.textContent || '' }));
+    compacting = false; redraw();
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
+    ok(cbz.spin && cbz.t === '正在压缩上下文 · 3 秒' && !(await p.locator('.term.active .ch-busy .ch-spin').count()), `${who}：/compact 在压缩 (不报钩子)：对话最下面转圈、写「正在压缩上下文」，做完了不转: ${JSON.stringify(cbz)}`);
     // 屏幕上只剩状态栏那几行 (没有输入框、也没有界面最下面的「Esc to …」)：不冒黄框 (项目负责人 2026-11-29「没有触发什么命令」就冒出「终端里打开了一个界面」)
     onlyStatus = ['  ◆ auto[1m] (1M) · xhigh · v2.1.277 → github 最新代码', '  📁  D:\\proj\\AutoMaterialHouse', '  Context ▬▭▭▭▭▭▭▭▭▭▭▭      4%    45K / 1M', '  ►► auto mode on (shift+tab to cycle) · ← 2 agents', ''];
     redraw(); await wait(1500);

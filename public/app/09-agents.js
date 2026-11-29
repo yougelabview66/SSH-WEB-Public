@@ -85,7 +85,8 @@
   const CLAUDE_MODES = { 'auto mode': '自动', 'manual mode': '手动确认', 'accept edits': '自动改文件', 'plan mode': '计划', 'bypass permissions': '不用确认', 'default mode': '默认' };
   const CHAT_AGENTS = {
     claude: {
-      busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*)$/m,
+      // 也认 /compact 压缩时的「✶ Compacting conversation… (3s)」(两个词，2.1.332 / 2.1.319 实测；斜杠命令不报钩子，见 67-chat.js 的 chatCompacting)
+      busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*|Compacting conversation….*)$/m,
       // agy 画成「►► bypass permissions on」(项目负责人 2026-11-28 截图，Windows 主机)
       mode: (t) => { const m = /(⏵⏵|►►|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
       // 正在写的回复 (还没记进会话文件)：输入框上面那一段「● …」(下面的行缩进两格)；「● Bash(…)」这种是工具，不算 (见 67-chat.js 的 chatScan)

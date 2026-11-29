@@ -44,6 +44,16 @@ const srv = http.createServer((req, res) => {
     const main = tools.includes('Bash') && prompt && !/\[SUGGESTION MODE/.test(lastU);
     const step = main ? (SCRIPT[prompt][k] || { t: '（脚本完了）' }) : { t: '好的' };
     const ev = (t, d) => res.write(`event: ${t}\ndata: ${J({ type: t, ...d })}\n\n`);
+    if (/create a detailed summary|summary of the conversation/i.test(lastU)) { // /compact 压缩上下文：慢 3 秒 (看压缩的时候对话里显示什么)
+      const sum = '<summary>之前说了一句话。</summary>';
+      if (!j.stream) return setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(J({ id: 'msg_c', type: 'message', role: 'assistant', model, content: [{ type: 'text', text: sum }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 30 } })); }, 3000);
+      return setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        ev('message_start', { message: { id: 'msg_c', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+        ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }); ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: sum } }); ev('content_block_stop', { index: 0 });
+        ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 30 } }); ev('message_stop', {}); res.end();
+      }, 3000);
+    }
     if (!j.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(J({ id: 'msg_n', type: 'message', role: 'assistant', model, content: [{ type: 'text', text: step.t || '好的' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } })); return; }
     setTimeout(() => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -255,6 +265,15 @@ run(async () => {
     if (idx >= 0) await p.locator('.term.active .ch-slash-opts button').nth(idx).click();
     await waitFor(p, () => false, null, 2500).catch(() => {});
     ok(idx >= 0 && /output styles?|Available styles/i.test(scr()), `${who}：点后面的 /output-style：执行的就是它 (第 ${idx + 1} 个)`);
+    // /compact 压缩上下文 (不报钩子)：压缩的时候对话最下面转圈、写「正在压缩上下文」，做完了写「上下文已压缩」
+    await p.locator('#dInput').click(); await p.keyboard.type('/compact'); await wait(700); await p.keyboard.press('Enter');
+    await waitFor(p, () => /压缩/.test(document.querySelector('.term.active .ch-busy-t')?.textContent || ''), null, 3000).catch(() => {});
+    const cz = await p.evaluate(() => ({ spin: !!document.querySelector('.term.active .ch-busy .ch-spin'), t: document.querySelector('.term.active .ch-busy-t')?.textContent || '' }));
+    await waitFor(p, () => /上下文已压缩/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 10000).catch(() => {});
+    // 压缩完它整屏重画，服务端按输出多少算「运行中」会再转一两秒 (以前就这样)，等它停
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 8000).catch(() => {});
+    const czDone = await p.evaluate(() => ({ item: /上下文已压缩/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), spin: !!document.querySelector('.term.active .ch-busy .ch-spin') }));
+    ok(cz.spin && /正在压缩上下文/.test(cz.t) && czDone.item && !czDone.spin, `${who}：/compact：压缩的时候转圈、写「${cz.t}」，做完了写上下文已压缩、不转了: ${JSON.stringify({ cz, czDone })}`);
     await ctx.close(); await browser.close();
   }
   process.exit(0);
