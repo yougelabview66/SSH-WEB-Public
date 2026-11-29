@@ -148,6 +148,7 @@
       tmuxPrefix = true;
       return;
     }
+    if (chatAtKey(e)) { e.preventDefault(); return; } // 对话模式：@ 文件列表开着 (见 67-chat.js 的 chatAt)
     const inCmd = !!cmdMode; // 命令模式里按的 Esc 只是收起命令列表 (下面的 chatEsc 不管)
     if (cmdMode) {
       if (e.key === 'Enter') { e.preventDefault(); return cmdEnter(); }
@@ -187,8 +188,10 @@
     }
     if (active) active.draft = dInput.value;
     autosizeDesk();
+    chatAtSync(); // 对话模式：光标前面是「@几个字」就列出文件 (见 67-chat.js)
   });
   dInput.addEventListener('compositionend', () => flushCmd()); // 命令参数里的中文上屏后发送
+  dInput.addEventListener('click', () => chatAtSync()); // 点了换了光标位置
   $('#dSend').addEventListener('click', () => { if (cmdMode) cmdEnter(); else deskSend(); dInput.focus(); });
   $('#dHide').addEventListener('click', () => setDeskOn(false));
   $('#btnInput').addEventListener('click', () => setDeskOn(!deskOn));

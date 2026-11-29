@@ -15,6 +15,7 @@ const J = JSON.stringify;
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rw-')));
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rh-')));
 const HOOKS = path.join(home, 'hooks.jsonl');
+fs.mkdirSync(path.join(work, 'src')); fs.writeFileSync(path.join(work, 'src', 'app.js'), '// app\n'); fs.writeFileSync(path.join(work, 'README.md'), '# 说明\n'); // @ 文件列表用
 fs.writeFileSync(HOOKS, '');
 
 // ---- 假的 Anthropic 接口：按你说的话 (SCRIPT 的键) 依次回
@@ -116,6 +117,12 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
         const pump = () => { try { const sz = fs.statSync(tm[2]).size; if (sz > pos) { const fd = fs.openSync(tm[2], 'r'), buf = Buffer.alloc(sz - pos); fs.readSync(fd, buf, 0, buf.length, pos); fs.closeSync(fd); pos = sz; ch.write(buf); } } catch {} };
         pump(); const iv = setInterval(pump, 50); ch.on('close', () => clearInterval(iv)); return;
       }
+      // 列项目里的文件 (lib/project.js 的 files：不是 git 仓库时 find)：真的跑 (只读；别的命令照旧不跑，免得改了测试的环境)
+      if (/ find \. \\\(/.test(info.command)) {
+        const pr = spawn('sh', ['-c', info.command], { cwd: work });
+        pr.stdout.on('data', (d) => ch.write(d)); pr.stderr.on('data', (d) => ch.stderr.write(d));
+        pr.on('close', (code) => { ch.exit(code || 0); ch.end(); }); return;
+      }
       ch.exit(1); ch.end();
     });
     s.on('sftp', (accept) => {
@@ -205,16 +212,17 @@ run(async () => {
     if (!mobile) {
       // 斜杠命令打开的界面 (/config，最下面「↓ to navigate · ↑ to switch tabs · Esc to go back」)：对话最下面显示终端画面和 ↑ ↓ 回车 Esc；点 Esc 关掉，那块收起
       // (/model 那种带编号的做成了选项按钮，不是这个)
+      // (v1.86.33 起 /config 的设置做成了按钮，见下面；这里看 Esc 关得掉)
       await typeIn('/config'); await wait(600); await p.keyboard.press('Enter');
-      await waitFor(p, () => /打开了一个界面/.test(document.querySelector('.term.active .ch-wait-q')?.textContent || ''), null, 10000).catch(() => {});
-      const pm = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait-q')?.textContent || '', snap: document.querySelector('.term.active .ch-wait .ch-snap')?.textContent || '' }));
+      await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 10, null, 10000).catch(() => {});
+      const pm = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait-q')?.textContent || '', snap: document.querySelector('.term.active .ch-wait .ch-snap')?.textContent || '', n: document.querySelectorAll('.term.active .ch-wait .ch-opts button').length }));
       for (let i = 0; i < 3 && await p.locator('.term.active .ch-wait [data-k=esc]').count(); i++) { // 它的 /config 按一下 Esc 先退回上一层，再按一下才关
         await p.locator('.term.active .ch-wait [data-k=esc]').click().catch(() => {});
         await waitFor(p, () => !document.querySelector('.term.active .ch-wait'), null, 2500).catch(() => {});
       }
       const pmGone = !(await p.locator('.term.active .ch-wait').count());
-      ok(/打开了一个界面/.test(pm.q) && /Esc to go back/.test(pm.snap) && pmGone,
-        `${who}：/config 打开的界面：对话里显示终端画面 (认出最下面的「Esc to go back」)，点 Esc 关掉 (它要按两下)、那块收起: ${JSON.stringify({ q: pm.q.slice(0, 20), snap: pm.snap.split('\n').slice(-2), gone: pmGone })}`);
+      ok(pm.n >= 10 && pmGone,
+        `${who}：/config 打开的界面：设置做成按钮，点 Esc 关掉 (它要按两下)、那块收起: ${JSON.stringify({ q: pm.q.slice(0, 20), n: pm.n, gone: pmGone })}`);
       // 记成 system 的斜杠命令 (项目负责人 2026-11-29 问「其他的 / 命令也有执行过程吗」，实测这几个 CLI 里有、对话里没有)：
       // /context 显示成表 (总用量、各项占多少)，/agents 的说明，打错的命令写「没有这个命令」；做完不多转「运行中」
       const spinning = () => p.evaluate(() => !!document.querySelector('.term.active .ch-busy .ch-spin'));
@@ -240,6 +248,41 @@ run(async () => {
       const sp3 = await runCmd('/todos', () => [...document.querySelectorAll('.term.active .ch-sys.sub-warn')].some((x) => x.textContent === '没有这个命令：/todos'));
       const un = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-sys.sub-warn')].map((x) => x.textContent));
       ok(un.includes('没有这个命令：/todos') && !sp3, `${who}：打错的命令 (/todos)：写一行「没有这个命令：/todos」，不转圈: ${JSON.stringify({ un, sp3, scr: /Unknown command/.test(scr()) })}`);
+      // 列表那种界面做成按钮 (项目负责人 2026-11-29「都做」：/resume、/hooks、/release-notes、/rewind 以前是终端画面 + ↑ ↓)：
+      // /release-notes 二十几项 (底下「↓ 428 more」、提示在二十几行以下)、点第 3 个 (Version 2.1.331) 一步步挪过去、看指着的是它再回车 (打开的就是它)
+      const wbox = () => p.evaluate(() => { const w = [...document.querySelectorAll('.term.active .ch-wait:not(.ch-cmdview):not(.ch-atview)')].at(-1); return w && { q: w.querySelector('.ch-wait-q')?.textContent || '', opts: [...w.querySelectorAll('.ch-opts button')].map((b) => b.textContent.trim()), hdr: w.querySelectorAll('.ch-opt-h').length, more: !!w.querySelector('.ch-opt-more'), keys: [...w.querySelectorAll('.ch-wait-keys button')].map((b) => b.textContent) }; });
+      const closeAll = async () => { for (let i = 0; i < 4 && await p.locator('.term.active .ch-wait [data-k=esc]').count(); i++) { await p.locator('.term.active .ch-wait [data-k=esc]').click().catch(() => {}); await wait(800); } };
+      await typeIn('/release-notes'); await wait(700); await p.keyboard.press('Enter');
+      await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 10, null, 10000).catch(() => {});
+      const rn = await wbox();
+      const i331 = rn?.opts.findIndex((t) => /^Version 2\.1\.331\b/.test(t)) ?? -1;
+      if (i331 >= 0) await p.locator('.term.active .ch-wait .ch-opts button').nth(i331).click();
+      await wait(2500);
+      const rnScr = scr().split('\n').filter((l) => l.trim()).slice(-12).map((l) => l.trim().slice(0, 60));
+      const rnOut = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-out, .term.active .ch-items .ch-sys')].slice(-2).map((e) => e.textContent.slice(0, 160)));
+      ok(rn && rn.q === 'Release notes' && rn.opts.length >= 15 && /^All versions/.test(rn.opts[0]) && rn.more && rn.keys.includes('←') && i331 === 2 && /2\.1\.331/.test(rnScr.join('\n') + rnOut.join('\n')),
+        `${who}：/release-notes 做成按钮 (二十几项、写着还有更多)，点 Version 2.1.331 挪过去回车打开了它: ${JSON.stringify({ q: rn?.q, n: rn?.opts.length, first: rn?.opts[0], more: rn?.more, keys: rn?.keys, i331, rnScr, rnOut })}`);
+      await closeAll();
+      // /hooks：按事件分组，事件名是分组标题 (只显示)，下面的钩子是按钮
+      await typeIn('/hooks'); await wait(700); await p.keyboard.press('Enter');
+      await waitFor(p, () => !!document.querySelector('.term.active .ch-wait .ch-opt-h'), null, 10000).catch(() => {});
+      const hk = await wbox();
+      ok(hk && hk.hdr >= 3 && hk.opts.length >= 3 && hk.opts.every((t) => /\[User\]/.test(t)), `${who}：/hooks：事件名是分组标题 (不能点)，钩子是按钮: ${JSON.stringify({ hdr: hk?.hdr, opts: hk?.opts.slice(0, 2), n: hk?.opts.length })}`);
+      await closeAll();
+      // /config：设置做成按钮 (提示在二十几行以下，以前认不出)；不点 (会改设置)
+      await typeIn('/config'); await wait(700); await p.keyboard.press('Enter');
+      await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 10, null, 10000).catch(() => {});
+      const cf = await wbox();
+      ok(cf && /^Auto-compact\b/.test(cf.opts[0] || '') && cf.opts.length >= 15 && cf.keys.includes('→'), `${who}：/config：设置做成按钮，界面键里有 ← →: ${JSON.stringify({ q: cf?.q, first: cf?.opts[0], n: cf?.opts.length, keys: cf?.keys })}`);
+      await closeAll();
+      // @ 文件 (项目负责人 2026-11-29「都做」：CLI 里打 @ 列出文件，对话模式里没有)：打「看一下 @app」列出项目里的 src/app.js，回车填成「@src/app.js 」
+      await typeIn('看一下 @app');
+      await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-atview button')].some((b) => /app\.js/.test(b.textContent)), null, 10000).catch(() => {});
+      const at = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-atview .ch-wait-q')?.textContent || '', opts: [...document.querySelectorAll('.term.active .ch-atview button')].map((b) => b.textContent) }));
+      await p.keyboard.press('Enter'); await wait(300);
+      const atv = await p.locator('#dInput').inputValue();
+      ok(at.opts[0] === 'app.jssrc/' && atv === '看一下 @src/app.js ' && !(await p.locator('.term.active .ch-atview').count()), `${who}：打 @app：列出项目里的 src/app.js，回车填成「@src/app.js 」、列表收起: ${JSON.stringify({ at, atv })}`);
+      await p.locator('#dInput').fill('');
       // bash 模式：在下方输入框打「!echo hi-bash」回车：显示成「你执行的命令」+ 输出，不是带标签的气泡
       await sendIt('!echo hi-bash');
       await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool')].some((x) => /你执行的命令/.test(x.textContent) && x.classList.contains('st-ok')), null, 15000).catch(() => {});

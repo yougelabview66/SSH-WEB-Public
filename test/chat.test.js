@@ -602,13 +602,23 @@ run(async () => {
       got = ''; await p.locator('.term.active .ch-wait .ch-opts button.submit').click(); await wait(500);
       ok(askEnter === 4 && got === '\x1b[B'.repeat(3) + '\r', `${who}：点「提交这一题」：从指着的「导出」挪到 Submit 回车: ${JSON.stringify({ askEnter, got })}`);
       askOn = false; askChk = []; busy = b0; redraw(); await wait(600); }
-    // bash 模式 (输入框里「!」开头，你自己执行的命令；项目负责人要的 bug 修复)：显示成「你执行的命令」一行 + 输出，不是两个带标签的气泡
+    // bash 模式 (输入框里「!」开头，你自己执行的命令；项目负责人要的 bug 修复)：显示成「你执行的命令」一行 + 输出，不是两个带标签的气泡。
+    // 跑着的时候 (它跑完才记进会话文件) 马上就有一行在转圈的「你执行的命令」，最下面写「正在执行你的命令」，记进来了换成正式的 (项目负责人 2026-11-29 要改：以前只有「已发送」的气泡)
+    { const b0 = busy; busy = false; redraw(); await wait(300);
+      await p.locator('#dInput').click(); await p.keyboard.type('! echo hi-bash'); await p.keyboard.press('Enter'); await wait(1300);
+      const run1 = await p.evaluate(async () => { const q = () => document.querySelector('.term.active .ch-live .ch-tool.pending'); const r = q(); const secs = [];
+        for (let i = 0; i < 4; i++) { secs.push(q()?.querySelector('.ch-bt')?.textContent || ''); await new Promise((ok) => setTimeout(ok, 600)); }
+        return { name: r?.querySelector('.ch-name')?.textContent, cmd: r?.querySelector('.ch-sum')?.textContent, secs, at: Date.now() - +(r?.querySelector('.ch-bt')?.dataset.at || 0), spin: !!r?.querySelector('.ch-spin'), busy: document.querySelector('.term.active .ch-busy-t')?.textContent || '', bubble: [...document.querySelectorAll('.term.active .ch-user.pending')].some((b) => /echo hi-bash/.test(b.textContent)) }; });
+      ok(run1.name === '你执行的命令' && run1.cmd === 'echo hi-bash' && /^\d+ 秒$/.test(run1.secs[0]) && parseInt(run1.secs[3]) > parseInt(run1.secs[0]) && run1.spin && run1.busy === '正在执行你的命令' && !run1.bubble,
+        `${who}：「!」命令跑着：马上一行在转圈的「你执行的命令」、跑了几秒 (一直在走)，最下面写正在执行，没有「已发送」的气泡: ${JSON.stringify(run1)}`);
+      busy = b0; redraw(); }
     add(J({ ...base, type: 'user', uuid: 'bash1', message: { role: 'user', content: '<bash-input>echo hi-bash</bash-input>' }, origin: { kind: 'human' } }),
       J({ ...base, type: 'user', uuid: 'bash2', message: { role: 'user', content: '<bash-stdout>hi-bash</bash-stdout><bash-stderr></bash-stderr>' }, origin: { kind: 'human' } }));
-    await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool .ch-name')].some((x) => /你执行的命令/.test(x.textContent)), null, 5000).catch(() => {});
-    const bs = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-tool')].find((x) => /你执行的命令/.test(x.textContent));
+    await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-items .ch-tool .ch-name')].some((x) => /你执行的命令/.test(x.textContent)), null, 5000).catch(() => {});
+    const bs = await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-items .ch-tool')].find((x) => /你执行的命令/.test(x.textContent));
       return { row: t?.textContent.replace(/\s+/g, ' ').trim().slice(0, 80), ok: t?.classList.contains('st-ok'), tags: [...document.querySelectorAll('.term.active .ch-user .ch-bubble')].some((b) => /bash-/.test(b.textContent)) }; });
     ok(bs.row && /echo hi-bash/.test(bs.row) && bs.ok && !bs.tags, `${who}：bash 模式：显示成「你执行的命令 echo hi-bash」✓，没有带标签的气泡: ${JSON.stringify(bs)}`);
+    ok(!(await p.locator('.term.active .ch-live .ch-tool.pending').count()) && !/正在执行你的命令/.test(await p.locator('.term.active .ch-busy-t').textContent().catch(() => '')), `${who}：「!」命令记进会话文件了：跑着的那行换成正式的 (「! echo」和记下来的「echo」也对得上)`);
     // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
     // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
     await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);
@@ -740,6 +750,8 @@ run(async () => {
     await p.waitForSelector('.term.active .ch-wait .ch-snap', { timeout: 4000 }).catch(() => {});
     const pn = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait-q')?.textContent || '', snap: document.querySelector('.term.active .ch-wait .ch-snap')?.textContent || '' }));
     ok(/终端里打开了一个界面/.test(pn.q) && /Settings/.test(pn.snap), `${who}：终端里开着 /config 这类界面：对话里显示终端画面: ${JSON.stringify(pn)}`);
+    got = ''; await p.locator('.term.active .ch-wait [data-k=left]').click(); await p.locator('.term.active .ch-wait [data-k=right]').click(); await wait(300);
+    ok(got === '\x1b[D\x1b[C', `${who}：界面框里有 ← →（/status 这类上面一排页签，最下面写着「←/→ to switch」），点了发给终端: ${JSON.stringify(got)}`);
     got = ''; await p.locator('.term.active .ch-wait [data-k=esc]').click(); await wait(300);
     ok(got === '\x1b', `${who}：点 Esc 发给终端: ${JSON.stringify(got)}`);
     panelOn = false; redraw(); await wait(800);

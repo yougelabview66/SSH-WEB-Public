@@ -22,7 +22,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 | 项目 | 状态 |
 |---|---|
-| SSH-WEB（私有库） | v1.86.32（对话模式：/context、/agents、打错的命令显示出来，斜杠命令做完不多转「运行中」，开关又记回各台设备，消息预测在对话模式里也出、回复加气泡、点选项不闪；v1.86.31 /compact 压缩时对话里转圈、命令列表少显示几行；v1.86.30 / 命令列表在 2.1.319 / 2.1.277 上也读全；跳过 1.85.69：语音输入用过又删掉了） |
+| SSH-WEB（私有库） | v1.86.33（对话模式：列表界面做成按钮、点了挪到再回车、界面键加 ← →、@ 列文件、「!」命令跑着就显示；v1.86.32 对话模式：/context、/agents、打错的命令显示出来，斜杠命令做完不多转「运行中」，开关又记回各台设备，消息预测在对话模式里也出、回复加气泡、点选项不闪；v1.86.31 /compact 压缩时对话里转圈、命令列表少显示几行；v1.86.30 / 命令列表在 2.1.319 / 2.1.277 上也读全；跳过 1.85.69：语音输入用过又删掉了） |
 | SSH-WEB-Public（原公开库） | 2026-11-08 项目负责人决定不再开源，已改成私有库。2026-11-08 项目负责人让把代码推到 v1.85.12（只推代码，没发 Release、没打镜像；镜像还停在 1.85.7 / 1.85 / latest，公开留着，GitHub 不让公开过的镜像改私有）。平时只推私有库 `origin`，明确说了才推这里（推 main 会自动跑它的测试，令牌没有 Actions 权限，取消不了） |
 | sshwebd | 1.0.1（v1.85.74：主机正在关机时不恢复、不新开）。1.0.0（v1.85.68）起会话存到硬盘，电脑重启后恢复；项目负责人定的版本号从 1.0 开始，之后按 1.0.x 往上升 |
 | 自动化测试 | 115 组（v1.86.0 加了 chat、chatparse，v1.85.93 加了 btntouch，v1.85.68 加了 daemonrestore，v1.85.1 加了 wakescroll、bgout，v1.85.3 加了 freeze，v1.85.4 加了 race（v1.85.16 去掉双连接后换成 connlost），v1.85.10 加了 inresend，v1.85.11 加了 keytouch，v1.85.15 加了 weaknet，v1.85.16 加了 netswitch，v1.85.22 加了 copywrap，v1.85.27 加了 winresize，v1.85.30 加了 sftpproj，v1.85.31 加了 lspanel，v1.85.32 加了 tabrestore，v1.85.42 加了 autoreply，v1.85.66 加了 owncursor，v1.85.67 加了 daemonagent）。2026-11-08 在测试机上跑 v1.85.8 全套 96 组全部通过（含 sendgap）。2026-11-07 在 4 核 8G 的测试机上跑 v1.85.4 全套（Docker：Playwright 1.49 镜像 + tmux + Node 22.23，同 CI；`sshweb-test-remote`）：95 组通过，sendgap 的「回车 40ms 内写」在容器里实测 43~50ms，v1.85.0、v1.85.3 一样，是机器时序。status 的「两个网页都开着：同一个询问只转发一个回答」偶尔失败（2026-11-09 在测试机上 v1.85.14 跑 8 次失败 1 次，v1.85.15 跑 19 次失败 2 次：同一个浏览器里两个标签页，自动应答晚到 0.5 秒以上就不算同一个），重跑能过，不是代码问题。1G 内存的开发机上内存紧时 mob、lscroll、attach 这类按时序判断的测试会偶尔失败，先看可用内存再重跑，别当成代码问题 |
@@ -68,7 +68,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
 
 「实测」= 真的 SSH-WEB + 真的主机 + 真的 Agent：开起来、说一句、状态变化、会话历史、历史画面、退出、互相「继续」切换。
 
-## 最近完成（v1.84.37 ~ v1.86.32）
+## 最近完成（v1.84.37 ~ v1.86.33）
 
 - 加 pi 适配；六个 Agent 实机测试后的一批修复；常驻会话选择框里画各 Agent 的标志。
 - Agent 之间互相「继续」切换的一系列修复（Linux 31 种切换、Windows 6 种切换实测通过）。
@@ -378,6 +378,14 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - 中途插进来的话：看了本机真的 Claude Code 2.1.332 的会话文件 (这个对话自己的)：干活中途你又说的，`queue-operation` enqueue → remove (`reason: absorbed_mid_turn`) → `type: attachment`、`attachment.type: queued_command` (`prompt`、`origin.kind: human`、`commandMode: prompt`)，不记 type=user。`lib/agents/claude.js` 认它当你说的话 (prompt 是数组时取字、数图片、记位置；`chatImg` 也从 attachment.prompt 取图)；`origin.kind: task-notification` 的照通知处理 (抽出 `taskNote`)；peer (子 Agent 交回来的) 和别的附件不显示。
   - 黄框去不掉：截图里是 /exit 之后，Claude Code 打了「Resume this session with: / claude --resume …」回到 shell，退出事件没送到 (钩子报的还当它在跑)，对话模式把 shell 画面当成斜杠命令的界面 (`chatScan` 的 panel)。`lib/status.js` 的 `claudeExitedOnScreen`：光标上面 (中间只有空行、最多一行不带框线的两行式提示符上半行) 是那两行 (号码被折了也认) 就算退出；`hooks.js` 的 `watchAgentGone` / `checkAgentGone` 对 Claude Code 也看 (输出停 1.5 秒后，认出来 `agentGone`)，`chat.js` 的 `chatTarget` 也不再算它；网页认出这两行时不当成界面。
   - 测试：新加 chatload (慢线路转发、3 个标签各 6MB：3 秒内显示、小条「正在读对话…」、看着的先叫别的排队、后台往前读接在上面还在最下面、切到别的标签已经在了、关了再开 400ms 内画出且只补了不到 64KB、退出事件没送到时认出 Claude Code 退出了 (换回终端、钩子报的 Agent 清掉)、页面没报错)；chat 加了底色字色同终端、字大一号 (终端 14 对话 15、手机 12 对 13)、正在写的写在折叠那一行 (一行)、记进来后收在执行过程里、接着用工具 / 说明时对话高度一直不变且折叠下面没出过字、中途插进来的话显示成你说的话 (子 Agent 交回来的不显示、前面那段不再转圈)、做完了最后的回复放出来；chatparse 加了插进来的话 (带图片)、插进来的通知标成做完、peer / 别的附件不显示。
+- v1.86.33：对话模式四处 (项目负责人 2026-11-29 让我说还有什么要优化，我列了 4 条，项目负责人「都做」)：
+  - 先在测试机上用真的 2.1.332 把 /hooks、/release-notes、/resume、/rewind、/status、/help、/usage、/permissions、/config、/memory 的整屏 (带反显 / 淡色标记) 和 `!sleep 3` 跑着时的屏幕录下来 (临时探查，没留)。
+  - 列表界面 (`67-chat.js` chatChoice)：最下面的提示找到屏幕最下面 (以前 14 行，/release-notes、/config 二十几项找不到，显示成黄框)，提示多认 Enter to view / continue / resume；往上、往下碰到空行：那边的行和没选中的项一样缩进 (col) 或是选中的那项才接着 (`goesOn`，/rewind、/resume 一项一段、/hooks 按事件分组；「Learn more」、提示、标题缩进少，停)；框线 (╭│╰…) 和「↓ N more」跳过 (`skip`，记 `more`)；一段好几行时：选中的是那段第一行 = 一段一项、下面几行是说明 (/resume、/rewind)，不是第一行 = 每段第一行是分组标题 `hdr` (/hooks，画成 `.ch-opt-h`，不能点)；问题那行跳过框线和别的「❯」(/memory 上面还有「❯ Auto-memory on」)；↓ 也算提示行。
+  - 点了挪到再回车 (`chatPickGo`)：以前按位置算好按几下 ↓ 就回车；现在挪一下看一下屏幕上指着的 (按名字，同名的取离点的位置最近的)，是了才回车，不在这一屏往那边挪一下，最多 10 次，挪不到不回车；按了键 0.25 秒列表 (指着的、各项) 都没变照以前的回车 (假主机的确认框不挪光标)。
+  - 界面键加 ← → (data-k left / right)。
+  - @ 文件 (`chatAt`、`chatAtSync`、`chatAtPick`、`chatAtKey`)：光标前面「@几个字」(开头或空格后面) → `projInfo` + `/api/project/files` (每个标签记 2 分钟)，名字开头对上 > 名字里有 > 路径里有，最多 30 个，画成 `.ch-atview` (同命令列表的按钮)；填「@相对 Agent 目录的路径 」(不在里面写全路径，Windows 的 /D:/ 去掉前面的 /，有空格加引号)。`35-desk-input.js` keydown 最前面 chatAtKey (↑ ↓ 回车 Tab Esc)、input / click 时 chatAtSync；`30-mobile-input.js` onMobileText 里 chatAtSync；发出去 (chatSent)、切标签收起。
+  - 「!」命令跑着 (`chatSent` 里 `p.bash`)：画成 `.ch-tool.pending` 一行 (转圈、「你执行的命令」、命令、`.ch-bt` 跑了几秒，每秒只换字)，busy 的字「正在执行你的命令」；不用 8 秒 / 1 分钟的计时 (半小时兜底)；chatDropPending 用 '!' + p.bash 比 (「! echo」和记下来的「echo」对得上)。
+  - 测试：chat 加了界面框点 ← → 发 ESC [D / ESC [C、「!」命令跑着就有转圈的那行和「正在执行你的命令」(没有已发送的气泡)、记进来以后换成正式的；chatreal (真的 2.1.332) 加了 /release-notes 做成按钮 (≥ 15 项、写着还有更多、键里有 ←)、点 Version 2.1.331 挪过去回车打开了它、/hooks 分组标题 + 钩子按钮、/config 做成按钮、打「看一下 @app」列出 src/app.js 回车填成「@src/app.js 」(假主机的 exec 只真跑列文件的 find)。
 - v1.86.32：对话模式的斜杠命令 (项目负责人 2026-11-29 问「其他的 / 命令也有执行过程吗？」，我在测试机上用真的 2.1.332 把 27 个常用命令试了一遍，报了 3 处对话里缺的、问要不要补，项目负责人「要」)：
   - 查到的：拿真的 2.1.277 (测试机1 新装在 `cache/cc277`)、2.1.319、2.1.332 录了会话文件，三个版本一样：/context 的「<command-name>」和格子图都记成 `type: system, subtype: local_command`，后面跟一份 isMeta 的「## Context Usage」Markdown；/agents、/clear 的输出 (`<local-command-stdout>`) 也是 system / local_command；打错的命令是 `system / informational` (level warning)「Unknown command: /todos」。以前 `chatParse` 只认 type=user 的命令和输出，这些都没显示。
   - `lib/agents/claude.js`：system / local_command 的命令那条、输出照 user 的认；/context 的格子图记下 id (`st.ctxOut`)，后面那份 Markdown 用同一个 id 换掉 (sub `md`，网页 `67-chat.js` 用 renderMarkdown 画在 `.ch-sysmd` 框里，最高 320px 在框里滑)；informational 写一行 (sub `warn` / `note`，「Unknown command / skill」写成「没有这个命令：…」)。2.1.277 / 2.1.319 压缩时先记的原样「/compact」(type=user 字符串) 和做完的「Compacted (ctrl+o …)」不显示。

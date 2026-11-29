@@ -181,6 +181,7 @@
     if (cmdMode) return flushInput();
     if (text === '/' && active?.sid && !isLocked(active)) { const pre = chatCmdPrefix(active); setCmdMode(true); if (pre) sendKeys(pre); return flushInput(); } // 对话模式：它输入框里剩的字先清掉 (见 67-chat.js)
     if (active) active.draft = text;
+    chatAtSync(); // 对话模式：光标前面是「@几个字」就列出文件 (见 67-chat.js)
   }
 
   mInput.addEventListener('focus', () => { if (!mInput.value.startsWith(SENTINEL)) setMobileText(mText()); });

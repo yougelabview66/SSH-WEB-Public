@@ -1226,7 +1226,14 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-opts { display: flex; flex-direction: column; gap: 6px; }
 .ch-opts button { text-align: left; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; }
 .ch-opts button.cur { border-color: var(--accent); }
-.ch-wait .ch-opts button:disabled { opacity: 1; cursor: default; } /* 点了选项、等它重画那一下：样子不变 (不然一暗一亮也是闪) */
+.ch-wait .ch-opts button:disabled { opacity: 1; cursor: default; }
+/* 列表里分组的标题 (/hooks 的事件名)：只显示；列表一屏放不下：最下面一句提示 */
+/* 你执行的命令还在跑 (还没记进会话文件)：同工具那一行，右边跑了几秒 */
+.ch-tool.pending .ch-row { cursor: default; }
+.ch-tool.pending .ch-row:hover { background: none; }
+.ch-bt { margin-left: auto; flex-shrink: 0; color: var(--muted); font-size: calc(12px * var(--chat-k, 1)); }
+.ch-opt-h { padding: 6px 2px 0; font-size: calc(12px * var(--chat-k, 1)); font-weight: 600; color: var(--muted); }
+.ch-opt-more { padding: 2px; font-size: calc(11.5px * var(--chat-k, 1)); color: var(--muted); } /* 点了选项、等它重画那一下：样子不变 (不然一暗一亮也是闪) */
 .ch-opts small { color: var(--muted); font-size: calc(12px * var(--chat-k, 1)); }
 .ch-wait-keys { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .ch-wait-keys button { padding: 3px 10px; font-size: calc(12px * var(--chat-k, 1)); }
