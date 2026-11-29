@@ -57,6 +57,28 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   ok(by(items, 'i1')?.sub === 'stop' && by(items, 'k1')?.sub === 'compact' && by(items, 'k2')?.sub === 'compact' && by(items, 'k2').t === '前面聊了……', 'Claude：打断、压缩、压缩的摘要');
   ok(!items.some((x) => x.id === 'side' || x.id === 'a1'), 'Claude：子 Agent、attachment 不显示');
   ok(st.title === '我起的名字', 'Claude：标题用 /rename 起的 (没有用自动的): ' + st.title);
+  // 斜杠命令记成 system / local_command 的 (2.1.277 / 2.1.319 / 2.1.332 实测)：/context 命令那条和格子图都在这里，后面跟一份 Markdown (isMeta)
+  // 换掉格子图；/agents 的输出；打错命令的 informational。以前对话里只有命令那一条、下面没有，/context 连命令那条都没有
+  const sc = { off: 0 };
+  const lc = A.parse(lines(
+    { ...base, type: 'system', subtype: 'local_command', uuid: 'x1', level: 'info', isMeta: false, content: '<command-name>/context</command-name>\n            <command-message>context</command-message>\n            <command-args></command-args>' },
+    { ...base, type: 'system', subtype: 'local_command', uuid: 'x2', level: 'info', isMeta: false, content: '<local-command-stdout> \x1b[1mContext usage\x1b[22m\n\x1b[38;5;244m⛀ \x1b[38;5;246m⛶ ⛶\x1b[39m  Opus 5.5</local-command-stdout>' },
+    { ...base, type: 'user', uuid: 'x3', isMeta: true, rowSource: 'local', message: { role: 'user', content: '## Context Usage\n\n**Tokens:** 2.2k / 1m (0%)\n\n| Category | Tokens |\n|---|---|\n| Free space | 964.8k |\n' } },
+    { ...base, type: 'user', uuid: 'x4', message: { role: 'user', content: '<command-name>/agents</command-name>\n<command-message>agents</command-message>\n<command-args></command-args>' } },
+    { ...base, type: 'system', subtype: 'local_command', uuid: 'x5', level: 'info', content: '<local-command-stdout>The /agents wizard has been removed.</local-command-stdout>' },
+    { ...base, type: 'system', subtype: 'local_command', uuid: 'x6', level: 'info', content: '<local-command-stdout></local-command-stdout>', commandRun: { command: 'clear', args: '' } },
+    { ...base, type: 'system', subtype: 'informational', uuid: 'x7', level: 'warning', isMeta: false, content: 'Unknown command: /todos' },
+    { ...base, type: 'user', uuid: 'x8', message: { role: 'user', content: '/compact' } },
+    { ...base, type: 'user', uuid: 'x9', message: { role: 'user', content: '<local-command-stdout>\x1b[2mCompacted (ctrl+o to see full summary)\x1b[22m</local-command-stdout>' } },
+  ), sc);
+  const x2 = lc.filter((x) => x.id === 'x2');
+  ok(by(lc, 'x1')?.sub === 'cmd' && by(lc, 'x1').t === '/context' && x2[0]?.sub === 'out' && /^Context usage\n⛀ ⛶ ⛶  Opus 5\.5$/.test(x2[0].t)
+    && x2[1]?.sub === 'md' && /Free space \| 964\.8k/.test(x2[1].t) && !by(lc, 'x3'),
+    'Claude：/context (记成 system / local_command)：命令那条、格子图，后面那份 Markdown 换掉格子图 (同一个 id): ' + J(lc.filter((x) => /^x[123]$/.test(x.id))));
+  ok(by(lc, 'x4')?.sub === 'cmd' && by(lc, 'x5')?.sub === 'out' && by(lc, 'x5').t === 'The /agents wizard has been removed.' && !by(lc, 'x6'),
+    'Claude：/agents 的输出 (system / local_command) 显示出来，/clear 空的输出不显示');
+  ok(by(lc, 'x7')?.sub === 'warn' && by(lc, 'x7').t === '没有这个命令：/todos', 'Claude：打错的命令：写一行「没有这个命令：/todos」: ' + J(by(lc, 'x7')));
+  ok(!by(lc, 'x8') && !by(lc, 'x9'), 'Claude：压缩上下文 (2.1.277 / 2.1.319) 先记的原样「/compact」、做完的「Compacted (ctrl+o …)」不显示 (有 /compact 那条和「上下文已压缩」)');
   // 分两段读：工具在前一段、结果在后一段，照样对上
   const st2 = { off: 0 };
   const all = text.split('\n');

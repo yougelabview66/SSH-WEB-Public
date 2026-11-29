@@ -42,7 +42,8 @@ const srv = http.createServer((req, res) => {
     const k = pi < 0 ? 0 : msgs.slice(pi + 1).filter((m) => m.role === 'assistant').length;
     const lastU = (() => { const m = msgs[msgs.length - 1]; const c = m && (typeof m.content === 'string' ? m.content : (m.content || []).map((x) => x.text || '').join(' ')); return String(c || ''); })();
     const main = tools.includes('Bash') && prompt && !/\[SUGGESTION MODE/.test(lastU);
-    const step = main ? (SCRIPT[prompt][k] || { t: '（脚本完了）' }) : { t: '好的' };
+    // 猜下一句 (prompt suggestion，最后一句是「[SUGGESTION MODE: …]」)：回「跑一下测试」(见下面消息预测那一项)
+    const step = /\[SUGGESTION MODE/.test(lastU) ? { t: '跑一下测试' } : main ? (SCRIPT[prompt][k] || { t: '（脚本完了）' }) : { t: '好的' };
     const ev = (t, d) => res.write(`event: ${t}\ndata: ${J({ type: t, ...d })}\n\n`);
     if (/create a detailed summary|summary of the conversation/i.test(lastU)) { // /compact 压缩上下文：慢 3 秒 (看压缩的时候对话里显示什么)
       const sum = '<summary>之前说了一句话。</summary>';
@@ -63,7 +64,7 @@ const srv = http.createServer((req, res) => {
       if (step.u) { ev('content_block_start', { index: idx, content_block: { type: 'tool_use', id: 'toolu_' + Date.now() + idx, name: step.u[0], input: {} } }); ev('content_block_delta', { index: idx, delta: { type: 'input_json_delta', partial_json: J(step.u[1]) } }); ev('content_block_stop', { index: idx }); idx++; }
       ev('message_delta', { delta: { stop_reason: step.u ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 30 } });
       ev('message_stop', {}); res.end();
-    }, main ? (step.slow || SLOW[prompt] || 0) : 0);
+    }, /\[SUGGESTION MODE/.test(lastU) ? 1500 : main ? (step.slow || SLOW[prompt] || 0) : 0); // 猜下一句：像真的接口那样慢一点 (马上回的话它这一轮还没收尾，常常不显示)
   });
 });
 
@@ -214,11 +215,45 @@ run(async () => {
       const pmGone = !(await p.locator('.term.active .ch-wait').count());
       ok(/打开了一个界面/.test(pm.q) && /Esc to go back/.test(pm.snap) && pmGone,
         `${who}：/config 打开的界面：对话里显示终端画面 (认出最下面的「Esc to go back」)，点 Esc 关掉 (它要按两下)、那块收起: ${JSON.stringify({ q: pm.q.slice(0, 20), snap: pm.snap.split('\n').slice(-2), gone: pmGone })}`);
+      // 记成 system 的斜杠命令 (项目负责人 2026-11-29 问「其他的 / 命令也有执行过程吗」，实测这几个 CLI 里有、对话里没有)：
+      // /context 显示成表 (总用量、各项占多少)，/agents 的说明，打错的命令写「没有这个命令」；做完不多转「运行中」
+      const spinning = () => p.evaluate(() => !!document.querySelector('.term.active .ch-busy .ch-spin'));
+      const spinLog = [];
+      const runCmd = async (c, done) => {
+        await typeIn(c); await wait(700); const t0 = Date.now(); await p.keyboard.press('Enter');
+        let spun = 0;
+        for (let i = 0; i < 25; i++) {
+          await wait(200);
+          if (await spinning()) { spun++; spinLog.push(`${c} ${Date.now() - t0}ms ${await p.evaluate(() => (document.querySelector('.term.active .ch-busy-t')?.textContent || '') + ' 点:' + (document.querySelector('.tab.active .dot')?.className || ''))} 屏幕:${JSON.stringify(scr().split('\n').filter((l) => l.trim()).slice(-4).map((l) => l.trim().slice(0, 40)))}`); }
+          if (i >= 14 && await p.evaluate(done)) break;
+        }
+        return spun;
+      };
+      const sp1 = await runCmd('/context', () => /Free space/.test([...document.querySelectorAll('.term.active .ch-sysmd')].at(-1)?.textContent || ''));
+      const cx = await p.evaluate(() => { const m = [...document.querySelectorAll('.term.active .ch-sysmd')].at(-1);
+        return { rows: m ? m.querySelectorAll('table tr').length : 0, h: m?.querySelector('h2')?.textContent || '', chip: [...document.querySelectorAll('.term.active .ch-cmd-chip')].some((c) => c.textContent === '/context'),
+          grid: [...document.querySelectorAll('.term.active .ch-out')].some((x) => /⛶/.test(x.textContent)) }; });
+      ok(cx.chip && /Context Usage/.test(cx.h) && cx.rows >= 4 && !cx.grid && !sp1, `${who}：/context：对话里有这条命令，下面显示成表 (总用量、各项)，不留格子图，不转圈: ${JSON.stringify({ ...cx, sp1, spinLog })}`);
+      const sp2 = await runCmd('/agents', () => [...document.querySelectorAll('.term.active .ch-out')].some((x) => /wizard has been removed/.test(x.textContent)));
+      const ag = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-out')].some((x) => /wizard has been removed/.test(x.textContent)));
+      ok(ag && !sp2, `${who}：/agents：下面显示它写的说明，不转圈: ${JSON.stringify({ ag, sp2 })}`);
+      const sp3 = await runCmd('/todos', () => [...document.querySelectorAll('.term.active .ch-sys.sub-warn')].some((x) => x.textContent === '没有这个命令：/todos'));
+      const un = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-sys.sub-warn')].map((x) => x.textContent));
+      ok(un.includes('没有这个命令：/todos') && !sp3, `${who}：打错的命令 (/todos)：写一行「没有这个命令：/todos」，不转圈: ${JSON.stringify({ un, sp3, scr: /Unknown command/.test(scr()) })}`);
       // bash 模式：在下方输入框打「!echo hi-bash」回车：显示成「你执行的命令」+ 输出，不是带标签的气泡
       await sendIt('!echo hi-bash');
       await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-tool')].some((x) => /你执行的命令/.test(x.textContent) && x.classList.contains('st-ok')), null, 15000).catch(() => {});
       const bs = await p.evaluate(() => ({ row: [...document.querySelectorAll('.term.active .ch-tool')].find((x) => /你执行的命令/.test(x.textContent))?.textContent.replace(/\s+/g, ' ').trim().slice(0, 60), tags: [...document.querySelectorAll('.term.active .ch-user .ch-bubble')].some((b) => /bash-/.test(b.textContent)) }));
       ok(/echo hi-bash/.test(bs.row || '') && !bs.tags, `${who}：bash 模式：「你执行的命令 echo hi-bash」✓，没有带标签的气泡: ${JSON.stringify(bs)}`);
+      // 消息预测 (项目负责人「cli 有出现文字，输入框没有自动出文字」)：说一句话，它猜的下一句 (假接口回「跑一下测试」) 画在它输入框里，
+      // 下方输入框的提示字换成它，空着按 Tab 填进来 (不发给终端)
+      await sendIt('说一句话');
+      await waitFor(p, () => /^跑一下测试/.test(document.getElementById('dInput').placeholder), null, 15000).catch(() => {});
+      const sgp = await p.evaluate(() => document.getElementById('dInput').placeholder);
+      await p.locator('#dInput').click(); await p.keyboard.press('Tab'); await wait(300);
+      const sgv = await p.locator('#dInput').inputValue();
+      await p.locator('#dInput').fill('');
+      ok(/^跑一下测试 · Tab 填入$/.test(sgp) && sgv === '跑一下测试', `${who}：它猜的下一句显示成下方输入框的提示字，按 Tab 填进来: ${JSON.stringify({ sgp, sgv, scr: scr().split('\n').filter((l) => /^\s*[❯>]/.test(l)).at(-1) })}`);
       // 问你问题：单选点一个 → 多选勾一个、点「提交这一题」→ 最后一屏点「Submit answers」→ 它收到了
       await sendIt('问我问题');
       await waitFor(p, () => /PostgreSQL/.test(document.querySelector('.term.active .ch-wait .ch-opts')?.textContent || ''), null, 20000).catch(() => {});
@@ -270,10 +305,20 @@ run(async () => {
     await waitFor(p, () => /压缩/.test(document.querySelector('.term.active .ch-busy-t')?.textContent || ''), null, 3000).catch(() => {});
     const cz = await p.evaluate(() => ({ spin: !!document.querySelector('.term.active .ch-busy .ch-spin'), t: document.querySelector('.term.active .ch-busy-t')?.textContent || '' }));
     await waitFor(p, () => /上下文已压缩/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 10000).catch(() => {});
-    // 压缩完它整屏重画，服务端按输出多少算「运行中」会再转一两秒 (以前就这样)，等它停
+    // 压缩完它整屏重画，服务端以前按输出多少算「运行中」再转一两秒 (项目负责人 2026-11-29 要去掉)：屏幕上是它闲着的输入框就不算，马上停、之后也不再转
+    const tc = Date.now();
     await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 8000).catch(() => {});
+    const tcs = Date.now() - tc;
+    let again = 0;
+    for (let i = 0; i < 15; i++) { await wait(200); if (await p.evaluate(() => !!document.querySelector('.term.active .ch-busy .ch-spin'))) again++; }
     const czDone = await p.evaluate(() => ({ item: /上下文已压缩/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), spin: !!document.querySelector('.term.active .ch-busy .ch-spin') }));
-    ok(cz.spin && /正在压缩上下文/.test(cz.t) && czDone.item && !czDone.spin, `${who}：/compact：压缩的时候转圈、写「${cz.t}」，做完了写上下文已压缩、不转了: ${JSON.stringify({ cz, czDone })}`);
+    ok(cz.spin && /正在压缩上下文/.test(cz.t) && czDone.item && !czDone.spin && tcs < 1500 && !again,
+      `${who}：/compact：压缩的时候转圈、写「${cz.t}」，做完了写上下文已压缩、${tcs}ms 就不转了、之后不再转: ${JSON.stringify({ cz, czDone, again })}`);
+    // /context (2.1.319 也记成 system 的)：显示成表
+    await p.locator('#dInput').click(); await p.keyboard.type('/context'); await wait(700); await p.keyboard.press('Enter');
+    await waitFor(p, () => /Free space/.test([...document.querySelectorAll('.term.active .ch-sysmd')].at(-1)?.textContent || ''), null, 10000).catch(() => {});
+    const cx = await p.evaluate(() => ({ rows: [...document.querySelectorAll('.term.active .ch-sysmd')].at(-1)?.querySelectorAll('table tr').length || 0, spin: !!document.querySelector('.term.active .ch-busy .ch-spin') }));
+    ok(cx.rows >= 4 && !cx.spin, `${who}：/context：显示成表、不转圈: ${JSON.stringify(cx)}`);
     await ctx.close(); await browser.close();
   }
   process.exit(0);

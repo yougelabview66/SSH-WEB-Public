@@ -63,7 +63,7 @@
     try {
       const st = await api('GET', '/api/settings');
       if (st.keybar && Array.isArray(st.keybar.keys)) keybar = { keys: st.keybar.keys, custom: st.keybar.custom || {} };
-      chatServerMode(st.chatMode); // 对话模式的开关也在这份设置里 (见 67-chat.js)
+      chatServerMode(st.chatMode); // 对话模式的开关：这台设备没选过才照服务端记的 (见 67-chat.js)
     } catch {}
     renderKeyBar();
   }

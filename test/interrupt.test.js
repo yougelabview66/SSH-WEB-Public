@@ -36,3 +36,12 @@ ok(claude(['❯ 深色的背景色好丑', '', '● 深色改回之前的纯黑�
 ok(claude(['❯ 深色的背景色好丑', '', '● 深色改回之前的纯黑。', '', '· Cultivating… ', '  ', LHR, '❯ ', HR, ...foot2, '  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt'], { prompt: '深色的背景色好丑' }) === null,
   '2.1.332 在跑 (转圈、模式行写着 esc to interrupt)：不算停');
 ok(claude(['● 以前的回答', '', LHR, '❯ 深色的背景色好丑', HR, ...foot2, '  ⏵⏵ auto mode on (shift+tab to cycle)'], { prompt: '深色的背景色好丑' })?.interrupt === true, '2.1.332 还没回答就按 Esc：放回了输入框 (横线嵌着字) 认得出');
+
+// 闲着的样子 (events.quietScreen，服务端按输出节奏算的运行中，屏幕是这样的就不算：斜杠命令做完整屏重画 / /clear / 打错命令，
+// 项目负责人 2026-11-29 /compact 做完了对话里还多转一两秒「运行中」)
+const quiet = require('../lib/agents/claude').events.quietScreen;
+ok(quiet([...head, '  ⎿  Compacted (ctrl+o to see full summary)', '', HR, '❯', HR, ...foot]) === true, '闲着：输入框、上面没转圈、下面没写 esc to interrupt → 闲着');
+ok(quiet(busy1) === false && quiet(busy2) === false, '在转圈 (还没回答 / 回答到一半)：不算闲着');
+ok(quiet([...head, '✶ Compacting conversation… (2s)', '', HR, '❯', HR, ...foot]) === false, '压缩上下文的「✶ Compacting conversation…」：不算闲着');
+ok(quiet([...head, HR, '❯', HR, '  ⏵⏵ auto mode on · 1 shell · esc to interrupt · ↓ to manage']) === false, '模式行写着 esc to interrupt：不算闲着');
+ok(quiet(['  ❯ Copy to clipboard', '', '  ↑/↓ to navigate · Enter to select · Esc to cancel']) === false, '开着界面 (没有输入框)：不算闲着 (照旧看屏幕)');

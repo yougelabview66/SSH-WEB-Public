@@ -50,7 +50,7 @@ let slashPage = false, slashRan = '';
 let slashScroll = false;
 const PAGE_CMDS = Array.from({ length: 40 }, (_, i) => [`/cmd-${String(i).padStart(2, '0')}`, `第 ${i} 个命令`]);
 // askOn：Claude Code 问你问题的多选题 (2.1.332 实测的样子：上面「← ☒ 数据库 ☐ 功能 ✔ Submit →」，选项下面不带编号的 Submit、横线下面「5. Chat about this」)
-let askOn = false, askCur = 0, askEnter = -1; // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
+let askOn = false, askCur = 0, askEnter = -1, askChk = []; // askChk：多选题勾上的 (回车勾上 / 去掉，像真的那样先清屏、隔一下再画) // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
 let streamT = '';
@@ -99,7 +99,7 @@ function draw(st) {
     if (slashLong) for (let i = 0; i < 22; i++) bottom.push(`    ${('/filler-' + i).padEnd(28)}Filler command ${i}`);
   } else if (askOn) {
     const o = (i, t) => `${askCur === i ? '❯' : ' '} ${t}`;
-    bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, '1. [ ] 登录'), '         账号密码', o(1, '2. [ ] 导出'), '         CSV', o(2, '3. [ ] 通知'), '         推送',
+    bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, `1. [${askChk[0] ? '✔' : ' '}] 登录`), '         账号密码', o(1, `2. [${askChk[1] ? '✔' : ' '}] 导出`), '         CSV', o(2, `3. [${askChk[2] ? '✔' : ' '}] 通知`), '         推送',
       o(3, '4. [ ] Type something'), askCur === 4 ? '❯    Submit' : '     Submit', '─'.repeat(cols), o(5, '5. Chat about this'), '', 'Enter to select · Tab/Arrow keys to navigate · Esc to cancel');
   } else if (exitT) bottom.push(ptr + ' /exit', '  ⎿  Goodbye!', '');
   else if (panelOn) bottom.push('  Settings  Status   Config   Usage', '  ⌕ Search settings…', '  Auto-compact          true', '  Show tips             true', '', '  ↓ to navigate · ↑ to switch tabs · Esc to go back'); // 最下面的提示照 2.1.332 实测的 /config
@@ -148,7 +148,7 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
         if (up && askOn) {
           const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
           if (dn || upn) { askCur = Math.max(0, Math.min(5, askCur + dn - upn)); return redraw(); }
-          if (str === '\r') { askEnter = askCur; return redraw(); }
+          if (str === '\r') { askEnter = askCur; if (askCur < 3) { askChk[askCur] = !askChk[askCur]; for (const x of shells) x.write('\x1b[2J'); return void setTimeout(redraw, 90); } return redraw(); }
         }
         if (up && !prompt && !panelOn && str === '/' && !fin) { slashT = '/'; return redraw(); } // 输入框里有字时打的 / 只是接在后面 (不弹命令列表)
         if (up && escRestore) {
@@ -256,8 +256,8 @@ run(async () => {
     const { ctx, p, emit } = await open(who, browser, { viewport: { width: 1280, height: 800 } }, false);
     ok(await shown(p, '.term.active .term-box') && !(await p.locator('.term.active .chat-chip').count()), `${who}：这台设备没开过对话模式：显示终端，没有小条`);
     await p.click('#btnMore'); await p.click('#btnChat'); await wait(400);
-    const srvMode = await p.evaluate(async () => (await (await fetch('/api/settings')).json()).chatMode);
-    ok(srvMode === true, `${who}：「⋯ 更多 → 对话模式」打开，记在服务端 (所有设备共用): ${JSON.stringify(srvMode)}`);
+    const srvMode = await p.evaluate(async () => ({ srv: (await (await fetch('/api/settings')).json()).chatMode, local: localStorage.getItem('sshweb.chatMode') }));
+    ok(srvMode.local === '1' && srvMode.srv === true, `${who}：「⋯ 更多 → 对话模式」打开，记在这台设备上 (服务端记一份给没选过的设备当默认): ${JSON.stringify(srvMode)}`);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')), `${who}：还没有 Agent 时显示终端`);
     const chipAt = await p.evaluate(() => { const c = document.querySelector('.term.active .chat-chip').getBoundingClientRect(), b = document.querySelector('.term.active .term-box').getBoundingClientRect(); return { left: Math.round(c.left - b.left), bottom: Math.round(b.bottom - c.bottom), top: Math.round(c.top - b.top) }; });
     ok(/Agent 启动后显示对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')) && chipAt.left < 20 && chipAt.bottom >= 0 && chipAt.bottom < 20 && chipAt.top > 200,
@@ -304,6 +304,20 @@ run(async () => {
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
+    // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」)：底色和对话底色不一样、圆角、靠左、字色还是终端的；执行过程里的说明不画成气泡
+    const abOf = () => p.evaluate(() => {
+      const list = [...document.querySelectorAll('.term.active .ch-items > .ch-text')], fin = list.filter((x) => !x.classList.contains('in-proc')).at(-1), inp = list.find((x) => x.classList.contains('in-proc'));
+      const b = fin?.querySelector('.ch-abubble'), cs = b && getComputedStyle(b), chat = document.querySelector('.term.active .chat'), ib = inp?.querySelector('.ch-abubble');
+      return b && { bg: cs.backgroundColor, chatBg: getComputedStyle(chat).backgroundColor, rad: cs.borderTopLeftRadius, left: Math.round(b.getBoundingClientRect().left - fin.getBoundingClientRect().left),
+        fg: cs.color, textFg: getComputedStyle(fin).color, inProc: ib ? getComputedStyle(ib).backgroundColor : 'none' };
+    });
+    const ab = await abOf();
+    await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
+    const abD = await abOf();
+    await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
+    const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
+    ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc),
+      `${who}：回复在左边的气泡里 (深色、浅色主题底色都和对话底色不一样，字色同终端)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)
@@ -577,9 +591,17 @@ run(async () => {
       await p.waitForSelector('.term.active .ch-wait .ch-opts button', { timeout: 5000 }).catch(() => {});
       const aq = await p.evaluate(() => ({ opts: [...document.querySelectorAll('.term.active .ch-wait .ch-opts button')].map((b) => b.textContent.trim()), tabs: document.querySelector('.term.active .ch-wait-tabs')?.textContent || '', q: document.querySelector('.term.active .ch-wait-q')?.textContent }));
       ok(aq.opts.length === 6 && /提交这一题/.test(aq.opts[4]) && /Chat about this/.test(aq.opts[5]) && /☒ 数据库 · ☐ 功能/.test(aq.tabs) && aq.q === '要哪些功能？', `${who}：多选题：6 个按钮 (含提交这一题、Chat about this)，写着第几题: ${JSON.stringify(aq)}`);
+      // 点「导出」(多选题勾上)：选项那块一直在 (以前先收起、它重画完又出来，看着一闪；项目负责人「点击你封装好的选择项的时候，画面闪烁再出来已经勾选」)，
+      // 马上就显示勾上了，它那边先清屏再画也不闪
+      await p.evaluate(() => { window.__waitGone = 0; window.__checkedAt = 0; window.__clickT = 0; document.addEventListener('click', () => { window.__clickT ||= performance.now(); }, { capture: true, once: true });
+        const t0 = performance.now(); const tick = () => { const w = document.querySelector('.term.active .ch-wait .ch-opts');
+        if (!w) window.__waitGone++; else if (window.__clickT && !window.__checkedAt && /\[✔\] 导出/.test(w.textContent)) window.__checkedAt = performance.now() - window.__clickT; if (performance.now() - t0 < 2500) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+      await p.locator('.term.active .ch-wait .ch-opts button', { hasText: '导出' }).click(); await wait(1700);
+      const pk = await p.evaluate(() => ({ gone: window.__waitGone, at: Math.round(window.__checkedAt), cur: document.querySelector('.term.active .ch-wait .ch-opts button.cur')?.textContent.trim().slice(0, 10), dis: document.querySelectorAll('.term.active .ch-wait .ch-opts button:disabled').length }));
+      ok(askChk[1] === true && pk.gone === 0 && pk.at > 0 && pk.at < 100 && /\[✔\] 导出/.test(pk.cur || '') && pk.dis === 0, `${who}：点多选题的「导出」：选项那块一直在、马上显示勾上，它清屏重画也不闪，画完按钮又能点: ${JSON.stringify(pk)}`);
       got = ''; await p.locator('.term.active .ch-wait .ch-opts button.submit').click(); await wait(500);
-      ok(askEnter === 4 && got === '\x1b[B'.repeat(4) + '\r', `${who}：点「提交这一题」：挪到 Submit 回车: ${JSON.stringify({ askEnter, got })}`);
-      askOn = false; busy = b0; redraw(); await wait(600); }
+      ok(askEnter === 4 && got === '\x1b[B'.repeat(3) + '\r', `${who}：点「提交这一题」：从指着的「导出」挪到 Submit 回车: ${JSON.stringify({ askEnter, got })}`);
+      askOn = false; askChk = []; busy = b0; redraw(); await wait(600); }
     // bash 模式 (输入框里「!」开头，你自己执行的命令；项目负责人要的 bug 修复)：显示成「你执行的命令」一行 + 输出，不是两个带标签的气泡
     add(J({ ...base, type: 'user', uuid: 'bash1', message: { role: 'user', content: '<bash-input>echo hi-bash</bash-input>' }, origin: { kind: 'human' } }),
       J({ ...base, type: 'user', uuid: 'bash2', message: { role: 'user', content: '<bash-stdout>hi-bash</bash-stdout><bash-stderr></bash-stderr>' }, origin: { kind: 'human' } }));
@@ -737,6 +759,19 @@ run(async () => {
     const ph2 = await p.locator('#dInput').getAttribute('placeholder');
     ok(!/跑一下测试/.test(ph2), `${who}：它输入框里是打的字 (不是淡色)：不算预测，提示字换回来: ${JSON.stringify(ph2)}`);
     sugg = ''; redraw(); await wait(500);
+    // 焦点 (项目负责人「cli 有出现文字，输入框没有自动出文字」：Claude Code 2.1.332 开着焦点上报，终端报了失去焦点就不猜下一句；
+    // 对话模式下藏着的终端没焦点，以前 xterm 报了失去焦点)：程序开了焦点上报 (?1004h)，显示着对话、看着这个标签 → 报获得焦点；
+    // 页面失去焦点 (切到别的程序) → 失去焦点，回来 → 获得焦点；藏着的终端自己的焦点进出不发
+    got = ''; raw('\x1b[?1004h'); redraw(); await wait(700);
+    const f1 = got;
+    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await wait(300);
+    const f2 = got;
+    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(300);
+    const f3 = got;
+    got = ''; await p.evaluate(() => { const ta = document.querySelector('.term.active .xterm-helper-textarea'); ta?.focus(); ta?.blur(); document.getElementById('dInput').focus(); }); await wait(300);
+    const f4 = got;
+    ok(f1 === '\x1b[I' && f2 === '\x1b[O' && f3 === '\x1b[I' && f4 === '', `${who}：程序开了焦点上报：显示着对话报获得焦点，页面失去 / 回到焦点跟着报，藏着的终端自己的不发: ${JSON.stringify({ f1, f2, f3, f4 })}`);
+    raw('\x1b[?1004l'); redraw(); await wait(300);
     // 状态栏 (项目负责人「参考 claude code 状态栏，在现在的对话模式快捷键上方显示一个状态栏」)：终端里输入框下面那几行照终端的颜色画在对话最下面
     const stx = () => p.evaluate(() => { const e = document.querySelector('.term.active .ch-status'); return e && !e.classList.contains('hidden') ? [...e.children].map((d) => d.textContent) : null; });
     const sb0 = await stx();
@@ -1045,7 +1080,7 @@ run(async () => {
     // 别的设备 (电脑，也开着对话模式) 打开这个标签：这个标签是手机在用，电脑上显示对话时不提示占用、不锁，能直接发；不接管、不改终端大小
     {
       const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 760 } });
-      // 这台电脑的浏览器里没记过对话模式：开关记在服务端，照样是对话模式
+      // 这台电脑的浏览器里没选过对话模式：照服务端记的 (最近哪台设备选的：开着)，照样是对话模式
       // 每一帧记下占用提示 (「正在…上使用 · 在本机继续」) 有没有露出来过、终端有没有显示过 (刷新以后查)
       await ctx2.addInitScript(() => {
         const tick = () => {
@@ -1085,14 +1120,17 @@ run(async () => {
       await wait(800);
       const rl = await q.evaluate(() => ({ owner: window.__ownerSeen || 0, term: window.__termSeen || 0, chat: !!document.querySelector('.term.active .chat:not(.hidden) .ch-item') }));
       ok(rl.chat && !rl.owner && !rl.term, `电脑刷新页面：直接显示对话，没先显示终端、没闪占用提示: ${JSON.stringify(rl)}`);
-      // 开关记在服务端、所有设备共用 (项目负责人「对话模式的开关记在服务器，提高网页端使用对话模式的速度，减少 bug」)：
-      // 电脑上关掉，手机上 (开着的页面) 也马上关了；再打开，手机上也开了
+      // 开关记在各台设备上 (项目负责人 2026-11-29「对话模式记忆还是保存在设备端，这样我可以不同设备使用不同的模式」)：
+      // 电脑上关掉，电脑显示终端，手机上 (开着的页面) 照旧是对话；电脑刷新以后还是终端 (记在这台电脑上)；再打开电脑也是对话
       await q.click('#btnMore'); await q.click('#btnChat'); await wait(900);
-      const offP = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat') };
+      const offP = { qTerm: await shown(q, '.term.active .term-box'), qChat: await shown(q, '.term.active .chat'), pChat: await shown(p, '.term.active .chat'), pTerm: await shown(p, '.term.active .term-box') };
+      await q.reload(); await q.waitForSelector('#app:not(.hidden)'); await wait(1500);
+      offP.reload = { term: await shown(q, '.term.active .term-box'), chat: await shown(q, '.term.active .chat'), local: await q.evaluate(() => localStorage.getItem('sshweb.chatMode')) };
       await q.click('#btnMore'); await q.click('#btnChat');
-      await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
       await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
-      ok(offP.term && !offP.chat && await shown(p, '.term.active .chat'), `电脑上关掉对话模式：手机上也关了，再打开手机上也开了 (开关记在服务端): ${JSON.stringify(offP)}`);
+      ok(offP.qTerm && !offP.qChat && offP.pChat && !offP.pTerm && offP.reload.term && !offP.reload.chat && offP.reload.local === '0' && await shown(q, '.term.active .chat') && await shown(p, '.term.active .chat'),
+        `电脑上关掉对话模式：电脑显示终端、手机照旧是对话，电脑刷新以后还是终端 (记在这台设备上)，再打开电脑也是对话: ${JSON.stringify(offP)}`);
+      await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
       await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
       ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
       await ctx2.close();

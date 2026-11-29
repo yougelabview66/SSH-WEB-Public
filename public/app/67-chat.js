@@ -7,21 +7,22 @@
   // 读不出来的显示终端画面 + 方向键 / 回车 / Esc。往上翻着 = 历史画面：下方输入栏藏起来、右下角「回到实时画面」(同 CLI 模式，见 chatHistOn)。
   // 没有顶上那条 (v1.86.2 起去掉，项目负责人「对话模式的顶部栏去掉」)：看原样的终端用「⇄ CLI」/ 连按两下 Alt，模式用 Shift+Tab (同 CLI 模式)。
   // 对话模式下终端藏在后面、尺寸不动 (10-session.js 的 fit 外面那层)：手机弹 / 收输入法只是网页变矮，终端不改行数、Agent 不重画。
-  // 开关：「⋯ 更多 → 对话模式」，所有标签一起开 / 关。v1.86.21 起记在服务端、所有设备共用 (项目负责人 2026-11-28「对话模式的开关记在服务器，
-  // 提高网页端使用对话模式的速度，减少 bug」；v1.86.2 ~ 1.86.20 每台设备在浏览器里各记各的)：开着时服务端没人看也接着读对话，
-  // 点推送 / 回到前台 / 换台设备打开时只补没收到的 (见 lib/session/chat.js 的 chatModeAll)。浏览器里还留一份 (sshweb.chatMode)，
-  // 打开页面时先照它画、不等服务端；服务端说的不一样就照服务端的 (chatServerMode)
+  // 开关：「⋯ 更多 → 对话模式」，这台设备上所有标签一起开 / 关，记在这台设备的浏览器里 (sshweb.chatMode)，各台设备各用各的
+  // (v1.86.32 起，项目负责人 2026-11-29「对话模式记忆还是保存在设备端，这样我可以不同设备使用不同的模式」；v1.86.21 ~ 1.86.31 记在服务端、
+  // 所有设备共用，v1.86.2 ~ 1.86.20 也是各记各的)。服务端记一份最近选的，只给从没选过的设备 (新的浏览器、清过数据) 当一开始的样子 (chatServerMode)。
+  // 有设备用对话模式看过的标签，没人看以后服务端还接着读一阵 (见 lib/session/chat.js 的 chatWanted)：点推送 / 回到前台时只补没收到的
   // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左下角一个小条；Agent 起来了自动换成对话
   const CHAT_KEY = 'sshweb.chatMode';
+  let chatLocal = false; // 这台设备选过 (浏览器里记着)：服务端记的不管
   let chatOn = (() => {
     try {
       const v = localStorage.getItem(CHAT_KEY);
-      if (v != null) return v === '1';
+      if (v != null) { chatLocal = true; return v === '1'; }
       // v1.86.0 ~ 1.86.1 按标签记的：这台设备上开过的就当开着
       const old = JSON.parse(localStorage.getItem('sshweb.chatModes') || '{}');
       localStorage.removeItem('sshweb.chatModes');
       const on = Object.values(old).some((x) => x === true);
-      if (on) localStorage.setItem(CHAT_KEY, '1');
+      if (on) { localStorage.setItem(CHAT_KEY, '1'); chatLocal = true; }
       return on;
     } catch { return false; }
   })();
@@ -73,15 +74,33 @@
   }
   function chatQDrop(s) { const i = chatQ.indexOf(s); if (i >= 0) chatQ.splice(i, 1); }
   // 切到这个标签 (17-tabs.js 的 activate)：还排着就马上叫
-  function chatOnActive(s) { if (s.chatMode && chatQ.includes(s)) chatAskNow(s); }
+  function chatOnActive(s) { if (s.chatMode && chatQ.includes(s)) chatAskNow(s); for (const x of sessions) chatFocusReport(x); }
+  // ---- 焦点 (项目负责人 2026-11-29「cli 有出现文字，输入框没有自动出文字」)：Claude Code 2.1.332 开着焦点上报 (?1004)，终端报了「失去焦点」
+  // 就不猜下一句 (程序里 terminalFocus === 'blurred' 时 prompt suggestion 直接不做)。CLI 模式下焦点在终端上，所以有；对话模式下网页里的终端藏着、
+  // 焦点在下方输入框，xterm 报了失去焦点，对话模式里就一直没有预测。显示着对话时终端自己的焦点进出不发 (10-session.js 的 onData)，
+  // 改成按这个标签算：显示着对话、是看着的标签、页面在前台 = 获得焦点，不是 = 失去焦点 (和终端窗口一样：切到别的程序 / 别的标签就算离开)。
+  // 只在程序开着焦点上报时发；Windows 主机不发 (ConPTY 把它当成按键，见 10-session.js)；终端显示着时 xterm 自己报
+  let chatPageFocus = document.visibilityState === 'visible';
+  function chatFocusReport(s) {
+    if (!s || s.closed) return;
+    if (!s.chatView || !s.term?.modes?.sendFocusMode || s.winHost || agentDoes(s, 'noFocusReport')) { s.chatFocus = undefined; return; }
+    const want = s === active && chatPageFocus;
+    if (s.chatFocus === want) return;
+    s.chatFocus = want;
+    send(s, { type: 'data', data: want ? '\x1b[I' : '\x1b[O', auto: true });
+  }
+  const chatPageFocusSet = (on) => { if (chatPageFocus === on) return; chatPageFocus = on; for (const x of sessions) chatFocusReport(x); };
+  window.addEventListener('focus', () => chatPageFocusSet(document.visibilityState === 'visible'));
+  window.addEventListener('blur', () => chatPageFocusSet(false));
+  document.addEventListener('visibilitychange', () => chatPageFocusSet(document.visibilityState === 'visible'));
   // 回到前台、点推送切过来 (10-session.js 的 wakeTab)：连接看着还在就再说一次在看哪份、收到第几版 —— 服务端马上去主机读新的、只补之后的
   // (不等下一次定时去读；连接其实断了的话这句丢了也没关系，换上新连接时 chatAttached 会再说)
   function chatWake(s) {
     if (s?.chatMode && s.chat?.fk && !chatQ.includes(s) && s.ws?.readyState === WebSocket.OPEN) send(s, { type: 'chat', on: true, fk: s.chat.fk, v: s.chat.v || 0 });
   }
-  // fromServer：服务端说的 (连上时、别的设备改了)，不用再存回去；自己点的存到服务端 (所有设备一起变)
+  // 记在这台设备上。自己点的也告诉服务端 (只给没选过的新设备当默认，别的设备不跟着变)；fromServer：没选过时照服务端记的，不用再报回去
   function setChatMode(on, fromServer) {
-    chatOn = on;
+    chatOn = on; chatLocal = true;
     try { localStorage.setItem(CHAT_KEY, on ? '1' : '0'); } catch {}
     if (!fromServer) api('PUT', '/api/settings/chat', { on }).catch(() => {});
     // 看着的标签先 (先叫服务端读它，别的排在后面，见 chatAsk)
@@ -95,12 +114,10 @@
     b.classList.toggle('on', chatOn);
   }
   $('#btnChat')?.addEventListener('click', () => setChatMode(!chatOn));
-  // 服务端说的开关 (/api/settings、连上时 attached 带的、别的设备改了的 chat-mode)：true / false 照它；null = 服务端还没记过 (老版本升上来)，
-  // 这台设备以前开着就报上去 (只报一次)
-  let chatMigrated = false;
+  // 服务端记的开关 (/api/settings、连上时 attached 带的，最近哪台设备选的)：这台设备从没选过才照它 (然后记在这台设备上)，选过的不管
   function chatServerMode(v) {
-    if (v == null) { if (chatOn && !chatMigrated) { chatMigrated = true; api('PUT', '/api/settings/chat', { on: true }).catch(() => {}); } return; }
-    if (!!v !== chatOn) setChatMode(!!v, true);
+    if (chatLocal || typeof v !== 'boolean') return;
+    setChatMode(v, true);
   }
 
   // 连上 (attached) 了：开着对话模式就告诉服务端 (断线重连后也要再说一次)。手里已经有对话 (重连、切回前台)：带上是哪一份 (fk)、
@@ -187,6 +204,7 @@
     if (want === !!s.chatView) return chatChip(s);
     s.chatView = want;
     chatChip(s);
+    setTimeout(() => chatFocusReport(s), 0); // 换完了 (焦点挪到下方输入框 / 终端) 再报
     // 对话放在终端框旁边 (不放进去：终端框上挂着滑动、长按、滚轮开历史画面、点一下弹键盘这些)，显示对话时终端框整个藏起来
     // (display: none：xterm 自己停下不画，输出照样收)；右下角的连接状态挪到对话里
     const wasFocus = s.box.contains(document.activeElement);
@@ -530,9 +548,9 @@
         : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
       el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
-      el.classList.add('fp-md');
-      el.innerHTML = renderMarkdown(it.t);
-      chatCodeButtons(el, it.t);
+      // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」；以前不加框)。执行过程里的说明 (in-proc) 不画成气泡 (见 style.css)
+      el.innerHTML = `<div class="ch-abubble fp-md">${renderMarkdown(it.t)}</div>`;
+      chatCodeButtons(el.firstElementChild, it.t);
       // 回复下面一个复制按钮 (同你说的话左边那个)：复制这段回复的原文 (Markdown)
       el.insertAdjacentHTML('beforeend', `<div class="ch-tact"><button type="button" class="ch-ucopy ch-tcopy" data-a="tcopy" title="复制这段回复" aria-label="复制">${CH_ICON_COPY}</button></div>`);
     } else if (it.k === 'think') {
@@ -552,6 +570,8 @@
       if (it.sub === 'cmd') el.innerHTML = `<span class="ch-cmd-chip">${esc(it.t)}</span>`;
       else if (it.sub === 'compact') el.innerHTML = it.t ? `<button type="button" class="ch-fold" data-a="fold">— 上下文已压缩 <span class="ch-chev">›</span> —</button><div class="ch-body">${esc(it.t)}</div>` : '<span>— 上下文已压缩 —</span>';
       else if (it.sub === 'out') el.innerHTML = `<pre class="ch-out">${esc(it.t)}</pre>`;
+      // /context 的结果 (Claude Code 记的 Markdown：总用量、各项占多少的表，见 lib/agents/claude.js)：同回复的排版，框起来、太长在框里滑
+      else if (it.sub === 'md') el.innerHTML = `<div class="ch-sysmd fp-md">${renderMarkdown(String(it.t || ''))}</div>`;
       else el.innerHTML = `<span>${esc(it.t || '')}</span>`;
       el.classList.toggle('open', !!open);
     } else if (it.k === 'done') {
@@ -719,7 +739,7 @@
     if (w && c?.conv?.live) {
       h += `<div class="ch-wait"><div class="ch-wait-q">${esc(w.q || '需要你选择')}</div>${w.tabs ? `<div class="ch-wait-tabs">${esc(w.tabs)}</div>` : ''}`;
       // 多选题的「Submit」：画成「提交这一题」(点选项只是勾上 / 去掉，要点它才交)
-      if (w.opts.length) h += `<div class="ch-opts">${w.opts.map((o, i) => `<button type="button" data-a="opt" data-i="${i}" class="${i === w.cur ? 'cur' : ''}${o.submit ? ' submit' : ''}">${o.submit ? '✔ 提交这一题 (Submit)' : esc(o.t)}${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`;
+      if (w.opts.length) h += `<div class="ch-opts">${w.opts.map((o, i) => `<button type="button" data-a="opt" data-i="${i}" class="${i === w.cur ? 'cur' : ''}${o.submit ? ' submit' : ''}"${w.picking ? ' disabled' : ''}>${o.submit ? '✔ 提交这一题 (Submit)' : esc(o.t)}${o.d ? `<small>${esc(o.d)}</small>` : ''}</button>`).join('')}</div>`;
       h += `<div class="ch-wait-keys"><button type="button" data-a="wkey" data-k="up">↑</button><button type="button" data-a="wkey" data-k="down">↓</button>`
         + `<button type="button" data-a="wkey" data-k="enter">回车</button><button type="button" data-a="wkey" data-k="esc">Esc</button>`
         + `<span class="sp"></span><button type="button" data-a="snap">${s.chatSnapOpen ? '收起终端画面' : '看终端画面'}</button></div>`;
@@ -1033,6 +1053,7 @@
     return rows;
   }
   function chatScan(s) {
+    chatFocusReport(s);
     if (!s.chatView) return;
     // tail：最下面有字的 15 行 (对话短时它画在屏幕上半截、下面全是空行，以前取整屏最后 15 行，转圈那一行在上面看不到)
     const A = chatAgent(s.chat?.conv?.agent), rows = chatScreen(s), tail = rows.slice(0, rows.findLastIndex((r) => r.trim()) + 1).slice(-15).join('\n');
@@ -1066,8 +1087,8 @@
     const panel = !w && !waiting && !bm && !gone && cmdMode?.s !== s && !!A.dialog && !!s.chat?.conv?.live && A.dialog(rows);
     s.chatPanelN = panel ? (s.chatPanelN || 0) + 1 : 0;
     const snap = () => rows.filter((r, i, a) => r.trim() || a[i - 1]?.trim()).slice(-24).join('\n');
-    s.chatWait = w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
-      : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null);
+    s.chatWait = chatPickHold(s, w || (waiting ? { q: s.srvState.detail || '需要你在终端里操作', opts: [], cur: -1, snap: snap() }
+      : s.chatPanelN >= 2 ? { q: '终端里打开了一个界面 (/config、/model 这类)：用下面的键操作，打的字也会打进去', opts: [], cur: -1, snap: snap() } : null), rows, A);
     if (s.chatPanelN === 1) chatScanSoon(s); // 再看一次
     chatTakeBack(s, rows);
     chatSlashSync(s); // 命令模式：读全部命令 (见上面)
@@ -1161,13 +1182,29 @@
   // 点了第 i 项：从现在指着的那项按 ↑ / ↓ 挪过去，再回车
   function chatPick(s, i) {
     const w = s.chatWait;
-    if (!w || inputLocked(s)) return;
+    if (!w || inputLocked(s) || w.picking) return;
     const d = i - (w.cur < 0 ? 0 : w.cur);
     const arrow = d > 0 ? keySeq('down', {}) : keySeq('up', {});
     if (d) send(s, { type: 'data', data: arrow.repeat(Math.abs(d)) });
     setTimeout(() => send(s, { type: 'data', data: '\r' }), d ? 80 : 0);
-    s.chatWait = null; s.chatSnapOpen = false;
+    // 选项那块不先收起 (以前 s.chatWait = null：那块先没了，等它重画完读出来又出现，看着一闪；项目负责人 2026-11-29「点击你封装好的选择项的时候，
+    // 画面闪烁再出来已经勾选，优化一下」)：先照点的改好 —— 指着点的那个，多选题的「[ ]」改成「[✔]」(勾着的改回「[ ]」)，按钮先不能点；
+    // 屏幕上读出点完以后的样子再换过去 (见 chatScan 的 chatPickHold)，读不出选择框了 (这题答完、回到输入框) 才收起
+    const opts = w.opts.map((x, k) => k !== i || x.submit ? x : { ...x, t: x.t.replace(/\[( |✔|✓|x|X)\]/, (m, c) => (c === ' ' ? '[✔]' : '[ ]')) });
+    s.chatWait = { ...w, opts, cur: i, picking: Date.now(), from: w, pick: i };
     chatRefreshLive(s);
+    setTimeout(() => chatScanSoon(s), 900); // 屏幕一直没变：到时候照屏幕上的
+  }
+  // 点了选项以后屏幕上读出来的 (next) 换不换上去：还是点之前的样子 (按键还没到)、正在挪 (还没挪到点的那个)、正在重画 (一下子没有选择框
+  // 或者只有没选项的兜底框、也还没回到输入框) 时留着照点的改好的，不跟着闪；点完的样子出来了 (题目换了 / 点的那个勾上了)、回到了输入框、过了 0.8 秒就照屏幕上的
+  function chatPickHold(s, next, rows, A) {
+    const w = s.chatWait;
+    if (!w?.picking || Date.now() - w.picking > 800) return next;
+    const J = JSON.stringify, f = w.from;
+    // 没读出选择框：回到输入框了 = 答完了，收起；清屏重画到一半 (服务端还说待选择时是没有选项的「需要你在终端里操作」那种) 留着
+    if (!next?.opts?.length) return !next && A.inputBox?.(rows) ? null : w;
+    if (next.q !== f.q || (next.tabs || '') !== (f.tabs || '')) return next;
+    return J(next.opts) !== J(f.opts) && next.cur === w.pick ? next : w;
   }
 
   // ---- 点击 (整个对话界面一个监听)

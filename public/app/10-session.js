@@ -158,6 +158,8 @@
     s.term.onData((data) => {
       data = filterMouse(data); // 点击时手抖 / 连点两下：不让 tmux 当成拖动选字 / 双击选词 (见 DRAG_PX / DBL_MS)
       if (/\x1b\[[IO]/.test(data) && agentDoes(s, 'noFocusReport')) data = data.replace(/\x1b\[[IO]/g, ''); // Grok：焦点通知会让它整屏重画 (见 09-agents.js)
+      // 显示着对话：藏着的终端有没有焦点不算数 (焦点在下方输入框)，它自己的焦点进出不发，对话那边按这个标签看没看着报 (见 67-chat.js 的 chatFocusReport)
+      if (/\x1b\[[IO]/.test(data) && s.chatView) data = data.replace(/\x1b\[[IO]/g, '');
       if (!data) return;
       // 终端对程序询问的自动应答 (不是用户打的字)：服务端不算输入，不影响主机状态和打字预测
       if (TERM_REPLY_RE.test(data)) {
@@ -487,7 +489,7 @@
         if (isNew) saveTabOrder();
         if (active === s) saveActive();
         reportWatching();
-        if ('chatMode' in m) chatServerMode(m.chatMode); // 对话模式的开关记在服务端 (所有设备共用，见 67-chat.js)
+        if ('chatMode' in m) chatServerMode(m.chatMode); // 对话模式的开关：这台设备没选过才照服务端记的 (见 67-chat.js)
         chatAttached(s, m.chatConv); // 对话模式开着：告诉服务端 (断线重连后也要再说，见 67-chat.js)
       } else if (m.type === 'renamed') { // 这个标签命了名 (本机 / 别的设备 / 服务端还原上次的名字)
         applyTabSuffix(s, m.suffix);
@@ -595,8 +597,6 @@
         gitOnState(s, m); // Agent 做完了：代码改动面板开着就刷新 (见 66-git-changes.js)
         codeOnState(s, m); // Agent 回复完：手机上先把复制面板要的代码块原文拿好 (见 60-copy-panel.js)
         chatOnState(s); // 对话模式：运行中 / 待选择 (见 67-chat.js)
-      } else if (m.type === 'chat-mode') { // 别的设备开 / 关了对话模式 (开关记在服务端)
-        chatServerMode(m.on);
       } else if (m.type === 'chat') { // 对话模式的对话 (见 67-chat.js、lib/session/chat.js)
         chatOnMsg(s, m);
       } else if (m.type === 'chat-img') { // 对话模式：点开看的图片

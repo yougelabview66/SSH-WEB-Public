@@ -1113,9 +1113,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-imgs img.big { max-height: none; cursor: zoom-out; }
 /* 正在写的回复 (终端里那一段，还没记进会话文件)：淡一点 */
 .ch-streamrow .ch-fold { cursor: default; } /* 正在写的回复 (还没记进会话文件)：和干活中的折叠那一行一样，见 67-chat.js 的 chatProcNow */
-/* 回复：不加框，Markdown 排版 (.fp-md)；代码块右上角「复制」 */
-.ch-text.fp-md > :first-child { margin-top: 0; }
-.ch-text.fp-md > :last-child { margin-bottom: 0; }
+/* 回复：左边的气泡 (v1.86.32 起，项目负责人「agent 回复的消息也加上气泡」；以前不加框)，里面 Markdown 排版 (.fp-md)，代码块右上角「复制」。
+   字色照旧是终端的字色 (项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)，底色是对话底色里掺一点字色 (深色主题深灰、浅色主题浅灰，跟着主题变)；
+   短的回复气泡只有字那么宽，长的、带代码块和表的最宽 92% (右边留出一点，和右边你说的话分得开)。执行过程里的说明 (in-proc) 不画成气泡 */
+.chat { --abubble-bg: color-mix(in srgb, var(--term-fg) 9%, var(--chat-bg)); }
+.ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); min-width: 0; }
+.ch-abubble > :first-child { margin-top: 0; }
+.ch-abubble > :last-child { margin-bottom: 0; }
+.ch-item.in-proc .ch-abubble { width: auto; max-width: none; padding: 0; border-radius: 0; background: none; }
+.ch-abubble pre, .ch-abubble table { max-width: 100%; } /* 代码块、表的颜色不变 */
 .chat .fp-md pre { position: relative; }
 .chat .fp-md code { font-size: calc(12.5px * var(--chat-k, 1)); }
 /* 代码块上色 (见 67-chat.js 的 chatHL)：注释、字符串、数字、关键字，颜色跟着深色 / 浅色主题 */
@@ -1173,7 +1179,17 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 /* 斜杠命令、命令输出、压缩、打断、出错、每轮用时 */
 .ch-sys, .ch-done { text-align: center; color: var(--muted); font-size: calc(12px * var(--chat-k, 1)); }
 .ch-sys.sub-error { color: var(--danger); text-align: left; }
-.ch-sys.sub-out { text-align: left; }
+.ch-sys.sub-out, .ch-sys.sub-md { text-align: left; }
+.ch-sys.sub-warn { color: var(--warn); }
+/* /context 的结果 (Markdown 的表)：同 .ch-out 的框，字小一点，太长在框里滑 */
+.ch-sysmd { margin: 4px 0; padding: 6px 10px; background: var(--panel2); border-radius: 6px; max-height: calc(320px * var(--chat-k, 1)); overflow: auto;
+  color: var(--text); font-size: calc(12.5px * var(--chat-k, 1)); line-height: 1.5; }
+.ch-sysmd > :first-child { margin-top: 0; }
+.ch-sysmd > :last-child { margin-bottom: 0; }
+.ch-sysmd h2, .ch-sysmd h3 { font-size: 1.05em; border: none; padding: 0; margin: .8em 0 .3em; }
+.ch-sysmd table { margin: .3em 0; }
+.ch-sysmd th, .ch-sysmd td { padding: 2px 8px; background: var(--panel); }
+.ch-sysmd th { background: var(--panel2); }
 .ch-sys .ch-fold { justify-content: center; width: auto; margin: 0 auto; }
 .ch-cmd-chip { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--panel2); font-family: ui-monospace, Menlo, Consolas, monospace; }
 .ch-done { text-align: left; margin-top: 2px; }
@@ -1210,6 +1226,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-opts { display: flex; flex-direction: column; gap: 6px; }
 .ch-opts button { text-align: left; padding: 7px 10px; display: flex; flex-direction: column; gap: 1px; }
 .ch-opts button.cur { border-color: var(--accent); }
+.ch-wait .ch-opts button:disabled { opacity: 1; cursor: default; } /* 点了选项、等它重画那一下：样子不变 (不然一暗一亮也是闪) */
 .ch-opts small { color: var(--muted); font-size: calc(12px * var(--chat-k, 1)); }
 .ch-wait-keys { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .ch-wait-keys button { padding: 3px 10px; font-size: calc(12px * var(--chat-k, 1)); }
