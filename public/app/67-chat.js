@@ -1113,11 +1113,13 @@
   // ---- 状态栏 (项目负责人 2026-11-28「参考 claude code 状态栏，在现在的对话模式快捷键上方显示一个状态栏」)：
   // 终端里 Agent 输入框下面那几行 (Claude Code：settings.json 的 statusLine 配的命令打出来的、「⏵⏵ auto mode on」那一行、右边的提示，
   // 见 09-agents.js 的 status) 照终端里的颜色、粗细画在对话最下面 (手机按键栏、电脑下方输入栏的上面)。
-  // 各 Agent 的读法见 09-agents.js 的 status (Claude Code、agy、Codex、pi、OpenCode)，别的用通用的 ruledStatus。点一下只留第一行，再点全部显示 (每台设备记住)。
+  // 各 Agent 的读法见 09-agents.js 的 status (Claude Code、agy、Codex、pi、OpenCode)，别的用通用的 ruledStatus。
   // 不自己消失 (项目负责人 2026-11-28「nas 中跟 win 主机的状态栏有时候会消失不见，重新优化状态栏这部分，兼容所有的 agent，不同的主机，不能自动消失」)：
   //  - 读不到 (要你选、开着界面、弹着命令列表、它正在重画只画了一半、statusLine 命令还没打出来) 留着上一次的；读到空的也不清 (以前读到空的就藏起来)
   //  - 读到的和显示着的不一样：隔 250ms 再读一次还一样才换 (重画到一半的那一帧不换上去，以前会一会儿少几行)；第一次读到马上显示
   //  - Agent 退出了、连接断了：留着、调淡 (stale)；换了 Agent 才清掉
+  // 点一下只留第一行，再点全部显示 (每台设备记住)。v1.86.46 ~ 1.86.54 点模式那一行切模式、点模型 / 思考等级换模型 / 思考等级，v1.86.55 去掉了
+  // (项目负责人「去除在状态栏点击模型或者思考等级的功能，去掉在状态栏所有的点击的功能」，接着「点一下收起 / 再点展开这个保留」)
   function chatStatusFold() { try { return localStorage.getItem('sshweb.chatStatusFold') === '1'; } catch { return false; } }
   function chatStatusSync(s, A) {
     const el = s.chatEl && $('.ch-status', s.chatEl);
@@ -1138,51 +1140,10 @@
     }
     s.chatStatusHtml = h;
     el.classList.toggle('stale', !!h && !live);
-    // 模式那一行、写着模型的那一行能点 (见 chatStatusAct)：Claude Code 和 agy (底下和它一样) 才标。是哪个 Agent 也算进要不要重标里：
-    // 以前只在状态栏的内容变了的那一下标，状态栏先显示出来、还没认出是哪个 Agent 时没标上，之后内容不变就一直点不了
-    // (项目负责人「nas 中的状态栏模型部分点击不了，win 主机也是，agy 也是点击不了」，v1.86.48)
-    const ak = chatStatusAgent(s);
-    if (el._h === h && el._ak === ak) return;
-    if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.toggle('hidden', !h); }
-    el._ak = ak;
-    for (const r of el.children) {
-      const act = ak ? chatStatusAct(r.textContent) : '';
-      r.classList.toggle('ch-stact', !!act);
-      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : /\b(low|medium|high|xhigh|max)\b/i.test(r.textContent) ? '点模型换模型 (/model)，点思考等级换思考等级 (/effort)' : '点一下换模型 (/model)';
-      else r.removeAttribute('title');
-    }
-  }
-  // 模式、模型点一下就能换 (v1.86.46，借鉴 OpenMausBot 对话中途换模型；项目负责人 2026-11-30 挑的)：
-  // 状态栏里 Claude Code 的模式那一行 → Shift+Tab (它自己切到下一个模式)；写着模型名的那一行 (状态栏脚本配的) → 发 /model，弹出来的列表做成按钮选
-  // 模型那一行按样子认，不按模型名：项目负责人的状态栏脚本 (NAS「AI项目/Claude状态栏配置.md」「AGY状态栏配置.md」) 第一行是
-  // 「◆ 模型 (上下文大小) · 思考强度 · v版本号 → 会话名称」，agy 是「✦ Gemini 4 Carbon (1M) · high · …」；以前只认 Opus / Sonnet / Haiku / Fable，
-  // agy 的 Gemini、走代理的别家模型认不出，点不了 (项目负责人「在 nas 跟 win 主机，agy 中还是点击不了，切换模式那里是可以点击的」，v1.86.49)。
-  // 行首 ◆ / ✦，或者带「(200K)」「(1M)」这种上下文大小，或者有认得的模型名
-  const chatStatusAct = (t) => (/(⏵⏵|►►|⏸)\s+[a-z ]+? on\b|shift\+tab to cycle/i.test(t) ? 'mode'
-    : /^\s*[◆✦]\s*\S/.test(t) || /\(\d+(?:\.\d+)?\s*[KM]\)/.test(t) || /\b(Opus|Sonnet|Haiku|Fable|Gemini)\b|\bclaude-[a-z]/i.test(t) ? 'model' : '');
-  // 点的是哪个词 (字母、数字、. - 连着的一段)：模型那一行里点思考等级 (low / medium / high / xhigh / max) 换思考等级 (/effort)，点别的字换模型 (/model)
-  // (v1.86.48，项目负责人「点击模型的时候是切换模型，点击思考等级的是应该是切换思考等级才是对的」)
-  function chatWordAt(x, y) {
-    let node, off;
-    if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); node = c?.offsetNode; off = c?.offset; }
-    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); node = r?.startContainer; off = r?.startOffset; }
-    if (!node || node.nodeType !== 3) return '';
-    const t = node.textContent, w = /[\w.-]/;
-    let a = off, b = off;
-    while (a > 0 && w.test(t[a - 1])) a--;
-    while (b < t.length && w.test(t[b])) b++;
-    return t.slice(a, b);
-  }
-  const CH_EFFORT = /^(low|medium|high|xhigh|max)$/i;
-  // 状态栏能点的 Agent：Claude Code、agy (Antigravity CLI，底下和 Claude Code 一样，模式也是 Shift+Tab 切)；对话还没认出来时看终端画面认
-  function chatStatusAgent(s) {
-    const a = s.chat?.conv?.agent || agentIdOf(s);
-    return a === 'claude' || a === 'antigravity' ? a : '';
-  }
-  function chatModeCycle(s) {
-    if (inputLocked(s)) return;
-    send(s, { type: 'data', data: '\x1b[Z' }); // Shift+Tab
-    chatScanSoon(s);
+    if (el._h === h) return;
+    el._h = h;
+    el.innerHTML = h;
+    el.classList.toggle('hidden', !h);
   }
   // 终端第 ys 行 (屏幕上的) → HTML：字的颜色、底色、粗体、淡色、斜体、下划线、反色照终端的；几行共同的缩进去掉
   const ANSI16 = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', // xterm.js 默认的
@@ -1480,21 +1441,10 @@
       if (it) { const n = chatItemEl(s, it); item.replaceWith(n); chatFold(s, n); }
       if (open && it?.agent) chatSubLoad(s, it.agent);
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
-    else if (a === 'stfold') {
-      // 展开着时点在模式那一行 / 模型那一行的字上：切模式 / 换模型；点空白的地方、别的行 (或收着时) 照旧收起 / 展开
-      // (只有两行、两行都能点时也收得起来)
-      const row = !chatStatusFold() && e.target.closest('.ch-stact');
-      const onText = row && (() => { const r = document.createRange(); r.selectNodeContents(row); const b = r.getBoundingClientRect(); return e.clientX >= b.left - 4 && e.clientX <= b.right + 4; })();
-      if (onText) {
-        const act = chatStatusAct(row.textContent);
-        if (act === 'mode') chatModeCycle(s);
-        else if (act === 'model' && !inputLocked(s)) submitText(s, CH_EFFORT.test(chatWordAt(e.clientX, e.clientY)) ? '/effort' : '/model'); // agy 也有 /effort (项目负责人确认的，v1.86.50)
-        return;
-      }
+    else if (a === 'stfold') { // 状态栏：点一下只留第一行，再点全部显示 (哪里都一样，每台设备记住)
       const f = !chatStatusFold();
       try { localStorage.setItem('sshweb.chatStatusFold', f ? '1' : ''); } catch {}
       for (const x of sessions) { if (x.chatEl) $('.ch-status', x.chatEl).classList.toggle('fold', f); }
-      for (const x of sessions) if (x.chatView) chatRefreshLive(x);
     }
     else if (a === 'img' && item) { // 点开你说的话里的图片：问服务端要 (见 lib/session/chat.js 的 chatImg)
       (s.chatImgs ||= new Map()).set(item.dataset.id, 'loading');

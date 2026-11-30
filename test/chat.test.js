@@ -916,50 +916,23 @@ run(async () => {
       return { dkPad: getComputedStyle(dk).paddingLeft, stPad: getComputedStyle(st).paddingLeft, stFull: Math.round(r.width) === Math.round(c.width), wider: c.width > lw + 40, dkW: Math.round(d.width), chW: Math.round(c.width) }; });
     ok(fw.wider && fw.dkPad === '6px' && fw.stPad === '12px' && fw.stFull && fw.dkW >= fw.chW - 2, `${who}：窗口比对话那一栏宽时，下方输入栏、状态栏照旧左右占满: ${JSON.stringify(fw)}`);
     await p.locator('#dInput').click();
+    // 状态栏：点一下只留第一行、再点全部显示 (每台设备记住)；点模式 / 模型 / 思考等级那几个字也只是收起展开，不切模式、不发 /model /effort
+    // (项目负责人 2026-11-30「去除在状态栏点击模型或者思考等级的功能，去掉在状态栏所有的点击的功能」，接着「点一下收起 / 再点展开这个保留」)
+    await p.locator('#dInput').click();
     await p.click('.term.active .ch-status'); await wait(300);
     const sbf = await stv();
-    ok(sbf.rows.length === 1 && /^◆ Opus 5\.5/.test(sbf.rows[0]) && sbf.h < sbv.h / 2 && sbf.mode === '' && await p.evaluate(() => localStorage.getItem('sshweb.chatStatusFold') === '1' && document.activeElement?.id === 'dInput'),
-      `${who}：点一下状态栏：只留第一行 (模式不再写到对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
+    ok(sbf.rows.length === 1 && /^◆ Opus 5\.5/.test(sbf.rows[0]) && sbf.h < sbv.h / 2 && await p.evaluate(() => localStorage.getItem('sshweb.chatStatusFold') === '1' && document.activeElement?.id === 'dInput'),
+      `${who}：点一下状态栏：只留第一行，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
     await p.click('.term.active .ch-status'); await wait(300);
     ok((await stv()).rows.length === 4, `${who}：再点一下：全部显示`);
-    // 模式那一行、写着模型的那一行点一下：切模式 (Shift+Tab) / 换模型 (发 /model)；不收起 (v1.86.46，项目负责人挑的，借鉴 OpenMausBot 对话中途换模型)
-    const stRow = (re) => p.locator('.term.active .ch-status > *', { hasText: re });
-    got = ''; await stRow(/auto mode on/).click({ position: { x: 12, y: 6 } }); await wait(300); // 点在字上 (点空白照旧收起)
-    const gMode = got;
-    got = ''; await stRow(/Opus 5\.5/).click({ position: { x: 12, y: 6 } }); await wait(700);
-    const gModel = got, stOpen = (await stv()).rows.length, stTip = await stRow(/auto mode on/).getAttribute('title');
-    // 模型那一行里点思考等级 (high)：换思考等级 (/effort)，不是换模型 (项目负责人「点击模型的时候是切换模型，点击思考等级的是应该是切换思考等级才是对的」)
-    const hp = await p.evaluate(() => { const row = [...document.querySelectorAll('.term.active .ch-status > *')].find((x) => /Opus 5\.5/.test(x.textContent));
-      const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.textContent.indexOf('high'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i + 1); r.setEnd(n, i + 3); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; } } return null; });
-    got = ''; if (hp) await p.mouse.click(hp.x, hp.y); await wait(700);
-    const gEffort = got, efTip = await stRow(/Opus 5\.5/).getAttribute('title');
-    ok(hp && /\/effort/.test(gEffort) && !/\/model/.test(gEffort) && gEffort.endsWith('\r') && (await stv()).rows.length === 4 && /思考等级/.test(efTip || ''),
-      `${who}：模型那一行里点思考等级 (high) = /effort 回车 (不是 /model): ${JSON.stringify({ hp, gEffort, efTip })}`);
-    // 状态栏先显示出来、那时还没认出是哪个 Agent (没标能点)：之后认出来了要补标上，不能等状态栏内容变了才标
-    // (项目负责人「nas 中的状态栏模型部分点击不了，win 主机也是，agy 也是点击不了」：以前只在内容变的那一下标)
-    await p.evaluate(() => { const e = document.querySelector('.term.active .ch-status'); e._ak = ''; e.querySelectorAll('.ch-stact').forEach((r) => { r.classList.remove('ch-stact'); r.removeAttribute('title'); }); });
-    redraw(); await wait(600);
-    const reAct = await p.evaluate(() => document.querySelectorAll('.term.active .ch-status > .ch-stact').length);
-    ok(reAct === 2, `${who}：状态栏没标上能点的 (当时还没认出 Agent)：内容不变也会补标上 (模型、模式两行): ${reAct}`);
-    // 模型那一行按样子认 (行首 ◆ / ✦、带上下文大小)，不按模型名：agy 的 Gemini、走代理的别家模型也能点
-    // (项目负责人「在 nas 跟 win 主机，agy 中还是点击不了，切换模式那里是可以点击的」)
-    const stKeep = statusL;
-    const rowsAct = [];
-    for (const r of ['  \x1b[36m✦\x1b[0m \x1b[1mGemini 4 Carbon (1M)\x1b[0m · high · v1.5.11 → 检查系统', '  ◆ GLM-5 (200K) · high · v2.1.319 → 测试']) {
-      statusL = [r, '  📁  /data/项目']; redraw(); await wait(900);
-      rowsAct.push(await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-status > *')].map((x) => (x.classList.contains('ch-stact') ? '✓ ' : '· ') + x.textContent.trim().slice(0, 24))));
+    got = '';
+    const stTap = [];
+    for (const re of [/auto mode on/, /Opus 5\.5/]) {
+      await p.locator('.term.active .ch-status > *', { hasText: re }).click({ position: { x: 12, y: 6 } }); await wait(300);
+      stTap.push((await stv()).rows.length);
+      await p.click('.term.active .ch-status'); await wait(300); // 展开回来
     }
-    statusL = stKeep; redraw(); await wait(900);
-    // 连着重画了几次，服务端按输出的节奏可能当它在跑：等不转了再往下 (后面 /compact 那项要看转圈是它带出来的)
-    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 6000).catch(() => {});
-    ok(rowsAct.every((rs) => rs[0]?.startsWith('✓') && rs[1]?.startsWith('·')), `${who}：模型那一行按样子认 (✦ Gemini、◆ GLM-5 也能点)，目录那行不能点: ${JSON.stringify(rowsAct)}`);
-    ok(gMode === '\x1b[Z' && /\/model/.test(gModel) && gModel.endsWith('\r') && stOpen === 4 && /切换模式/.test(stTip || ''),
-      `${who}：状态栏里点模式那一行的字 = Shift+Tab、点模型那一行的字 = /model 回车，状态栏不收起: ${JSON.stringify({ gMode, gModel, stOpen, stTip })}`);
-    // 点模式那一行右边的空白：照旧收起 (再点展开)
-    got = ''; const mb = await stRow(/auto mode on/).boundingBox(); await p.mouse.click(mb.x + mb.width - 20, mb.y + mb.height / 2); await wait(300);
-    const stF = (await stv()).rows.length, gBlank = got;
-    await p.click('.term.active .ch-status'); await wait(300);
-    ok(stF === 1 && gBlank === '' && (await stv()).rows.length === 4, `${who}：点模式那一行右边的空白：照旧收起，不切模式: ${JSON.stringify({ stF, gBlank })}`);
+    ok(got === '' && stTap.join() === '1,1' && (await stv()).rows.length === 4, `${who}：点模式、模型那几个字：只是收起 (不切模式、不发 /model /effort): ${JSON.stringify({ got, stTap })}`);
     // 它正在重画、输入框下面还没画 / 只画了一行 (statusLine 命令还没打出来)：状态栏不藏、不少行，每一帧都是 4 行
     // (项目负责人「nas 中跟 win 主机的状态栏有时候会消失不见……不能自动消失」：以前读到空的就藏起来，读到一半就少几行)
     await p.evaluate(() => { window.__stMin = 99; window.__stStop = false; const tick = () => { const e = document.querySelector('.term.active .ch-status'); window.__stMin = Math.min(window.__stMin, e && !e.classList.contains('hidden') ? e.children.length : 0); if (!window.__stStop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
@@ -979,8 +952,6 @@ run(async () => {
     ptr = '>'; modeL = '  ►► bypass permissions on (shift+tab to cycle)'; padBelow = 6; statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K)']; redraw(); await wait(1200);
     const wv = { wait: await p.locator('.term.active .ch-wait').count(), st: await stx() };
     ok(!wv.wait && JSON.stringify(wv.st) === JSON.stringify(['◆ Opus 5.5 (200K)', '►► bypass permissions on (shift+tab to cycle)']), `${who}：输入框前面是「>」(Windows)、画在屏幕中间：不当成开着界面，状态栏照样有: ${JSON.stringify(wv)}`);
-    const wm = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-status > *')].filter((r) => r.classList.contains('ch-stact')).map((r) => r.textContent.trim()));
-    ok(wm.some((t) => /bypass permissions on/.test(t)), `${who}：「►► bypass permissions on」认得出是模式那一行 (点了切模式): ${JSON.stringify(wm)}`);
     modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)'; padBelow = 0;
     // 打了 /exit、它回了「⎿ Goodbye!」还没退干净 (Windows 上退出慢)：不当成开着界面
     exitT = true; redraw(); await wait(1200);

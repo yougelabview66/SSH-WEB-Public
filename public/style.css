@@ -1247,8 +1247,6 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
    没模式时整行没有，一发消息开始干活就变高 / 冒出来，下面的跳一下 (项目负责人「这两个执行状态显示条，高度没有固定」) */
 .ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(13px * var(--chat-k, 1)); margin: 10px 0; min-height: calc(18px * var(--chat-k, 1) + 2px); }
 .ch-busy-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 状态栏里模式 / 模型那一行：点了切模式 / 换模型 (Claude Code、agy，v1.86.46，见 67-chat.js 的 chatStatusAct) */
-.ch-status:not(.fold) .ch-stact:hover { text-decoration: underline dotted; }
 /* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
    字和终端一样大 (--term-fs = 终端字号，见 45-keybar-font.js 的 setFontSize；v1.86.39 以前是对话字号 - 1px，电脑上对话不再大一号后就小了)、一样的字体；点一下只留第一行 (.fold) */
 .ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--chat-bg); color: var(--term-fg);
@@ -1257,7 +1255,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-status::-webkit-scrollbar { display: none; }
 .ch-status.hidden, #app.chat-hist .ch-status { display: none; }
 .ch-status.stale > * { opacity: .55; } /* Agent 退出了 / 连接断了：留着上一次的，调淡 */
-.ch-status.fold > :not(:first-child) { display: none; }
+.ch-status.fold > :not(:first-child) { display: none; } /* 点一下只留第一行 (见 67-chat.js 的 stfold) */
 .ch-status.fold > :first-child::after { content: ' …'; opacity: .6; }
 /* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
 .ch-item.proc-hide { display: none; }
