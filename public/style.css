@@ -1142,6 +1142,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .ch-imgs img { max-height: 180px; max-width: 100%; border-radius: 8px; cursor: zoom-in; display: block; }
 .ch-imgs img.big { max-height: none; cursor: zoom-out; }
+.ch-timg { margin: 0 0 4px 22px; } /* 工具结果里的图片：工具那一行下面，和工具名对齐 (v1.86.46) */
 /* 正在写的回复 (终端里那一段，还没记进会话文件)：淡一点 */
 .ch-streamrow .ch-fold { cursor: default; } /* 正在写的回复 (还没记进会话文件)：和干活中的折叠那一行一样，见 67-chat.js 的 chatProcNow */
 /* 回复：左边的气泡 (v1.86.32 起，项目负责人「agent 回复的消息也加上气泡」；以前不加框)，里面 Markdown 排版 (.fp-md)，代码块右上角「复制」。
@@ -1246,6 +1247,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-busy-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-busy .ch-mode { margin-left: auto; font-size: calc(12px * var(--chat-k, 1)); padding: 1px 8px; border-radius: 999px; background: var(--panel2); white-space: nowrap; }
 .ch-busy .ch-mode:empty { display: none; }
+/* 模式小块、状态栏里模式 / 模型那一行：点了切模式 / 换模型 (Claude Code，v1.86.46，见 67-chat.js 的 chatStatusAct) */
+.ch-busy .ch-mode[data-a] { cursor: pointer; }
+.ch-busy .ch-mode[data-a]:hover { color: var(--text); }
+.ch-status:not(.fold) .ch-stact:hover { text-decoration: underline dotted; }
 /* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
    字和终端一样大 (--term-fs = 终端字号，见 45-keybar-font.js 的 setFontSize；v1.86.39 以前是对话字号 - 1px，电脑上对话不再大一号后就小了)、一样的字体；点一下只留第一行 (.fold) */
 .ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--chat-bg); color: var(--term-fg);

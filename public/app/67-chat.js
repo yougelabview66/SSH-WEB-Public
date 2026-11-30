@@ -650,9 +650,7 @@
     el.className = `ch-item ch-${it.k}`;
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
-      const im = s.chatImgs?.get(it.id);
-      const imgs = Array.isArray(im) ? `<div class="ch-imgs">${im.map((u) => `<img src="${esc(u)}" alt="" data-a="imgbig">`).join('')}</div>`
-        : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
+      const imgs = chatImgHtml(s, it);
       el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」；以前不加框)。执行过程里的说明 (in-proc) 不画成气泡 (见 style.css)
@@ -670,6 +668,8 @@
       el.innerHTML = `<button type="button" class="ch-row" data-a="fold"><span class="ch-st">${DONE_ICON[it.st] || DONE_ICON.run}</span><span class="ch-name">${esc(it.name || it.tool)}${it.bg ? ` · ${esc(it.bg)}` : ''}</span>`
         + `<span class="ch-sum${!it.sum && it.cmd ? ' mono' : ''}">${esc(sum)}</span>${count}<span class="ch-chev">›</span></button>`;
       if (it.todos?.length) el.insertAdjacentHTML('beforeend', chatTodos(it.todos)); // 待办直接显示
+      // 结果里带图片 (读图片文件、浏览器截图)：工具那一行下面「🖼 N 张图片 · 点开看」，点了才从主机读 (同你说的话里的图片；v1.86.46，借鉴 OpenMausBot 的截图折进对话)
+      if (it.img) el.insertAdjacentHTML('beforeend', `<div class="ch-timg">${chatImgHtml(s, it)}</div>`);
       el.classList.toggle('open', !!open);
       if (open) el.appendChild(chatToolBody(it));
     } else if (it.k === 'sys') {
@@ -682,10 +682,19 @@
       else el.innerHTML = `<span>${esc(it.t || '')}</span>`;
       el.classList.toggle('open', !!open);
     } else if (it.k === 'done') {
-      el.innerHTML = `<span>✻ ${it.ms ? `用时 ${chatDur(it.ms)}` : '完成'}</span>`;
+      // 这一轮的用量 (v1.86.46，借鉴 OpenMausBot 每次运行写用时、花费)：输出多少 token (同 CLI 干活时的「↓」)、做完时上下文多大；不算钱
+      const use = it.tok != null ? ` · ↓ ${chatTok(it.tok)} tokens${it.ctx ? ` · 上下文 ${chatTok(it.ctx)}` : ''}` : '';
+      el.innerHTML = `<span>✻ ${it.ms ? `用时 ${chatDur(it.ms)}` : '完成'}${use}</span>`;
     }
     return el;
   }
+  // 你说的话 / 工具结果里的图片：读过了直接显示，没读过写「🖼 N 张图片 · 点开看」(点了问服务端要，见 lib/session/chat.js 的 chatImg)
+  function chatImgHtml(s, it) {
+    const im = s.chatImgs?.get(it.id);
+    return Array.isArray(im) ? `<div class="ch-imgs">${im.map((u) => `<img src="${esc(u)}" alt="" data-a="imgbig">`).join('')}</div>`
+      : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
+  }
+  const chatTok = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${(n / 1000).toFixed(n < 1e5 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`);
   const chatDur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} 秒` : `${Math.floor(ms / 60000)} 分 ${Math.round((ms % 60000) / 1000)} 秒`);
   function chatDiffCount(diff) {
     let a = 0, d = 0;
@@ -841,7 +850,9 @@
     const mode = c?.conv?.live && !(s.chatStatusHtml && !chatStatusFold()) ? s.chatModeText || '' : '';
     // Agent 开着就一直有这一行 (闲着、没有模式要写时空着)，高度、上下间距一直一样：以前闲着时间距小一半、没模式时整行没有，
     // 一发消息开始干活这行冒出来 / 变高，下面的往下跳 (项目负责人 2026-11-30「这两个执行状态显示条，高度没有固定，刚发送消息执行之后，高度有变化，造成界面闪烁」，v1.86.44)
-    if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
+    // 右边的模式小块：Claude Code 的点一下切模式 (同 Shift+Tab，v1.86.46)
+    const modeBtn = c?.conv?.agent === 'claude' ? ' data-a="modecycle" title="点一下切换模式 (同 Shift+Tab)"' : '';
+    if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"${modeBtn}></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
     if (cmdMode?.s === s && c?.conv?.live) {
@@ -1125,6 +1136,20 @@
     el._h = h;
     el.innerHTML = h;
     el.classList.toggle('hidden', !h);
+    // Claude Code 的模式那一行 (⏵⏵ auto mode on …)、写着模型的那一行：点了切模式 / 换模型 (见 chatStatusAct)，鼠标移上去有提示
+    if (conv?.agent === 'claude') for (const r of el.children) {
+      const act = chatStatusAct(r.textContent);
+      r.classList.toggle('ch-stact', !!act);
+      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : '点一下换模型 (/model)';
+    }
+  }
+  // 模式、模型点一下就能换 (v1.86.46，借鉴 OpenMausBot 对话中途换模型；项目负责人 2026-11-30 挑的)：
+  // 状态栏里 Claude Code 的模式那一行 → Shift+Tab (它自己切到下一个模式)；写着模型名的那一行 (状态栏脚本配的) → 发 /model，弹出来的列表做成按钮选
+  const chatStatusAct = (t) => (/(⏵⏵|►►|⏸)\s+[a-z ]+? on\b|shift\+tab to cycle/i.test(t) ? 'mode' : /\b(Opus|Sonnet|Haiku|Fable)\b|\bclaude-[a-z]/i.test(t) ? 'model' : '');
+  function chatModeCycle(s) {
+    if (inputLocked(s)) return;
+    send(s, { type: 'data', data: '\x1b[Z' }); // Shift+Tab
+    chatScanSoon(s);
   }
   // 终端第 ys 行 (屏幕上的) → HTML：字的颜色、底色、粗体、淡色、斜体、下划线、反色照终端的；几行共同的缩进去掉
   const ANSI16 = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', // xterm.js 默认的
@@ -1392,6 +1417,11 @@
       if (open && it?.agent) chatSubLoad(s, it.agent);
     } else if (a === 'proc') chatProcToggle(s, b.closest('.ch-proc'));
     else if (a === 'stfold') {
+      // 展开着时点在模式那一行 / 模型那一行的字上：切模式 / 换模型；点空白的地方、别的行 (或收着时) 照旧收起 / 展开
+      // (只有两行、两行都能点时也收得起来)
+      const row = !chatStatusFold() && e.target.closest('.ch-stact');
+      const onText = row && (() => { const r = document.createRange(); r.selectNodeContents(row); const b = r.getBoundingClientRect(); return e.clientX >= b.left - 4 && e.clientX <= b.right + 4; })();
+      if (onText) { const act = chatStatusAct(row.textContent); if (act === 'mode') chatModeCycle(s); else if (act === 'model' && !inputLocked(s)) submitText(s, '/model'); return; }
       const f = !chatStatusFold();
       try { localStorage.setItem('sshweb.chatStatusFold', f ? '1' : ''); } catch {}
       for (const x of sessions) { if (x.chatEl) $('.ch-status', x.chatEl).classList.toggle('fold', f); }
@@ -1448,6 +1478,7 @@
     else if (a === 'fclose') chatFindClose(s);
     else if (a === 'opt') chatPick(s, +b.dataset.i);
     else if (a === 'slashpick') chatSlashPick(s, +b.dataset.i);
+    else if (a === 'modecycle') chatModeCycle(s);
     else if (a === 'atpick') chatAtPick(+b.dataset.i);
     else if (a === 'wkey') { if (!inputLocked(s)) send(s, { type: 'data', data: keySeq(b.dataset.k, {}) }); chatScanSoon(s); }
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }

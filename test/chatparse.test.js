@@ -8,6 +8,30 @@ const pendingChecks = []; // 要等的 (异步的检查)
 const lines = (...a) => a.map(J).join('\n') + '\n';
 const by = (items, id) => items.filter((x) => x.id === id).pop();
 
+// ---- Claude Code：工具结果里的图片、这一轮的用量 (v1.86.46，项目负责人 2026-11-30 挑的，借鉴 OpenMausBot：截图折进对话、每次运行写用时和用量)
+{
+  const A = require('../lib/agents/claude').chat;
+  const base = { isSidechain: false, cwd: '/srv/p', sessionId: 'S9', version: '2.1.332' };
+  const png = 'iVBORw0KGgo=';
+  const u = (out, ctx) => ({ input_tokens: 3, cache_creation_input_tokens: 500, cache_read_input_tokens: ctx - 503, output_tokens: out });
+  const L = [
+    { ...base, type: 'user', uuid: 'iu1', message: { role: 'user', content: '看一下截图' }, origin: { kind: 'human' } },
+    { ...base, type: 'assistant', uuid: 'im1', message: { id: 'msg_a', role: 'assistant', content: [{ type: 'text', text: '我看看' }], usage: u(120, 21000) } },
+    { ...base, type: 'assistant', uuid: 'im2', message: { id: 'msg_a', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_i', name: 'Read', input: { file_path: '/srv/p/s.png' } }], usage: u(120, 21000) } },
+    { ...base, type: 'user', uuid: 'ir1', message: { role: 'user', content: [{ tool_use_id: 'toolu_i', type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', data: png, media_type: 'image/png' } }] }] },
+      toolUseResult: { type: 'image', file: { base64: png, type: 'image/png', originalSize: 10, dimensions: { originalWidth: 1170, originalHeight: 1992 } } } },
+    { ...base, type: 'assistant', uuid: 'im3', message: { id: 'msg_b', role: 'assistant', content: [{ type: 'text', text: '看到了' }], usage: u(80, 22503) } },
+    { ...base, type: 'system', subtype: 'turn_duration', durationMs: 5000, uuid: 'id1' },
+  ];
+  const text = lines(...L), items = A.parse(text, {});
+  const tool = items.filter((x) => x.k === 'tool' && x.tool === 'Read').pop(), done = by(items, 'id1');
+  const buf = Buffer.from(text, 'utf8'), refLine = tool?.ref ? JSON.parse(buf.subarray(tool.ref[0], tool.ref[0] + tool.ref[1]).toString('utf8')) : null;
+  ok(tool && tool.img === 1 && refLine?.uuid === 'ir1' && tool.out === '图片 1170×1992', 'Claude：工具结果里带图片：记几张、那一行在文件里的位置 (点开时去读)，读图片写多大: ' + J({ img: tool?.img, ref: refLine?.uuid, out: tool?.out }));
+  ok(done && done.tok === 200 && done.ctx === 22503, 'Claude：一轮做完写用量：输出按回答去重加起来 (同一次回答拆的几行只算一次)，上下文是最后一次回答送进去的: ' + J(done));
+  const half = A.parse(lines(...L.slice(1)), {}); // 这一轮的开头不在读到的这段里 (往前读的半截)：不写用量
+  ok(by(half, 'id1')?.k === 'done' && by(half, 'id1').tok == null, 'Claude：这一轮的开头没读到：不写用量 (免得只算了半截): ' + J(by(half, 'id1')));
+}
+
 // ---- Claude Code
 {
   const A = require('../lib/agents/claude').chat;

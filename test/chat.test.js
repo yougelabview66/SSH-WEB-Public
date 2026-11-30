@@ -24,7 +24,8 @@ const J = (o) => JSON.stringify(o);
 const base = { isSidechain: false, cwd: PROJ, sessionId: SID, version: '2.1.319' };
 let uid = 0;
 const U = (t) => J({ ...base, type: 'user', uuid: 'u' + (++uid), message: { role: 'user', content: t }, origin: { kind: 'human' } });
-const A = (blocks) => J({ ...base, type: 'assistant', uuid: 'a' + (++uid), message: { id: 'm' + uid, role: 'assistant', content: blocks } });
+const A = (blocks, usage) => J({ ...base, type: 'assistant', uuid: 'a' + (++uid), message: { id: 'm' + uid, role: 'assistant', content: blocks, ...(usage && { usage }) } });
+const USE = (out, ctx) => ({ input_tokens: 3, cache_creation_input_tokens: 500, cache_read_input_tokens: ctx - 503, output_tokens: out }); // 这一轮的用量 (v1.86.46)
 const R = (id, content, r, err) => J({ ...base, type: 'user', uuid: 'r' + (++uid), message: { role: 'user', content: [{ tool_use_id: id, type: 'tool_result', content, is_error: !!err }] }, toolUseResult: r });
 const D = (ms) => J({ ...base, type: 'system', subtype: 'turn_duration', durationMs: ms, uuid: 'd' + (++uid) });
 const add = (...l) => fs.appendFileSync(FILE, l.join('\n') + '\n');
@@ -34,11 +35,11 @@ for (let i = 1; i <= 2600; i++) old.push(U(`第 ${i} 轮的问题`), A([{ type: 
 fs.writeFileSync(FILE, old.join('\n') + '\n');
 add(U('看一下目录然后写个文件'),
   A([{ type: 'text', text: '我先看一下目录里有什么。' }]),
-  A([{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'echo hi && ls -la', description: '列出目录里的文件' } }]),
+  A([{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'echo hi && ls -la', description: '列出目录里的文件' } }], USE(50, 20000)),
   R('toolu_1', 'hi\ntotal 8', { stdout: 'hi\ntotal 8', stderr: '', interrupted: false }),
-  A([{ type: 'tool_use', id: 'toolu_2', name: 'Edit', input: { file_path: PROJ + '/a.txt', old_string: '第二行', new_string: '改过的第二行' } }]),
+  A([{ type: 'tool_use', id: 'toolu_2', name: 'Edit', input: { file_path: PROJ + '/a.txt', old_string: '第二行', new_string: '改过的第二行' } }], USE(70, 20800)),
   R('toolu_2', 'updated', { filePath: PROJ + '/a.txt', structuredPatch: [{ oldStart: 4, oldLines: 3, newStart: 4, newLines: 3, lines: [' 第一行', '-第二行', '+改过的第二行', ' 第三行'] }] }),
-  A([{ type: 'text', text: '完成了：\n\n改了 `a.txt`，**都写好了**。\n\n| 文件 | 行数 |\n|---|---|\n| a.txt | 3 |\n\n```bash\ncat a.txt | grep 第\n```' }]),
+  A([{ type: 'text', text: '完成了：\n\n改了 `a.txt`，**都写好了**。\n\n| 文件 | 行数 |\n|---|---|\n| a.txt | 3 |\n\n```bash\ncat a.txt | grep 第\n```' }], USE(80, 21503)),
   D(1496), J({ type: 'ai-title', aiTitle: '整理目录' }));
 
 // ---- 模拟主机
@@ -317,6 +318,9 @@ run(async () => {
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
+    // 一轮做完写上用量 (项目负责人 2026-11-30 挑的，借鉴 OpenMausBot)：输出 = 这一轮每次回答的加起来 (50 + 70 + 80)，上下文 = 最后一次回答送进去的
+    const dn = (await texts(p, '.term.active .ch-done')).at(-1) || '';
+    ok(/用时 1\.5 秒 · ↓ 200 tokens · 上下文 21\.5k/.test(dn), `${who}：一轮做完写用时、输出多少 token、上下文多大: ${JSON.stringify(dn)}`);
     // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」)：底色和对话底色不一样、圆角、靠左、字色还是终端的；执行过程里的说明不画成气泡
     const abOf = () => p.evaluate(() => {
       const list = [...document.querySelectorAll('.term.active .ch-items > .ch-text')], fin = list.filter((x) => !x.classList.contains('in-proc')).at(-1), inp = list.find((x) => x.classList.contains('in-proc'));
@@ -874,6 +878,19 @@ run(async () => {
       `${who}：点一下状态栏：只留第一行 (模式写回对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
     await p.click('.term.active .ch-status'); await wait(300);
     ok((await stv()).rows.length === 4, `${who}：再点一下：全部显示`);
+    // 模式那一行、写着模型的那一行点一下：切模式 (Shift+Tab) / 换模型 (发 /model)；不收起 (v1.86.46，项目负责人挑的，借鉴 OpenMausBot 对话中途换模型)
+    const stRow = (re) => p.locator('.term.active .ch-status > *', { hasText: re });
+    got = ''; await stRow(/auto mode on/).click({ position: { x: 12, y: 6 } }); await wait(300); // 点在字上 (点空白照旧收起)
+    const gMode = got;
+    got = ''; await stRow(/Opus 5\.5/).click({ position: { x: 12, y: 6 } }); await wait(700);
+    const gModel = got, stOpen = (await stv()).rows.length, stTip = await stRow(/auto mode on/).getAttribute('title');
+    ok(gMode === '\x1b[Z' && /\/model/.test(gModel) && gModel.endsWith('\r') && stOpen === 4 && /切换模式/.test(stTip || ''),
+      `${who}：状态栏里点模式那一行的字 = Shift+Tab、点模型那一行的字 = /model 回车，状态栏不收起: ${JSON.stringify({ gMode, gModel, stOpen, stTip })}`);
+    // 点模式那一行右边的空白：照旧收起 (再点展开)
+    got = ''; const mb = await stRow(/auto mode on/).boundingBox(); await p.mouse.click(mb.x + mb.width - 20, mb.y + mb.height / 2); await wait(300);
+    const stF = (await stv()).rows.length, gBlank = got;
+    await p.click('.term.active .ch-status'); await wait(300);
+    ok(stF === 1 && gBlank === '' && (await stv()).rows.length === 4, `${who}：点模式那一行右边的空白：照旧收起，不切模式: ${JSON.stringify({ stF, gBlank })}`);
     // 它正在重画、输入框下面还没画 / 只画了一行 (statusLine 命令还没打出来)：状态栏不藏、不少行，每一帧都是 4 行
     // (项目负责人「nas 中跟 win 主机的状态栏有时候会消失不见……不能自动消失」：以前读到空的就藏起来，读到一半就少几行)
     await p.evaluate(() => { window.__stMin = 99; window.__stStop = false; const tick = () => { const e = document.querySelector('.term.active .ch-status'); window.__stMin = Math.min(window.__stMin, e && !e.classList.contains('hidden') ? e.children.length : 0); if (!window.__stStop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
@@ -1037,6 +1054,18 @@ run(async () => {
     ok(!(await shown(p, '#deskBar')), `${who}：又往上翻：下方输入框藏起来`);
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight; }); await wait(300);
     ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：往下滑到底：回到实时画面`);
+
+    // 工具结果里的图片 (读图片文件、浏览器截图)：工具那一行下面「🖼 1 张图片 · 点开看」，点了从主机读出来显示 (v1.86.46，项目负责人挑的，借鉴 OpenMausBot 截图折进对话)
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    add(A([{ type: 'tool_use', id: 'toolu_img', name: 'Read', input: { file_path: PROJ + '/shot.png' } }]),
+      R('toolu_img', [{ type: 'image', source: { type: 'base64', data: PNG, media_type: 'image/png' } }], { type: 'image', file: { base64: PNG, type: 'image/png', originalSize: 70, dimensions: { originalWidth: 1170, originalHeight: 1992 } } }));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-timg .ch-imgbtn'), null, 5000).catch(() => {});
+    const tb = await p.evaluate(() => { const b = [...document.querySelectorAll('.term.active .ch-timg .ch-imgbtn')].at(-1), it = b?.closest('.ch-item');
+      return b && { t: b.textContent, name: it.querySelector('.ch-name')?.textContent }; });
+    await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-timg .ch-imgbtn')].at(-1)?.click());
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-timg img'), null, 5000).catch(() => {});
+    const timg = await p.evaluate(() => (document.querySelector('.term.active .ch-timg img')?.getAttribute('src') || '').slice(0, 22));
+    ok(tb && /🖼 1 张图片 · 点开看/.test(tb.t) && tb.name === '读文件' && timg === 'data:image/png;base64,', `${who}：工具结果里的图片：工具那一行下面写几张图片，点开从主机读出来显示: ${JSON.stringify({ tb, timg })}`);
 
     // Agent 退出：显示终端，左下角「看刚才的对话」
     up = false; redraw(); // 退出了：回到 shell 提示符
