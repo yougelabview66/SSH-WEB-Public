@@ -1137,6 +1137,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .chat { --abubble-bg: var(--abubble-bg-t, #303f48); --abubble-code: var(--abubble-code-t, #17222a); }
 .ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); min-width: 0; }
 .ch-abubble pre, .ch-abubble code, .ch-abubble th { background: var(--abubble-code); }
+/* 字号跟着对话正文 (.ch-item 的 14px × --chat-k，比终端大一号)：.fp-md (文件预览的 Markdown) 写死了 14px，v1.86.32 加气泡时把 .fp-md 挪到里面这层，
+   回复的字就不跟「字体大小」变了 —— 电脑上终端 14 号时你说的话 15、回复 14，手机终端 12 号时反过来回复更大 (项目负责人「怎么感觉发送的消息的文字比收到的消息的文字大」，v1.86.39 修) */
+.ch-abubble.fp-md { font-size: inherit; }
 .ch-abubble > :first-child { margin-top: 0; }
 .ch-abubble > :last-child { margin-bottom: 0; }
 .ch-item.in-proc .ch-abubble { width: auto; max-width: none; padding: 0; border-radius: 0; background: none; --abubble-code: var(--panel2); }

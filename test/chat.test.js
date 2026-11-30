@@ -909,13 +909,17 @@ run(async () => {
     const fd = await p.evaluate(() => ({ n: document.querySelector('.term.active .ch-find-n').textContent, hl: CSS.highlights.get('chfind') ? [...CSS.highlights.get('chfind')].map((r) => r.toString()) : [], box: !!document.querySelector('.term.active .ch-hit') }));
     ok(/^1\/1/.test(fd.n) && JSON.stringify(fd.hl) === JSON.stringify(['第 3 轮的问题']) && !fd.box, `${who}：没读进来的也找得到 (自动往前读)，只高亮那几个字: ${JSON.stringify(fd)}`);
     await p.keyboard.press('Escape');
-    // 字体大小 (侧边栏 A- A+) 对话里的字跟着一起变 (同 CLI 模式)
-    const fs0 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
+    // 字体大小 (侧边栏 A- A+) 对话里的字跟着一起变 (同 CLI 模式)；量的是回复气泡里的字和你说的话的气泡 (两边一样大，项目负责人「怎么感觉发送的消息的文字比收到的消息的文字大」：
+    // v1.86.32 起回复气泡里的 .fp-md 写死 14px，以前量的是外面那层、没量出来)
+    const fsOf = () => p.evaluate(() => [...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble, .term.active .ch-user .ch-bubble')].reduce((m, e) => {
+      m[e.classList.contains('ch-bubble') ? 'u' : 'a'] = parseFloat(getComputedStyle(e).fontSize); return m; }, {}));
+    const fs0 = await fsOf();
     await p.click('#fontInc'); await p.click('#fontInc'); await wait(200);
-    const fs1 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
+    const fs1 = await fsOf();
     await p.click('#fontDec'); await p.click('#fontDec'); await wait(200);
-    const fs2 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize));
-    ok(Math.abs(fs0 - 15) < 0.1 && Math.abs(fs1 - 17) < 0.1 && Math.abs(fs2 - 15) < 0.1, `${who}：终端 14 号时对话 ${fs0} (大一号)，A+ 两下变成 ${fs1}，A- 两下回到 ${fs2}`);
+    const fs2 = await fsOf();
+    ok([fs0, fs2].every((f) => Math.abs(f.a - 15) < 0.1 && Math.abs(f.u - 15) < 0.1) && Math.abs(fs1.a - 17) < 0.1 && Math.abs(fs1.u - 17) < 0.1,
+      `${who}：终端 14 号时对话 (回复、你说的话) 都是 15 (大一号)，A+ 两下都变成 17，A- 两下回到 15: ${JSON.stringify({ fs0, fs1, fs2 })}`);
 
     // 往上翻：读更早的，一直翻到第 1 轮
     for (let i = 0; i < 40 && !(await p.evaluate(() => /第 1 轮的问题/.test(document.querySelector('.term.active .ch-items').textContent))); i++) {
@@ -1009,8 +1013,9 @@ run(async () => {
     up = true; redraw();
     emit({ hook_event_name: 'SessionStart', source: 'resume' });
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
-    const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize), term: +document.getElementById('fontLabel').textContent }));
-    ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01, `${who}：对话的字比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
+    const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize),
+      reply: parseFloat(getComputedStyle([...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble')].at(-1) || document.body).fontSize), term: +document.getElementById('fontLabel').textContent }));
+    ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01 && Math.abs(mf.reply - (mf.term + 1)) < 0.01, `${who}：对话的字 (回复气泡里的也是) 比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';
