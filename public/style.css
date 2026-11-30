@@ -1082,7 +1082,10 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 .ch-find.tsearch.left { left: 8px; transform: none; }
 main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.ch-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* scrollbar-gutter: stable：一直留着滚动条的位置。回到实时画面时为了停住惯性把滚动关两帧 (67-chat.js 的 chatGoLive，overflow: hidden)，
+   电脑上滚动条占宽度 (Windows 约 17px)，以前关的那两帧滚动条没了、内容变宽，气泡往右闪一下又回来 (项目负责人「桌面端在历史画面退出进入实时画面的时候，
+   对话模式的气泡会有一个很快速度的向右移动又回来」；手机的滚动条浮在上面不占宽度，没这个问题)，v1.86.43 */
+.ch-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 /* 往上翻着：右下角「回到实时画面」(同 CLI 模式的 .ls-close)；连接状态在它上面 (同终端里的，见上面 .term-box:has(...) > .reconnect) */
 .ch-main > .ch-bottom { z-index: 3; }
 .ch-main:has(> .ch-bottom:not(.hidden)) > .reconnect { right: 18px; bottom: 46px; }

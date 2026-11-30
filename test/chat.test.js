@@ -1013,6 +1013,28 @@ run(async () => {
     await ctx.close();
   }
 
+  // ================= 电脑：滚动条占宽度时回到实时画面气泡不左右闪 (项目负责人 2026-11-30「桌面端在历史画面退出进入实时画面的时候，对话模式的气泡会有一个很快速度的向右移动又回来」)
+  // 回到实时画面时滚动区关两帧 (overflow: hidden，停住惯性)；无头浏览器默认藏滚动条 (不占宽度) 测不出来，这里另开一个显示滚动条的，用真的样式表排一段对话
+  {
+    const who = '电脑 (显示滚动条)';
+    const { chromium } = require('playwright-core');
+    const b2 = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] });
+    const p = await (await b2.newContext({ viewport: { width: 1000, height: 500 } })).newPage();
+    await p.goto(BASE + '/'); await wait(300);
+    const rows = Array.from({ length: 30 }, (_, i) => `<div class="ch-item ch-user"><div class="ch-bubble">第 ${i} 句</div></div><div class="ch-item ch-text"><div class="ch-abubble fp-md"><p>回复 ${i}</p></div></div>`).join('');
+    const pos = await p.evaluate(async (rows) => {
+      document.body.innerHTML = `<div class="chat" style="position:fixed;inset:0"><div class="ch-main"><div class="ch-scroll"><div class="ch-list"><div class="ch-items">${rows}</div></div></div></div></div>`;
+      const sc = document.querySelector('.ch-scroll'), u = [...document.querySelectorAll('.ch-bubble')].at(-1), a = [...document.querySelectorAll('.ch-abubble')].at(-1);
+      sc.scrollTop = sc.scrollHeight;
+      const at = () => [Math.round(u.getBoundingClientRect().right), Math.round(a.getBoundingClientRect().left)].join();
+      const before = at(), bar = sc.offsetWidth - sc.clientWidth;
+      sc.style.overflowY = 'hidden'; const during = at(); sc.style.overflowY = '';
+      return { before, during, bar };
+    }, rows);
+    ok(pos.bar > 0 && pos.before === pos.during, `${who}：滚动条占宽度 (${pos.bar}px) 时滚动区关两帧 (回到实时画面停惯性)，气泡不左右挪: ${JSON.stringify(pos)}`);
+    await b2.close();
+  }
+
   // ================= 安卓手机
   {
     const who = '安卓手机';
