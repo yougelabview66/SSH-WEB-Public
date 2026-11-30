@@ -279,8 +279,8 @@ run(async () => {
     const bub = await bubOf();
     // 「气泡的颜色跟文字的颜色能不能再优化」：深色主题深青绿底 + 浅灰白字，浅色主题浅绿底 + 深色字，没有边框
     ok(bubD.bg === 'rgb(0, 92, 75)' && bubD.fg === 'rgb(233, 237, 239)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深青绿底、浅灰白字，没有边框: ${JSON.stringify(bubD)}`);
-    // 浅色主题用 Claude 桌面版的消息气泡色 (项目负责人 2026-11-30「界面浅色的颜色使用 claude 桌面端的颜色，深色的界面颜色就保持现状」)
-    ok(bub.bg === 'rgb(240, 238, 230)' && bub.fg === 'rgb(20, 20, 19)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：Claude 桌面版的气泡 #f0eee6、#141413 字: ${JSON.stringify(bub)}`);
+    // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
+    ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
       return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
