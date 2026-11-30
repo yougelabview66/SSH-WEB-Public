@@ -334,9 +334,10 @@ run(async () => {
     ok(ab.panel === '#faf9f5' && ab.term === 'rgb(250, 249, 245)' && ab.body === 'rgb(240, 238, 230)' && ab.meta === '#faf9f5'
       && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827',
       `${who}：浅色主题的白都换成 Claude 的米白 (面板、终端底 #faf9f5、页面底 #f0eee6)，深色不变: ${JSON.stringify({ l: [ab.panel, ab.term, ab.body, ab.meta], d: [abD.panel, abD.term, abD.body, abD.meta] })}`);
-    // 回复里的行内代码红色 (同 Claude 桌面版：浅色 #8a2424、深色 #fe8181)，代码块里的不红，粗体和正文同色 (项目负责人 2026-11-30「之前说的收到的消息的文字不同颜色的需求」)
-    ok(ab.ic === 'rgb(138, 36, 36)' && abD.ic === 'rgb(254, 129, 129)' && ab.pc && ab.pc !== ab.ic && abD.pc !== abD.ic && ab.bold === ab.fg && abD.bold === abD.fg,
-      `${who}：回复里的行内代码是红色 (浅色 #8a2424、深色 #fe8181)，代码块不红，粗体同正文: ${JSON.stringify({ l: [ab.ic, ab.pc, ab.bold, ab.fg], d: [abD.ic, abD.pc, abD.bold, abD.fg] })}`);
+    // 回复里的行内代码：浅色红色 (同 Claude 桌面版 #8a2424)，深色蓝色 (Claude 色板的 #74abe2；项目负责人 2026-11-30「之前说的收到的消息的文字不同颜色的需求」，
+    // 先照 Claude 桌面版两种主题都用了红色，又说「红色的看起来像报警一样」「深色模式下不想要红色」)，代码块里的不是这个色，粗体和正文同色
+    ok(ab.ic === 'rgb(138, 36, 36)' && abD.ic === 'rgb(116, 171, 226)' && ab.pc && ab.pc !== ab.ic && abD.pc !== abD.ic && ab.bold === ab.fg && abD.bold === abD.fg,
+      `${who}：回复里的行内代码浅色红色 #8a2424、深色蓝色 #74abe2，代码块不是，粗体同正文: ${JSON.stringify({ l: [ab.ic, ab.pc, ab.bold, ab.fg], d: [abD.ic, abD.pc, abD.bold, abD.fg] })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)

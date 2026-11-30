@@ -1137,10 +1137,12 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .chat { --abubble-bg: var(--abubble-bg-t, #303f48); --abubble-code: var(--abubble-code-t, #17222a); }
 .ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); min-width: 0; }
 .ch-abubble pre, .ch-abubble code, .ch-abubble th { background: var(--abubble-code); }
-/* 回复里的行内代码 (`npm test` 那种，不是代码块) 用红色，同 Claude 桌面版 (它用色板里的 danger-000：浅色 #8a2424、深色 #fe8181)。
-   v1.86.41，项目负责人问「claude 桌面端回复的文字类型不同是不是有不同的颜色的」，我说主要是行内代码红色，项目负责人「之前说的收到的消息的文字不同颜色的需求，修改测试没有问题就提交代码」。
+/* 回复里的行内代码 (`npm test` 那种，不是代码块)：浅色主题红色，同 Claude 桌面版 (色板里的 danger-000 #8a2424)；深色主题蓝色 (Claude 色板里的 accent-000 #74abe2，
+   和链接的蓝 --dir 不一样，还带灰底)。v1.86.41 两种主题都照 Claude 桌面版用红色 (深色 #fe8181)，v1.86.42 项目负责人「要不换成蓝色的吧，红色的看起来像报警一样」
+   「深色模式下不想要红色」，深色换成蓝色。
+   (起因：项目负责人问「claude 桌面端回复的文字类型不同是不是有不同的颜色的」，我说主要是行内代码红色，项目负责人「之前说的收到的消息的文字不同颜色的需求，修改测试没有问题就提交代码」)
    标题、粗体和正文同色 (同 Claude)，代码块照旧按语言上色，链接蓝色、引用淡灰照旧 */
-.chat { --acode-fg: var(--acode-fg-t, #fe8181); }
+.chat { --acode-fg: var(--acode-fg-t, #74abe2); }
 .ch-abubble :not(pre) > code { color: var(--acode-fg); }
 /* 字号跟着对话正文 (.ch-item 的 14px × --chat-k，比终端大一号)：.fp-md (文件预览的 Markdown) 写死了 14px，v1.86.32 加气泡时把 .fp-md 挪到里面这层，
    回复的字就不跟「字体大小」变了 —— 电脑上终端 14 号时你说的话 15、回复 14，手机终端 12 号时反过来回复更大 (项目负责人「怎么感觉发送的消息的文字比收到的消息的文字大」，v1.86.39 修) */
