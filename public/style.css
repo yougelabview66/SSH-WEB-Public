@@ -1062,29 +1062,6 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
    字的大小跟着侧边栏的「字体大小」，电脑上和终端一样大、平板手机比终端大一号 (v1.86.40 起；--chat-k = 终端字号 (平板手机 + 1) / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
    v1.86.4 起跟着变，v1.86.10 起和终端同样大，v1.86.13 起大一号，项目负责人「对话模式的文字大小修改成比设置的大 1 号，就是设置的 cli 的现在是 12，那对话模式就 13」) */
 .term-box.chat-hide { display: none !important; }
-/* 界面打开 / 关闭的动画 (v1.86.53，见 04-anim.js：拿掉 hidden 时加 anim-in，加上 hidden 时先留着加 anim-out 播完再藏)；主机标签切换淡入 (17-tabs.js 的 activate) */
-@keyframes anim-fade-in { from { opacity: 0; } }
-@keyframes anim-fade-out { to { opacity: 0; } }
-@keyframes anim-rise-in { from { opacity: 0; transform: translateY(10px); } }
-@keyframes anim-rise-out { to { opacity: 0; transform: translateY(10px); } }
-@keyframes anim-drop-in { from { opacity: 0; transform: translateY(-6px); } }
-@keyframes anim-drop-out { to { opacity: 0; transform: translateY(-6px); } }
-@keyframes anim-card-in { from { opacity: 0; transform: scale(.96); } }
-@keyframes anim-card-out { to { opacity: 0; transform: scale(.96); } }
-@keyframes tab-swapin { from { opacity: .25; transform: translateY(4px); } }
-.anim-out { pointer-events: none !important; }
-.anim-in.anim-ov { animation: anim-fade-in .15s ease-out; }
-.anim-in.anim-ov > * { animation: anim-rise-in .16s ease-out; }
-.anim-out.anim-ov { animation: anim-fade-out .12s ease-in forwards; }
-.anim-out.anim-ov > * { animation: anim-rise-out .12s ease-in forwards; }
-.anim-in.anim-pop { animation: anim-drop-in .12s ease-out; }
-.anim-out.anim-pop { animation: anim-drop-out .1s ease-in forwards; }
-.anim-in.anim-card { animation: anim-card-in .14s ease-out; }
-.anim-out.anim-card { animation: anim-card-out .12s ease-in forwards; }
-.anim-in.anim-fade { animation: anim-fade-in .15s ease-out; }
-.anim-out.anim-fade { animation: anim-fade-out .12s ease-in forwards; }
-.term.tab-swapin { animation: tab-swapin .16s ease-out; }
-@media (prefers-reduced-motion: reduce) { .anim-in, .anim-out, .anim-in > *, .anim-out > *, .term.tab-swapin { animation: none !important; } }
 /* Alt+Z / 菜单换模式：换上来的对话或终端淡入、稍微往上挪一点 (0.18 秒，见 67-chat.js 的 chatSync；v1.86.49)。系统设了减少动画的不动 */
 @keyframes ch-swapin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .ch-swapin { animation: ch-swapin .18s ease-out; }
