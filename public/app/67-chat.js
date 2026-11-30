@@ -14,6 +14,7 @@
   // 没有 Agent 在跑 (还没启动、退出了) 时显示终端，左下角一个小条；Agent 起来了自动换成对话
   const CHAT_KEY = 'sshweb.chatMode';
   let chatLocal = false; // 这台设备选过 (浏览器里记着)：服务端记的不管
+  let chatSwapAt = 0; // 自己切模式 (Alt+Z、菜单) 的时间：换上来的那边淡入 (见 chatSync)
   let chatOn = (() => {
     try {
       const v = localStorage.getItem(CHAT_KEY);
@@ -113,9 +114,10 @@
     if (!b) return;
     b.classList.toggle('on', chatOn);
   }
-  $('#btnChat')?.addEventListener('click', () => setChatMode(!chatOn));
+  $('#btnChat')?.addEventListener('click', () => { chatSwapAt = performance.now(); setChatMode(!chatOn); });
   // Alt+Z (见 70-tabs-shortcuts.js)：换模式，在看着的标签中间提示一下现在是哪个
   function chatToggleMode() {
+    chatSwapAt = performance.now();
     setChatMode(!chatOn);
     setTimeout(() => { if (active) fontToast(active, chatOn ? '对话模式 · Alt+Z 切回 CLI' : 'CLI 模式 · Alt+Z 切回对话', 1200); }, 60); // 换好了再写 (写在显示着的那边)
   }
@@ -233,6 +235,13 @@
       if (s.reconnectBtn && s.reconnectBtn.parentNode !== s.box) s.box.appendChild(s.reconnectBtn);
       // 回到终端：按现在的大小排一次 (对话模式下没改过行数)
       if (active === s) requestAnimationFrame(() => { if (!s.chatView && active === s && !s.scrollView) { s.fit.fit(); s.term.refresh(0, s.term.rows - 1); } });
+    }
+    // 自己切的 (Alt+Z、菜单「对话模式」，1.5 秒内)：换上来的那边淡入一下 (v1.86.49，项目负责人「alt+z 切换的时候能加上动画效果吗？」)。
+    // 只动看着的标签；切到对话时对话还没读来，等读来了换上去也算 (1.5 秒内)
+    if (active === s && performance.now() - (chatSwapAt || -1e9) < 1500) {
+      const el = want ? s.chatEl : s.box;
+      el.classList.remove('ch-swapin'); void el.offsetWidth; el.classList.add('ch-swapin');
+      clearTimeout(el._swapT); el._swapT = setTimeout(() => el.classList.remove('ch-swapin'), 300);
     }
     if (active === s) chatAppClass();
   }
@@ -1148,7 +1157,12 @@
   }
   // 模式、模型点一下就能换 (v1.86.46，借鉴 OpenMausBot 对话中途换模型；项目负责人 2026-11-30 挑的)：
   // 状态栏里 Claude Code 的模式那一行 → Shift+Tab (它自己切到下一个模式)；写着模型名的那一行 (状态栏脚本配的) → 发 /model，弹出来的列表做成按钮选
-  const chatStatusAct = (t) => (/(⏵⏵|►►|⏸)\s+[a-z ]+? on\b|shift\+tab to cycle/i.test(t) ? 'mode' : /\b(Opus|Sonnet|Haiku|Fable)\b|\bclaude-[a-z]/i.test(t) ? 'model' : '');
+  // 模型那一行按样子认，不按模型名：项目负责人的状态栏脚本 (NAS「AI项目/Claude状态栏配置.md」「AGY状态栏配置.md」) 第一行是
+  // 「◆ 模型 (上下文大小) · 思考强度 · v版本号 → 会话名称」，agy 是「✦ Gemini 4 Carbon (1M) · high · …」；以前只认 Opus / Sonnet / Haiku / Fable，
+  // agy 的 Gemini、走代理的别家模型认不出，点不了 (项目负责人「在 nas 跟 win 主机，agy 中还是点击不了，切换模式那里是可以点击的」，v1.86.49)。
+  // 行首 ◆ / ✦，或者带「(200K)」「(1M)」这种上下文大小，或者有认得的模型名
+  const chatStatusAct = (t) => (/(⏵⏵|►►|⏸)\s+[a-z ]+? on\b|shift\+tab to cycle/i.test(t) ? 'mode'
+    : /^\s*[◆✦]\s*\S/.test(t) || /\(\d+(?:\.\d+)?\s*[KM]\)/.test(t) || /\b(Opus|Sonnet|Haiku|Fable|Gemini)\b|\bclaude-[a-z]/i.test(t) ? 'model' : '');
   // 点的是哪个词 (字母、数字、. - 连着的一段)：模型那一行里点思考等级 (low / medium / high / xhigh / max) 换思考等级 (/effort)，点别的字换模型 (/model)
   // (v1.86.48，项目负责人「点击模型的时候是切换模型，点击思考等级的是应该是切换思考等级才是对的」)
   function chatWordAt(x, y) {

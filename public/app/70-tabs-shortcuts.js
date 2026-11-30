@@ -300,11 +300,17 @@
 
   // ------------------------------------------------------------ Alt+Z：在 CLI 模式和对话模式之间切换 (同「⋯ 更多 → 对话模式」，记在这台设备上)
   // (v1.86.48，项目负责人「增加快捷键 alt+z 是直接在 cli 跟对话模式切换」)。捕获阶段处理，不再发给终端 / 输入框；弹窗开着时不管
+  // 0.4 秒内又来一次不算：输入法 (搜狗等) 开着时一次 Alt+Z 可能来两个 keydown，切过去马上又切回来，看着就是「切换失败又跳回之前的模式」
+  // (项目负责人「alt+z 切换 cli 跟对话模式的，好像有时候会切换失败又跳回之前的模式了」，v1.86.49)
+  let altZAt = 0;
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'KeyZ' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (document.querySelector('.overlay:not(.hidden):not(.tab-away)')) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.repeat) chatToggleMode();
+    const now = performance.now();
+    if (e.repeat || now - altZAt < 400) return;
+    altZAt = now;
+    chatToggleMode();
   }, true);
 

@@ -1062,6 +1062,10 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
    字的大小跟着侧边栏的「字体大小」，电脑上和终端一样大、平板手机比终端大一号 (v1.86.40 起；--chat-k = 终端字号 (平板手机 + 1) / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
    v1.86.4 起跟着变，v1.86.10 起和终端同样大，v1.86.13 起大一号，项目负责人「对话模式的文字大小修改成比设置的大 1 号，就是设置的 cli 的现在是 12，那对话模式就 13」) */
 .term-box.chat-hide { display: none !important; }
+/* Alt+Z / 菜单换模式：换上来的对话或终端淡入、稍微往上挪一点 (0.18 秒，见 67-chat.js 的 chatSync；v1.86.49)。系统设了减少动画的不动 */
+@keyframes ch-swapin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ch-swapin { animation: ch-swapin .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ch-swapin { animation: none; } }
 #app.chat-hist #deskBar, #app.chat-hist #mobileBar { display: none; }
 /* 字的颜色和 CLI 模式 (终端) 一样 (v1.86.13，项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)：正文用终端的字色，淡一些的字 (工具、提示) 是终端字色调淡一点。
    底色 (--chat-bg)：v1.86.13 ~ 1.86.23 同终端 (黑 / 白)；v1.86.24 起浅色参考 Claude 桌面版 #faf9f5 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)，

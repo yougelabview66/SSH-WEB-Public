@@ -895,6 +895,18 @@ run(async () => {
     redraw(); await wait(600);
     const reAct = await p.evaluate(() => document.querySelectorAll('.term.active .ch-status > .ch-stact').length);
     ok(reAct === 2, `${who}：状态栏没标上能点的 (当时还没认出 Agent)：内容不变也会补标上 (模型、模式两行): ${reAct}`);
+    // 模型那一行按样子认 (行首 ◆ / ✦、带上下文大小)，不按模型名：agy 的 Gemini、走代理的别家模型也能点
+    // (项目负责人「在 nas 跟 win 主机，agy 中还是点击不了，切换模式那里是可以点击的」)
+    const stKeep = statusL;
+    const rowsAct = [];
+    for (const r of ['  \x1b[36m✦\x1b[0m \x1b[1mGemini 4 Carbon (1M)\x1b[0m · high · v1.5.11 → 检查系统', '  ◆ GLM-5 (200K) · high · v2.1.319 → 测试']) {
+      statusL = [r, '  📁  /data/项目']; redraw(); await wait(900);
+      rowsAct.push(await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-status > *')].map((x) => (x.classList.contains('ch-stact') ? '✓ ' : '· ') + x.textContent.trim().slice(0, 24))));
+    }
+    statusL = stKeep; redraw(); await wait(900);
+    // 连着重画了几次，服务端按输出的节奏可能当它在跑：等不转了再往下 (后面 /compact 那项要看转圈是它带出来的)
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 6000).catch(() => {});
+    ok(rowsAct.every((rs) => rs[0]?.startsWith('✓') && rs[1]?.startsWith('·')), `${who}：模型那一行按样子认 (✦ Gemini、◆ GLM-5 也能点)，目录那行不能点: ${JSON.stringify(rowsAct)}`);
     ok(gMode === '\x1b[Z' && /\/model/.test(gModel) && gModel.endsWith('\r') && stOpen === 4 && /切换模式/.test(stTip || ''),
       `${who}：状态栏里点模式那一行的字 = Shift+Tab、点模型那一行的字 = /model 回车，状态栏不收起: ${JSON.stringify({ gMode, gModel, stOpen, stTip })}`);
     // 点模式那一行右边的空白：照旧收起 (再点展开)
@@ -965,10 +977,29 @@ run(async () => {
       `${who}：显示着对话时连按两下 Alt：没有动作 (还是对话、光标还在下方输入框)`);
     ok(/Alt\+Z/.test(await p.locator('#dInput').getAttribute('placeholder')), `${who}：显示着对话时输入框的提示写 Alt+Z (不写连按两下 Alt)`);
     // Alt+Z：在 CLI 模式和对话模式之间切换 (同「⋯ 更多 → 对话模式」，记在这台设备上；项目负责人「增加快捷键 alt+z 是直接在 cli 跟对话模式切换」)
-    got = ''; await p.keyboard.press('Alt+z'); await wait(800);
+    // 切了以后 2.5 秒里每 30ms 记一下显示的是对话 (c) 还是终端 (t)：不能切过去又跳回来 (项目负责人「alt+z 切换 cli 跟对话模式的，好像有时候会切换失败又跳回之前的模式了」)
+    // 换上来的那边淡入 (Alt+Z 换模式的动画，项目负责人「alt+z 切换的时候能加上动画效果吗？」)：记下看到过 ch-swapin 的那边 (大写)
+    let anims = '';
+    const flips = () => p.evaluate(() => new Promise((res) => { const seen = []; let an = ''; const t0 = performance.now(); const tick = () => {
+      const ch = document.querySelector('.term.active .chat'), tb = document.querySelector('.term.active .term-box');
+      const v = ch && !ch.classList.contains('hidden') && getComputedStyle(ch).display !== 'none' ? 'c' : tb && getComputedStyle(tb).display !== 'none' ? 't' : '-';
+      if (seen.at(-1) !== v) seen.push(v);
+      if ((v === 'c' ? ch : tb)?.classList.contains('ch-swapin') && !an.includes(v.toUpperCase())) an += v.toUpperCase();
+      const tt = document.querySelector('.term.active .font-toast:not(.hidden)')?.textContent; if (tt && !window.__azToast) window.__azToast = tt;
+      if (performance.now() - t0 < 2500) setTimeout(tick, 15); else res([seen.join(''), an]); }; tick(); })).then(([q, a]) => { anims += a + '|'; return q; });
+    await p.evaluate(() => { window.__azToast = ''; });
+    got = ''; const fl1 = flips(); await p.keyboard.press('Alt+z'); const seq1 = await fl1; await wait(100);
     const az1 = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')),
-      menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')), toast: await p.locator('.term.active .font-toast').textContent().catch(() => ''), sent: got, resized: wc > wc0 };
-    await p.keyboard.press('Alt+z'); await wait(800);
+      menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')), toast: await p.evaluate(() => window.__azToast || ''), sent: got, resized: wc > wc0 };
+    const fl2 = flips(); await p.keyboard.press('Alt+z'); const seq2 = await fl2;
+    await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
+    // 连着快按两下 (输入法可能把一次当两次)：只算一次，还是在对话 (v1.86.49)
+    const fl3 = flips(); await p.keyboard.press('Alt+z'); await p.keyboard.press('Alt+z'); const seq3 = await fl3;
+    const az3 = { chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')) };
+    ok(seq1 === 'ct' && seq2 === 'tc' && seq3 === 'ct' && !az3.chat && az3.local === '0',
+      `${who}：Alt+Z 切过去以后不跳回来 (2.5 秒里只变一次)；0.4 秒内又按一下 (输入法可能一次当两次) 只算一次: ${JSON.stringify({ seq1, seq2, seq3, az3 })}`);
+    ok(anims === 'T|C|T|', `${who}：Alt+Z 换模式：换上来的那边 (终端 / 对话) 淡入一下: ${anims}`);
+    if (az3.local === '0') { await wait(500); await p.keyboard.press('Alt+z'); await wait(1000); } // 换回对话，后面接着测
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
     const az2 = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')),
       menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')) };
