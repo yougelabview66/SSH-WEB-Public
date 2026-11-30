@@ -114,6 +114,11 @@
     b.classList.toggle('on', chatOn);
   }
   $('#btnChat')?.addEventListener('click', () => setChatMode(!chatOn));
+  // Alt+Z (见 70-tabs-shortcuts.js)：换模式，在看着的标签中间提示一下现在是哪个
+  function chatToggleMode() {
+    setChatMode(!chatOn);
+    setTimeout(() => { if (active) fontToast(active, chatOn ? '对话模式 · Alt+Z 切回 CLI' : 'CLI 模式 · Alt+Z 切回对话', 1200); }, 60); // 换好了再写 (写在显示着的那边)
+  }
   // 服务端记的开关 (/api/settings、连上时 attached 带的，最近哪台设备选的)：这台设备从没选过才照它 (然后记在这台设备上)，选过的不管
   function chatServerMode(v) {
     if (chatLocal || typeof v !== 'boolean') return;
@@ -444,6 +449,30 @@
     }, { passive: true });
     for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
+    // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
+    // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
+    // 按下时已经选着的那段不再复制 (选完以后点折叠、按钮不会又复制一遍)。按钮上的字 (复制、展开全部…) 选不进来 (style.css 的 user-select)
+    if (!isTouch) {
+      let pressed = false, before = '';
+      el.addEventListener('mousedown', (e) => { if (e.button === 0) { pressed = true; before = getSelection()?.toString() || ''; } }, true);
+      const onUp = (e) => {
+        if (!el.isConnected && s.chatEl !== el) return window.removeEventListener('mouseup', onUp, true); // 对话那块换掉了 (换了 Agent)：摘掉
+        if (!pressed || e.button !== 0) return;
+        pressed = false;
+        setTimeout(async () => { // 等浏览器把选区定下来
+          const sel = getSelection(), node = (n) => (n?.nodeType === 3 ? n.parentElement : n);
+          if (s.closed || !sel?.rangeCount || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode) || node(sel.anchorNode)?.closest('.ch-find, input, textarea')) return;
+          const text = sel.toString();
+          if (!text.trim() || text === before) return;
+          const range = sel.getRangeAt(0).cloneRange();
+          const ok = await copyText(text);
+          if (!sel.rangeCount || sel.isCollapsed) { sel.removeAllRanges(); sel.addRange(range); } // HTTP 下借临时文本框复制会清掉选区：选回来
+          fontToast(s, ok ? `已复制 ${text.length} 个字符` : '复制失败，请按 Ctrl+C 复制', 1200);
+        }, 0);
+      };
+      window.addEventListener('mouseup', onUp, true);
+      (s.offs ||= []).push(() => window.removeEventListener('mouseup', onUp, true));
+    }
     $('.ch-status', el).classList.toggle('fold', chatStatusFold());
     el.addEventListener('click', (e) => chatClick(s, e));
     $('.ch-find input', el).addEventListener('keydown', (e) => {
@@ -822,7 +851,7 @@
     // Agent 开着就一直有这一行 (闲着、没有模式要写时空着)，高度、上下间距一直一样：以前闲着时间距小一半、没模式时整行没有，
     // 一发消息开始干活这行冒出来 / 变高，下面的往下跳 (项目负责人 2026-11-30「这两个执行状态显示条，高度没有固定，刚发送消息执行之后，高度有变化，造成界面闪烁」，v1.86.44)
     // 右边的模式小块：Claude Code 的点一下切模式 (同 Shift+Tab，v1.86.46)
-    const modeBtn = c?.conv?.agent === 'claude' ? ' data-a="modecycle" title="点一下切换模式 (同 Shift+Tab)"' : '';
+    const modeBtn = chatStatusAgent(s) ? ' data-a="modecycle" title="点一下切换模式 (同 Shift+Tab)"' : '';
     if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"${modeBtn}></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
@@ -1103,20 +1132,42 @@
     }
     s.chatStatusHtml = h;
     el.classList.toggle('stale', !!h && !live);
-    if (el._h === h) return;
-    el._h = h;
-    el.innerHTML = h;
-    el.classList.toggle('hidden', !h);
-    // Claude Code 的模式那一行 (⏵⏵ auto mode on …)、写着模型的那一行：点了切模式 / 换模型 (见 chatStatusAct)，鼠标移上去有提示
-    if (conv?.agent === 'claude') for (const r of el.children) {
-      const act = chatStatusAct(r.textContent);
+    // 模式那一行、写着模型的那一行能点 (见 chatStatusAct)：Claude Code 和 agy (底下和它一样) 才标。是哪个 Agent 也算进要不要重标里：
+    // 以前只在状态栏的内容变了的那一下标，状态栏先显示出来、还没认出是哪个 Agent 时没标上，之后内容不变就一直点不了
+    // (项目负责人「nas 中的状态栏模型部分点击不了，win 主机也是，agy 也是点击不了」，v1.86.48)
+    const ak = chatStatusAgent(s);
+    if (el._h === h && el._ak === ak) return;
+    if (el._h !== h) { el._h = h; el.innerHTML = h; el.classList.toggle('hidden', !h); }
+    el._ak = ak;
+    for (const r of el.children) {
+      const act = ak ? chatStatusAct(r.textContent) : '';
       r.classList.toggle('ch-stact', !!act);
-      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : '点一下换模型 (/model)';
+      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : ak === 'claude' && /\b(low|medium|high|xhigh|max)\b/i.test(r.textContent) ? '点模型换模型 (/model)，点思考等级换思考等级 (/effort)' : '点一下换模型 (/model)';
+      else r.removeAttribute('title');
     }
   }
   // 模式、模型点一下就能换 (v1.86.46，借鉴 OpenMausBot 对话中途换模型；项目负责人 2026-11-30 挑的)：
   // 状态栏里 Claude Code 的模式那一行 → Shift+Tab (它自己切到下一个模式)；写着模型名的那一行 (状态栏脚本配的) → 发 /model，弹出来的列表做成按钮选
   const chatStatusAct = (t) => (/(⏵⏵|►►|⏸)\s+[a-z ]+? on\b|shift\+tab to cycle/i.test(t) ? 'mode' : /\b(Opus|Sonnet|Haiku|Fable)\b|\bclaude-[a-z]/i.test(t) ? 'model' : '');
+  // 点的是哪个词 (字母、数字、. - 连着的一段)：模型那一行里点思考等级 (low / medium / high / xhigh / max) 换思考等级 (/effort)，点别的字换模型 (/model)
+  // (v1.86.48，项目负责人「点击模型的时候是切换模型，点击思考等级的是应该是切换思考等级才是对的」)
+  function chatWordAt(x, y) {
+    let node, off;
+    if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); node = c?.offsetNode; off = c?.offset; }
+    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); node = r?.startContainer; off = r?.startOffset; }
+    if (!node || node.nodeType !== 3) return '';
+    const t = node.textContent, w = /[\w.-]/;
+    let a = off, b = off;
+    while (a > 0 && w.test(t[a - 1])) a--;
+    while (b < t.length && w.test(t[b])) b++;
+    return t.slice(a, b);
+  }
+  const CH_EFFORT = /^(low|medium|high|xhigh|max)$/i;
+  // 状态栏能点的 Agent：Claude Code、agy (Antigravity CLI，底下和 Claude Code 一样，模式也是 Shift+Tab 切)；对话还没认出来时看终端画面认
+  function chatStatusAgent(s) {
+    const a = s.chat?.conv?.agent || agentIdOf(s);
+    return a === 'claude' || a === 'antigravity' ? a : '';
+  }
   function chatModeCycle(s) {
     if (inputLocked(s)) return;
     send(s, { type: 'data', data: '\x1b[Z' }); // Shift+Tab
@@ -1237,7 +1288,30 @@
   // 屏幕最下面的选择框：「❯」(Codex 是「›」) 指着的那一项 + 同样缩进的几项；更深的缩进是上一项的说明 / 续行。
   // 输入框那一行 (上下都是横线) 不算；下面要有「Enter to select / ↑↓ to navigate / Esc to cancel」这类提示。
   // Windows 主机上 Claude Code 指着的是「>」(win，同它的输入框，见 09-agents.js 的 inputBox)
+  // 左右挪的滑块 (Claude Code 2.1.332 的 /effort：「Faster … Smarter」、一条线上 ▲ 指着现在的、下面「low  medium  high  xhigh  max」、
+  // 最下面「←/→ to adjust · … · Enter to save · Esc to cancel」，测试机上实测)：做成按钮，点哪个用 ← → 挪过去再回车 (slider，见 chatPickGo)。
+  // 状态栏里点思考等级发的就是 /effort (v1.86.48，项目负责人「点击思考等级的是应该是切换思考等级才是对的」)
+  function chatSlider(rows) {
+    const h = rows.findLastIndex((r) => /←\/→ to adjust/i.test(r)); // 整屏找：它在终端中间往下画，下面常空着好多行
+    if (h < 0) return null;
+    for (let i = h - 1; i >= Math.max(0, h - 8); i--) {
+      // 行首连着的几个等级 (终端宽时后面还有「Tab to toggle」(Ultracode 的开关)，不算)
+      const words = [];
+      for (const w of rows[i].matchAll(/\S+/g)) { if (!/^(low|medium|high|xhigh|max|auto)$/i.test(w[0])) break; words.push(w); }
+      if (words.length < 2) continue;
+      const mk = [rows[i - 1], rows[i - 2]].find((r) => r?.includes('▲')), mc = mk ? mk.indexOf('▲') : -1;
+      const mid = (w) => w.index + w[0].length / 2;
+      const cur = mc < 0 ? -1 : words.reduce((b, w, j) => (Math.abs(mid(w) - mc) < Math.abs(mid(words[b]) - mc) ? j : b), 0);
+      let q = '';
+      for (let k = i - 1; k >= Math.max(0, i - 6); k--) { const t = rows[k].trim(); if (/^[A-Za-z][\w ]{0,30}$/.test(t) && !/\b(Faster|Smarter)\b/.test(t)) { q = t; break; } }
+      const snap = rows.slice(Math.max(0, i - 6), h + 1).join('\n');
+      return { q: q || '选一项', opts: words.map((w) => ({ t: w[0] })), cur, snap, tabs: '', more: false, slider: true };
+    }
+    return null;
+  }
   function chatChoice(rows, cols = 80, win = false) {
+    const sl = chatSlider(rows);
+    if (sl) return sl;
     const n = rows.length, from = Math.max(0, n - 30);
     const PT = win ? /^(\s*)[❯›>]\s+(\S.*)$/ : /^(\s*)[❯›]\s+(\S.*)$/, PC = win ? /^[❯›>]/ : /^[❯›]/;
     let at = -1, m = null;
@@ -1356,7 +1430,8 @@
       const to = hits.length ? hits.reduce((a, b) => (Math.abs(b - i0) < Math.abs(a - i0) ? b : a)) : -1;
       const d = to >= 0 ? to - (c < 0 ? 0 : c) : (i0 > cur0 ? 1 : -1); // 不在这一屏 (滚出去了)：往那边挪一下
       if (!d) return enter();
-      send(s, { type: 'data', data: (d > 0 ? keySeq('down', {}) : keySeq('up', {})).repeat(Math.abs(d)) });
+      const [fw, bk] = now.slider ? ['right', 'left'] : ['down', 'up']; // 滑块左右挪 (见 chatSlider)
+      send(s, { type: 'data', data: (d > 0 ? keySeq(fw, {}) : keySeq(bk, {})).repeat(Math.abs(d)) });
       const before = sig(now);
       let moved = false;
       for (let t = 0; t < 10 && !moved; t++) { await new Promise((r) => setTimeout(r, 25)); moved = sig(read()) !== before; }
@@ -1392,7 +1467,12 @@
       // (只有两行、两行都能点时也收得起来)
       const row = !chatStatusFold() && e.target.closest('.ch-stact');
       const onText = row && (() => { const r = document.createRange(); r.selectNodeContents(row); const b = r.getBoundingClientRect(); return e.clientX >= b.left - 4 && e.clientX <= b.right + 4; })();
-      if (onText) { const act = chatStatusAct(row.textContent); if (act === 'mode') chatModeCycle(s); else if (act === 'model' && !inputLocked(s)) submitText(s, '/model'); return; }
+      if (onText) {
+        const act = chatStatusAct(row.textContent);
+        if (act === 'mode') chatModeCycle(s);
+        else if (act === 'model' && !inputLocked(s)) submitText(s, chatStatusAgent(s) === 'claude' && CH_EFFORT.test(chatWordAt(e.clientX, e.clientY)) ? '/effort' : '/model'); // agy 有没有 /effort 没确认过，都发 /model
+        return;
+      }
       const f = !chatStatusFold();
       try { localStorage.setItem('sshweb.chatStatusFold', f ? '1' : ''); } catch {}
       for (const x of sessions) { if (x.chatEl) $('.ch-status', x.chatEl).classList.toggle('fold', f); }

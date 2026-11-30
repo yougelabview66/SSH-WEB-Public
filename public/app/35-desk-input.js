@@ -63,10 +63,12 @@
   // 打字 / 发送时输入框高度来回变，每次都让终端改尺寸、程序整屏重画
   const DESK_PH = [dInput.placeholder, 'Enter 发送 · Shift+Enter 换行 · 连按两下 Alt 切到 CLI 输入框', 'Enter 发送 · Shift+Enter 换行'];
   const CMD_PH = ['命令模式：直接输入到终端，Enter 执行，Esc 退出', '命令模式 · Enter 执行 · Esc 退出'];
+  // 显示着对话时：连按两下 Alt 没有动作了，写 Alt+Z (v1.86.48，见 70-tabs-shortcuts.js)
+  const CHAT_PH = ['输入后按 Enter 发送 · Shift+Enter 换行 · Alt+Z 切换到 CLI 模式', 'Enter 发送 · Shift+Enter 换行 · Alt+Z 切到 CLI', 'Enter 发送 · Shift+Enter 换行'];
   const phCtx = document.createElement('canvas').getContext('2d');
   function fitPlaceholder() {
     const sg = !cmdMode && chatSuggestFor(active); // 对话模式：Claude Code 猜的下一句 (见 67-chat.js 的 chatSuggestSync)
-    const list = cmdMode ? CMD_PH : sg ? [`${sg} · Tab 填入`, sg] : DESK_PH;
+    const list = cmdMode ? CMD_PH : sg ? [`${sg} · Tab 填入`, sg] : active?.chatView ? CHAT_PH : DESK_PH;
     const cs = getComputedStyle(dInput);
     const room = dInput.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
     phCtx.font = cs.font;

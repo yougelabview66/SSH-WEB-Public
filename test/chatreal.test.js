@@ -269,6 +269,18 @@ run(async () => {
       const hk = await wbox();
       ok(hk && hk.hdr >= 3 && hk.opts.length >= 3 && hk.opts.every((t) => /\[User\]/.test(t)), `${who}：/hooks：事件名是分组标题 (不能点)，钩子是按钮: ${JSON.stringify({ hdr: hk?.hdr, opts: hk?.opts.slice(0, 2), n: hk?.opts.length })}`);
       await closeAll();
+      // /effort (状态栏里点思考等级发的，v1.86.48)：它是左右挪的滑块 (▲ 指着现在的、下面 low medium high xhigh max、「←/→ to adjust」)，
+      // 做成按钮；点 high：用 ← → 挪过去、看准了回车，它写「Set effort level to high」
+      await typeIn('/effort'); await wait(700); await p.keyboard.press('Enter');
+      await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 3, null, 10000).catch(() => {});
+      const ef = await wbox(), efScr = scr().split('\n').filter((l) => l.trim()).slice(-8).map((l) => l.trim().slice(0, 70));
+      const iHigh = ef?.opts.findIndex((t) => t === 'high') ?? -1;
+      if (iHigh >= 0) await p.locator('.term.active .ch-wait .ch-opts button').nth(iHigh).click();
+      await wait(2000);
+      const efDone = scr();
+      ok(ef && ef.q === 'Effort' && ['low', 'medium', 'high'].every((t) => ef.opts.includes(t)) && ef.keys.includes('←') && /Set effort level to high/.test(efDone),
+        `${who}：/effort 的滑块做成按钮 (low medium high …)，点 high 挪过去回车设好了: ${JSON.stringify({ q: ef?.q, opts: ef?.opts, efScr, done: efDone.split('\n').filter((l) => /effort/i.test(l)).slice(-2) })}`);
+      await closeAll();
       // /config：设置做成按钮 (提示在二十几行以下，以前认不出)；不点 (会改设置)
       await typeIn('/config'); await wait(700); await p.keyboard.press('Enter');
       await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 10, null, 10000).catch(() => {});

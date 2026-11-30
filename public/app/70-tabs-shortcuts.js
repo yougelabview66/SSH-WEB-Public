@@ -273,7 +273,7 @@
     if (target && target !== active) activate(target);
   }, true);
 
-  // ------------------------------------------------------------ 连按两下 Alt：光标在输入框和终端之间切换 (只切换光标，两边的字都不动)
+  // ------------------------------------------------------------ 连按两下 Alt：光标在输入框和终端之间切换 (只切换光标，两边的字都不动；CLI 模式下才有，显示着对话时没有动作)
   // 只算单独按下又松开的 Alt (Alt+1 等组合键里的 Alt 不算)；输入框隐藏时顺便打开
   let altClean = false, altLast = 0;
   window.addEventListener('keydown', (e) => {
@@ -288,6 +288,8 @@
     if (now - altLast > 400) { altLast = now; return; }
     altLast = 0;
     if (isTouch || !active || document.querySelector('.overlay:not(.hidden):not(.tab-away)')) return;
+    // 显示着对话时不动 (v1.86.48，项目负责人「在对话模式下双击 alt 要没有动作」；以前会换成终端、光标切过去)；换模式用 Alt+Z
+    if (active.chatView) return;
     const inDesk = document.activeElement === dInput;
     if (active.scrollView) closeLocalScroll(active); // 历史视图打开时下方输入框是藏起来的：先回到实时画面，再放回输入框
     if (inDesk) { chatPeekTerm(active); active.term.focus(); termDirect = true; } // 对话显示着：先换成终端 (见 67-chat.js)
@@ -295,4 +297,14 @@
     else dInput.focus();
   }, true);
   window.addEventListener('blur', () => { altClean = false; altLast = 0; });
+
+  // ------------------------------------------------------------ Alt+Z：在 CLI 模式和对话模式之间切换 (同「⋯ 更多 → 对话模式」，记在这台设备上)
+  // (v1.86.48，项目负责人「增加快捷键 alt+z 是直接在 cli 跟对话模式切换」)。捕获阶段处理，不再发给终端 / 输入框；弹窗开着时不管
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyZ' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (document.querySelector('.overlay:not(.hidden):not(.tab-away)')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) chatToggleMode();
+  }, true);
 

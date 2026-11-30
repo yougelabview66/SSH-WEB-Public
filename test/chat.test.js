@@ -4,7 +4,7 @@
 // 钩子事件从读 hook.log 的通道发。会话文件 1MB 多 (前面 2600 轮)，打开时只读最后 1MB，往上翻再读前面的。
 // 查：「⋯ 更多 → 对话模式」开关 (每台设备自己记、所有标签一起、没有「会话历史」了、只打一个勾)、对话的样子 (没有顶上那条；你说的话、回复、工具、
 // 改动、代码块复制)、实时追加、下方输入框发消息 (同 CLI 模式，照样打进终端)、Esc、命令模式的终端画面、确认框做成按钮、对话模式下改窗口大小终端不改行数、
-// 连按两下 Alt 换成终端 / 换回、往上翻 = 历史画面 (下方输入框藏起来、「回到实时画面」、Esc / 打字 / 滑到底回去)、搜索、Agent 退出后显示终端、
+// Alt+Z 换成 CLI 模式 / 换回 (连按两下 Alt 在对话里没有动作)、往上翻 = 历史画面 (下方输入框藏起来、「回到实时画面」、Esc / 打字 / 滑到底回去)、搜索、Agent 退出后显示终端、
 // 主机设置里没有对话模式；手机 (Pixel 7)：按键栏和输入框照旧、发消息、按键栏 Esc、往上翻藏起按键栏和输入框、窗口变矮 (键盘弹出) 终端不改行数且对话还在最下面、
 // 「⇄ CLI」切到终端 / 切回、复制面板；iPhone (WebKit)：画得出来、发得出去
 // (v1.86.1 起输入用下方输入栏「输入框到上方的按钮这些都参考 Cli 模式」；v1.86.2「顶部栏去掉」「去掉主机配置中的对话模式勾选」
@@ -289,6 +289,18 @@ run(async () => {
     await p.locator('.term.active .ch-items .ch-user .ch-ucopy').last().click(); await wait(300);
     const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
     ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
+    // 在对话里用鼠标选中文字，松开就自动复制 (同 CLI 模式；项目负责人「鼠标选择文字自动复制功能在对话模式失效了」)；按钮上的字不进来；之后点折叠不再复制一遍
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-items .ch-text:not(.in-proc) .ch-abubble p', { hasText: '完成了' }).last().click({ clickCount: 3 }); await wait(300); // 最后那条回复 (在眼前，不滚到上面去)
+    const sc1 = { copied: await p.evaluate(() => window.__copied), toast: await p.locator('.term.active .font-toast').textContent().catch(() => '') };
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 选着字点折叠
+    await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 收回去
+    const sc2 = await p.evaluate(() => window.__copied);
+    const codeSel = await p.evaluate(() => { const pre = [...document.querySelectorAll('.term.active .ch-abubble pre')].at(-1); const r = document.createRange(); r.selectNodeContents(pre); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); const t = sl.toString(); sl.removeAllRanges(); return t; });
+    ok(/完成了/.test(sc1.copied || '') && /已复制 \d+ 个字符/.test(sc1.toast) && sc2 === undefined && !/复制/.test(codeSel),
+      `${who}：对话里选中文字松开就复制、提示已复制；之后点折叠不再复制；代码块右上角「复制」两个字选不进来: ${JSON.stringify({ sc1, sc2, codeSel })}`);
+    await p.evaluate(() => getSelection().removeAllRanges());
     // 电脑上复制按钮平时看不见，鼠标移到那条消息上才出来 (项目负责人 2026-11-30「快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)；位置一直留着
     await p.evaluate(() => document.querySelectorAll('.term.active .ch-ucopy.done').forEach((b) => b.classList.remove('done'))); // 刚点过的 ✓ 不等它自己变回去 (不多耽误时间，后面的按时间算)
     await p.mouse.move(5, 5); await wait(150);
@@ -870,6 +882,19 @@ run(async () => {
     const gMode = got;
     got = ''; await stRow(/Opus 5\.5/).click({ position: { x: 12, y: 6 } }); await wait(700);
     const gModel = got, stOpen = (await stv()).rows.length, stTip = await stRow(/auto mode on/).getAttribute('title');
+    // 模型那一行里点思考等级 (high)：换思考等级 (/effort)，不是换模型 (项目负责人「点击模型的时候是切换模型，点击思考等级的是应该是切换思考等级才是对的」)
+    const hp = await p.evaluate(() => { const row = [...document.querySelectorAll('.term.active .ch-status > *')].find((x) => /Opus 5\.5/.test(x.textContent));
+      const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.textContent.indexOf('high'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i + 1); r.setEnd(n, i + 3); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; } } return null; });
+    got = ''; if (hp) await p.mouse.click(hp.x, hp.y); await wait(700);
+    const gEffort = got, efTip = await stRow(/Opus 5\.5/).getAttribute('title');
+    ok(hp && /\/effort/.test(gEffort) && !/\/model/.test(gEffort) && gEffort.endsWith('\r') && (await stv()).rows.length === 4 && /思考等级/.test(efTip || ''),
+      `${who}：模型那一行里点思考等级 (high) = /effort 回车 (不是 /model): ${JSON.stringify({ hp, gEffort, efTip })}`);
+    // 状态栏先显示出来、那时还没认出是哪个 Agent (没标能点)：之后认出来了要补标上，不能等状态栏内容变了才标
+    // (项目负责人「nas 中的状态栏模型部分点击不了，win 主机也是，agy 也是点击不了」：以前只在内容变的那一下标)
+    await p.evaluate(() => { const e = document.querySelector('.term.active .ch-status'); e._ak = ''; e.querySelectorAll('.ch-stact').forEach((r) => { r.classList.remove('ch-stact'); r.removeAttribute('title'); }); });
+    redraw(); await wait(600);
+    const reAct = await p.evaluate(() => document.querySelectorAll('.term.active .ch-status > .ch-stact').length);
+    ok(reAct === 2, `${who}：状态栏没标上能点的 (当时还没认出 Agent)：内容不变也会补标上 (模型、模式两行): ${reAct}`);
     ok(gMode === '\x1b[Z' && /\/model/.test(gModel) && gModel.endsWith('\r') && stOpen === 4 && /切换模式/.test(stTip || ''),
       `${who}：状态栏里点模式那一行的字 = Shift+Tab、点模型那一行的字 = /model 回车，状态栏不收起: ${JSON.stringify({ gMode, gModel, stOpen, stTip })}`);
     // 点模式那一行右边的空白：照旧收起 (再点展开)
@@ -933,13 +958,22 @@ run(async () => {
     const wc0 = wc;
     await p.setViewportSize({ width: 1000, height: 640 }); await wait(1200);
     ok(wc === wc0, `${who}：显示对话时改窗口大小，终端不改行数 (主机收到改大小 ${wc - wc0} 次)`);
-    // 连按两下 Alt：光标切到终端里直接打字 (同 CLI 模式)，对话显示着就先换成终端、按现在的大小排；再连按两下回到下方输入框、换回对话
+    // 显示着对话时连按两下 Alt：没有动作 (v1.86.48，项目负责人「在对话模式下双击 alt 要没有动作」；以前换成终端、光标切过去)
     await p.locator('#dInput').click();
     await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(800);
-    ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && await p.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea')) && wc > wc0
-      && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：连按两下 Alt：换成终端、光标在终端里、按现在的大小排了 (改大小 ${wc - wc0} 次)，左下角「回到对话」`);
-    await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(500);
-    ok(await shown(p, '.term.active .chat') && await p.evaluate(() => document.activeElement?.id === 'dInput'), `${who}：再连按两下 Alt：光标回到下方输入框，换回对话`);
+    ok(await shown(p, '.term.active .chat') && !(await shown(p, '.term.active .term-box')) && await p.evaluate(() => document.activeElement?.id === 'dInput') && wc === wc0,
+      `${who}：显示着对话时连按两下 Alt：没有动作 (还是对话、光标还在下方输入框)`);
+    ok(/Alt\+Z/.test(await p.locator('#dInput').getAttribute('placeholder')), `${who}：显示着对话时输入框的提示写 Alt+Z (不写连按两下 Alt)`);
+    // Alt+Z：在 CLI 模式和对话模式之间切换 (同「⋯ 更多 → 对话模式」，记在这台设备上；项目负责人「增加快捷键 alt+z 是直接在 cli 跟对话模式切换」)
+    got = ''; await p.keyboard.press('Alt+z'); await wait(800);
+    const az1 = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')),
+      menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')), toast: await p.locator('.term.active .font-toast').textContent().catch(() => ''), sent: got, resized: wc > wc0 };
+    await p.keyboard.press('Alt+z'); await wait(800);
+    await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
+    const az2 = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')),
+      menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')) };
+    ok(az1.term && !az1.chat && az1.local === '0' && !az1.menu && /CLI 模式/.test(az1.toast) && az1.sent === '' && az1.resized && !az2.term && az2.chat && az2.local === '1' && az2.menu,
+      `${who}：Alt+Z：换成 CLI 模式 (终端按现在的大小排，菜单的对话模式不打勾、记下来)，再按 Alt+Z 换回对话模式；不发给终端: ${JSON.stringify({ az1, az2 })}`);
 
     // 「⋯ 更多」：没有「会话历史」了，最后是「对话模式」(开着打一个勾：同别的开关，只有 ::after 画的那个)
     await p.click('#btnMore');
@@ -1264,7 +1298,7 @@ run(async () => {
       ok(offP.qTerm && !offP.qChat && offP.pChat && !offP.pTerm && offP.reload.term && !offP.reload.chat && offP.reload.local === '0' && await shown(q, '.term.active .chat') && await shown(p, '.term.active .chat'),
         `电脑上关掉对话模式：电脑显示终端、手机照旧是对话，电脑刷新以后还是终端 (记在这台设备上)，再打开电脑也是对话: ${JSON.stringify(offP)}`);
       await q.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
-      await q.keyboard.press('Alt'); await q.keyboard.press('Alt'); await wait(600);
+      await q.keyboard.press('Alt+z'); await wait(600); // 换成 CLI 模式 (v1.86.48 起是 Alt+Z；连按两下 Alt 在对话里没有动作了)
       ok(await shown(q, '.term.active .owner-notice'), '电脑换成终端看：照旧显示「正在…上使用 · 在本机继续」(同 CLI 模式)');
       await ctx2.close();
     }

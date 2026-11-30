@@ -1176,6 +1176,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .chat .fp-md pre.ch-long:not(.open) { max-height: calc(290px * var(--chat-k, 1)); overflow-y: hidden;
   -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
 .ch-codemore { display: block; margin: -2px auto 8px; padding: 2px 14px; font-size: calc(12px * var(--chat-k, 1)); }
+/* 按钮上的字选不进来 (对话里选中即复制，见 67-chat.js；v1.86.48) */
+.ch-copy, .ch-codemore, .ch-ucopy, .ch-sendnow, .ch-ustate, .ch-chev, .ch-wait-keys { -webkit-user-select: none; user-select: none; }
 .ch-copy { position: absolute; top: 4px; right: 4px; padding: 1px 8px; font-size: calc(11px * var(--chat-k, 1)); opacity: .8; }
 /* 思考、工具：一行，点开看详情 */
 .ch-fold, .ch-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 6px; margin: 0 -6px; border: none; background: none;
