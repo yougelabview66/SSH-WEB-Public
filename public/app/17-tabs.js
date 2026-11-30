@@ -80,6 +80,11 @@
     requestAnimationFrame(() => { syncSize(s); focusTerm(s); });
     // 刚显示出来的标签：手机上有时只画出一部分 (要点一下输入框再收起键盘才完整)，切过来后照那样重新量一遍、整屏重画；
     // 新建的 WebGL 渲染器的字形缓存也清掉重画 (藏起来时量的字宽可能不对)
+    // 换了标签：换上来的这个淡入一下 (v1.86.53，项目负责人「主机标签切换也能加上动画吗？」；系统设了减少动画的不播，见 style.css)
+    if (prev && prev !== s) {
+      s.el.classList.remove('tab-swapin'); void s.el.offsetWidth; s.el.classList.add('tab-swapin');
+      clearTimeout(s.el._swapT); s.el._swapT = setTimeout(() => s.el.classList.remove('tab-swapin'), 260);
+    }
     if (prev !== s) {
       const redraw = () => {
         if (active !== s) return;
