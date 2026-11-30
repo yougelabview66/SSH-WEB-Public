@@ -51,6 +51,9 @@ let slashPage = false, slashRan = '';
 let slashScroll = false;
 const PAGE_CMDS = Array.from({ length: 40 }, (_, i) => [`/cmd-${String(i).padStart(2, '0')}`, `第 ${i} 个命令`]);
 // askOn：Claude Code 问你问题的多选题 (2.1.332 实测的样子：上面「← ☒ 数据库 ☐ 功能 ✔ Submit →」，选项下面不带编号的 Submit、横线下面「5. Chat about this」)
+let modelOn = false, modelCur = 0, modelSel = -1; // agy 的 /model (项目负责人 2026-11-30 截图：「Switch Model」、Search、「> 」指着的、下面一条思考等级滑块、「Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back」)
+const AGY_MODELS = ['Gemini 4 Neon', 'Gemini 4 Carbon', 'Gemini 4 Argon', 'Gemini 4 Hydrogen', 'Orchestrator', 'Gemini 3.8 Flash', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'GPT-OSS 120B (Medium)'];
+let effOn = false, effCur = 2, effSel = -1; // agy 的 /effort (项目负责人 2026-11-30 截图：「Set Effort」、线上 ●───◉───○、下面 low medium high xhigh、「Keyboard: ←/→ Effort  enter Select  esc Go Back」)
 let askOn = false, askCur = 0, askEnter = -1, askChk = []; // askChk：多选题勾上的 (回车勾上 / 去掉，像真的那样先清屏、隔一下再画) // 输入框里打的 / 命令 (像 Claude Code 那样下面弹出命令列表)
 // 它输入框里的字、刚发出去的一句、排着队的；escRestore：照真的 Claude Code 处理 Esc (刚发的放回输入框)、↑ (排队的拿回输入框)、Ctrl+U (清掉)
 let fin = '', lastSent = '', fq = '', escRestore = false;
@@ -98,6 +101,17 @@ function draw(st) {
       bottom.push('        ' + [st && `↑ ${st} more`, dn && `↓ ${dn} more`].filter(Boolean).join('  '));
     } else SLASH.forEach(([c, d, more], i) => { bottom.push(`${i === slashCur ? '  ❯ ' : '    '}${c.padEnd(28)}${d}`); if (more) bottom.push(' '.repeat(32) + more); });
     if (slashLong) for (let i = 0; i < 22; i++) bottom.push(`    ${('/filler-' + i).padEnd(28)}Filler command ${i}`);
+  } else if (modelOn) {
+    bottom.push('Switch Model', '', '  Search: █', '          ──────────', '', ...AGY_MODELS.map((m, i) => (i === modelCur ? '> ' : '  ') + m + (i === 0 ? '        (current)' : '')), '',
+      '  Effort  ◂   ●──────●──────◉──────○   ▸', '              low   medium   high   xhigh', '     Deeper reasoning for complex problems – slower but stronger', '', 'Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back');
+  } else if (effOn) {
+    const names = ['low', 'medium', 'high', 'xhigh'], starts = [4, 12, 23, 32], lv = Array(40).fill(' '), tr = Array(42).fill(' ');
+    names.forEach((n, i) => { for (let k = 0; k < n.length; k++) lv[starts[i] + k] = n[k]; });
+    const ctr = names.map((n, i) => starts[i] + Math.floor(n.length / 2));
+    for (let x = ctr[0]; x <= ctr.at(-1); x++) tr[x] = '─';
+    ctr.forEach((x, i) => { tr[x] = i < effCur ? '●' : i === effCur ? '◉' : '○'; });
+    tr[0] = '◂'; tr[41] = '▸';
+    bottom.push('Set Effort', '', tr.join(''), lv.join('').trimEnd(), '  Deeper reasoning for complex problems – slower but stronger  (current)', '', 'Keyboard: ←/→ Effort  enter Select  esc Go Back');
   } else if (askOn) {
     const o = (i, t) => `${askCur === i ? '❯' : ' '} ${t}`;
     bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, `1. [${askChk[0] ? '✔' : ' '}] 登录`), '         账号密码', o(1, `2. [${askChk[1] ? '✔' : ' '}] 导出`), '         CSV', o(2, `3. [${askChk[2] ? '✔' : ' '}] 通知`), '         推送',
@@ -145,6 +159,18 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
           if (str.includes('\r') || str === '\x1b') { slashT = null; slashCur = 0; return redraw(); }
           if (/^[\w-]+$/.test(str)) { slashT += str; slashCur = 0; return redraw(); } // 打字：按新打的过滤，指着第一个 (同真的 Claude Code)
           if (str === '\x7f') { slashT = slashT.slice(0, -1) || null; slashCur = 0; return redraw(); } // 退格：删光了命令列表收起
+        }
+        if (up && modelOn) { // agy 的 /model：↑ ↓ 挪、回车选
+          const d = (str.match(/\x1b[[O]B/g) || []).length, u = (str.match(/\x1b[[O]A/g) || []).length;
+          if (d || u) { modelCur = Math.max(0, Math.min(AGY_MODELS.length - 1, modelCur + d - u)); if (!str.includes('\r')) return redraw(); }
+          if (str.includes('\r')) { modelSel = modelCur; modelOn = false; return redraw(); }
+          if (str === '\x1b') { modelOn = false; return redraw(); }
+        }
+        if (up && effOn) { // agy 的 /effort：← → 挪、回车选
+          const l = (str.match(/\x1b[[O]D/g) || []).length, r = (str.match(/\x1b[[O]C/g) || []).length;
+          if (l || r) { effCur = Math.max(0, Math.min(3, effCur + r - l)); if (!str.includes('\r')) return redraw(); }
+          if (str.includes('\r')) { effSel = effCur; effOn = false; return redraw(); }
+          if (str === '\x1b') { effOn = false; return redraw(); }
         }
         if (up && askOn) {
           const dn = (str.match(/\x1b\[B/g) || []).length, upn = (str.match(/\x1b\[A/g) || []).length;
@@ -660,6 +686,26 @@ run(async () => {
       got = ''; await p.locator('.term.active .ch-wait .ch-opts button.submit').click(); await wait(500);
       ok(askEnter === 4 && got === '\x1b[B'.repeat(3) + '\r', `${who}：点「提交这一题」：从指着的「导出」挪到 Submit 回车: ${JSON.stringify({ askEnter, got })}`);
       askOn = false; askChk = []; busy = b0; redraw(); await wait(600); }
+    // agy 的 /effort (项目负责人 2026-11-30 截图「agy 调整思考等级没有出现选项」)：提示「Keyboard: ←/→ Effort  enter Select  esc Go Back」、◉ 是现在的：
+    // 做成按钮 (标题 Set Effort、指着 high)，点 medium：← 挪一下回车
+    { const b0 = busy; busy = false; effOn = true; effCur = 2; effSel = -1; redraw();
+      await p.waitForSelector('.term.active .ch-wait .ch-opts button', { timeout: 5000 }).catch(() => {});
+      const eq = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait .ch-wait-q')?.textContent, opts: [...document.querySelectorAll('.term.active .ch-wait .ch-opts button')].map((b) => b.textContent.trim()),
+        cur: document.querySelector('.term.active .ch-wait .ch-opts button.cur')?.textContent.trim() }));
+      got = ''; await p.locator('.term.active .ch-wait .ch-opts button', { hasText: /^medium$/ }).click(); await wait(800);
+      ok(eq.q === 'Set Effort' && eq.opts.join() === 'low,medium,high,xhigh' && eq.cur === 'high' && effSel === 1 && /\x1b[[O]D/.test(got) && got.endsWith('\r'),
+        `${who}：agy 的 /effort (◉ 指着现在的、Keyboard: ←/→)：做成按钮，点 medium 用 ← 挪过去回车: ${JSON.stringify({ eq, effSel, got })}`);
+      effOn = false; busy = b0; redraw(); await wait(600); }
+    // agy 的 /model (项目负责人截图「agy 选择模型」)：「> 」指着的、九个模型做成按钮 (下面那条思考等级滑块不算、标题不是 Search 那行)，点 Claude Opus 5.5：↓ 6 下回车
+    { const b0 = busy; busy = false; modelOn = true; modelCur = 0; modelSel = -1; redraw();
+      await p.waitForSelector('.term.active .ch-wait .ch-opts button', { timeout: 5000 }).catch(() => {});
+      const mq = await p.evaluate(() => ({ q: document.querySelector('.term.active .ch-wait .ch-wait-q')?.textContent, opts: [...document.querySelectorAll('.term.active .ch-wait .ch-opts button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()),
+        cur: document.querySelector('.term.active .ch-wait .ch-opts button.cur')?.textContent.replace(/\s+/g, ' ').trim() }));
+      got = ''; await p.locator('.term.active .ch-wait .ch-opts button', { hasText: 'Claude Opus 5.5' }).click(); await wait(1200);
+      ok(mq.q === 'Switch Model' && mq.opts.length === 9 && mq.opts[0] === 'Gemini 4 Neon (current)' && mq.opts[6] === 'Claude Opus 5.5' && !mq.opts.some((t) => /Effort|low/.test(t)) && mq.cur === 'Gemini 4 Neon (current)'
+        && modelSel === 6 && (got.match(/\x1b[[O]B/g) || []).length === 6 && got.endsWith('\r'),
+        `${who}：agy 的 /model：九个模型做成按钮 (滑块不算、标题 Switch Model)，点 Claude Opus 5.5 往下挪 6 个回车: ${JSON.stringify({ mq, modelSel, got })}`);
+      modelOn = false; busy = b0; redraw(); await wait(600); }
     // bash 模式 (输入框里「!」开头，你自己执行的命令；项目负责人要的 bug 修复)：显示成「你执行的命令」一行 + 输出，不是两个带标签的气泡。
     // 跑着的时候 (它跑完才记进会话文件) 马上就有一行在转圈的「你执行的命令」，最下面写「正在执行你的命令」，记进来了换成正式的 (项目负责人 2026-11-29 要改：以前只有「已发送」的气泡)
     { const b0 = busy; busy = false; redraw(); await wait(300);

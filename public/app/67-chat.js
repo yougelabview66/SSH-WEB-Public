@@ -1301,14 +1301,19 @@
   // 最下面「←/→ to adjust · … · Enter to save · Esc to cancel」，测试机上实测)：做成按钮，点哪个用 ← → 挪过去再回车 (slider，见 chatPickGo)。
   // 状态栏里点思考等级发的就是 /effort (v1.86.48，项目负责人「点击思考等级的是应该是切换思考等级才是对的」)
   function chatSlider(rows) {
-    const h = rows.findLastIndex((r) => /←\/→ to adjust/i.test(r)); // 整屏找：它在终端中间往下画，下面常空着好多行
+    // 整屏找：它在终端中间往下画，下面常空着好多行。agy 的 /effort 提示是「Keyboard: ←/→ Effort  enter Select  esc Go Back」
+    // (项目负责人 2026-11-30 截图「agy 调整思考等级没有出现选项」：标题「Set Effort」、线上 ●───●───◉───○ (◉ 是现在的)、下面 low medium high xhigh)
+    const h = rows.findLastIndex((r) => /←\/→ to adjust/i.test(r) || /Keyboard:.*[←<‹]\s*\/\s*[→>›].*\benter\b/i.test(r));
     if (h < 0) return null;
+    // 上面有指着的一项 (❯ / >)：是列表界面 (agy 的 /model「Switch Model」下面也有一条思考等级的滑块，提示「↑/↓ Navigate  ←/→ Effort」)，按列表认 (chatChoice)。
+    // 往上找到长横线为止 (Claude Code 的 /effort 上面是打的「❯ /effort」和一条横线，那个不算)
+    for (let i = h - 1; i >= Math.max(0, h - 24); i--) { if (/^\s*[─━]{20,}\s*$/.test(rows[i])) break; if (/^\s*[❯›>]\s+\S/.test(rows[i])) return null; }
     for (let i = h - 1; i >= Math.max(0, h - 8); i--) {
       // 行首连着的几个等级 (终端宽时后面还有「Tab to toggle」(Ultracode 的开关)，不算)
       const words = [];
       for (const w of rows[i].matchAll(/\S+/g)) { if (!/^(low|medium|high|xhigh|max|auto)$/i.test(w[0])) break; words.push(w); }
       if (words.length < 2) continue;
-      const mk = [rows[i - 1], rows[i - 2]].find((r) => r?.includes('▲')), mc = mk ? mk.indexOf('▲') : -1;
+      const mk = [rows[i - 1], rows[i - 2]].find((r) => /[▲◉]/.test(r || '')), mc = mk ? mk.search(/[▲◉]/) : -1; // Claude 是 ▲，agy 是 ◉
       const mid = (w) => w.index + w[0].length / 2;
       const cur = mc < 0 ? -1 : words.reduce((b, w, j) => (Math.abs(mid(w) - mc) < Math.abs(mid(words[b]) - mc) ? j : b), 0);
       let q = '';
@@ -1321,6 +1326,10 @@
   function chatChoice(rows, cols = 80, win = false) {
     const sl = chatSlider(rows);
     if (sl) return sl;
+    // agy 的界面 (最下面「Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back」)：指着的那项前面是「>」(同 Windows 上的 Claude Code)
+    // (项目负责人 2026-11-30 截图「agy 选择模型」没出现选项，v1.86.52)
+    const agyKb = rows.some((r) => /^\s*Keyboard:.*\benter\b/i.test(r));
+    if (agyKb) win = true;
     const n = rows.length, from = Math.max(0, n - 30);
     const PT = win ? /^(\s*)[❯›>]\s+(\S.*)$/ : /^(\s*)[❯›]\s+(\S.*)$/, PC = win ? /^[❯›>]/ : /^[❯›]/;
     let at = -1, m = null;
@@ -1335,7 +1344,7 @@
     const ind = m[1].length, col = ind + 2;
     const indent = (r) => /^\s*/.exec(r || '')[0].length;
     // 不算选项、跳过的：框线 (/permissions、/resume 上面的搜索框「╭─ │ ⌕ Search… ╰─」)、「↓ 4 more」「↑ 3 more」(列表一屏放不下，见 more)
-    const skip = (r) => /^\s*[╭╰│┌└├╮╯]/.test(r || '') || /^\s*[↑↓]\s*\d+\s+more\b/.test(r || '');
+    const skip = (r) => /^\s*[╭╰│┌└├╮╯]/.test(r || '') || /^\s*[↑↓]\s*\d+\s+more\b/.test(r || '') || /[◂▸◉]/.test(r || ''); // ◂ ●──◉──○ ▸：agy 列表下面的思考等级滑块
     const isOpt = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && (x[1].length === col || x[1].length === ind) && !/^[─━╌—-]{6,}/.test(x[2]) && !PC.test(x[2]) && !skip(r) ? x[2] : null; };
     const deeper = (r) => { const x = /^(\s*)(\S.*)$/.exec(r || ''); return x && x[1].length > col ? x[2] : null; };
     // 空行那边接着的还是这个列表：缩进和没选中的项一样 (/rewind、/resume 一项一段，中间空一行；/hooks 按事件分组)，或者是选中的那项。
@@ -1390,7 +1399,7 @@
       opts.splice(0, opts.length, ...out); cur = ncur;
     }
     // 最下面的提示 (找到屏幕最下面：列表长的 /release-notes、/config 提示在二十几行以下，以前只看 14 行，认不出、显示成「终端里打开了一个界面」)
-    const hint = rows.slice(at).some((r) => /enter(\/\S+)? to (select|confirm|view|continue|resume|change)|to navigate|esc to (cancel|exit|clear|close|go back)|tab to amend|type to filter/i.test(r));
+    const hint = rows.slice(at).some((r) => /enter(\/\S+)? to (select|confirm|view|continue|resume|change)|to navigate|esc to (cancel|exit|clear|close|go back)|tab to amend|type to filter|^\s*Keyboard:.*\benter\b/i.test(r));
     // Claude Code 问你问题 (AskUserQuestion)：上面一行「←  ☒ 数据库  ☐ 功能  ✔ Submit  →」(☒ 答过的)
     let tabsRow = -1;
     for (let i = top - 1; i >= Math.max(0, top - 14); i--) if (/^\s*←\s.*→\s*$/.test(rows[i])) { tabsRow = i; break; }
@@ -1399,7 +1408,7 @@
     if (opts.filter((o) => !o.hdr).length < 2 || (!hint && tabsRow < 0)) return null;
     // 问题：选项上面最近一行有字的 (不是分隔线、框线，也不是别的「❯」：/memory 上面还有一个「❯ Auto-memory on」)
     let q = '';
-    for (let i = top - 1; i >= Math.max(0, top - 8); i--) { const t = rows[i].trim(); if (t && !/^[─━╌—-]{6,}/.test(t) && !skip(rows[i]) && !PC.test(t)) { q = t.replace(/^[☐☒■□◆●]\s*/, ''); break; } }
+    for (let i = top - 1; i >= Math.max(0, top - 8); i--) { const t = rows[i].trim(); if (t && !/^[─━╌—-]{6,}/.test(t) && !skip(rows[i]) && !PC.test(t) && !/^Search:/i.test(t)) { q = t.replace(/^[☐☒■□◆●]\s*/, ''); break; } } // agy 的搜索框「Search: █」不是问题
     // 一次问好几题：那一行写在问题下面，看得到哪几题、答了没有；最后一屏「Review your answers」把答了什么接在后面
     const tabs = tabsRow < 0 ? '' : rows[tabsRow].trim().replace(/^←\s*|\s*→$/g, '').replace(/\s{2,}/g, ' · ');
     if (tabsRow >= 0 && rows.slice(tabsRow, top).some((r) => /Review your answers/.test(r))) {
