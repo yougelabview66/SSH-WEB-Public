@@ -312,7 +312,9 @@ run(async () => {
       return b && { bg: cs.backgroundColor, chatBg: getComputedStyle(chat).backgroundColor, rad: cs.borderTopLeftRadius, left: Math.round(b.getBoundingClientRect().left - fin.getBoundingClientRect().left),
         fg: cs.color, textFg: getComputedStyle(fin).color, inProc: ib ? getComputedStyle(ib).backgroundColor : 'none', sh: cs.boxShadow,
         pre: b.querySelector('pre') ? getComputedStyle(b.querySelector('pre')).backgroundColor : null,
-        p2: getComputedStyle(chat).getPropertyValue('--panel2').trim(), bd: getComputedStyle(chat).getPropertyValue('--border').trim() };
+        p2: getComputedStyle(chat).getPropertyValue('--panel2').trim(), bd: getComputedStyle(chat).getPropertyValue('--border').trim(),
+        body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.documentElement).getPropertyValue('--panel').trim(),
+        term: getComputedStyle(document.querySelector('.term.active .xterm-viewport') || document.body).backgroundColor, meta: document.querySelector('meta[name=theme-color]').content };
     });
     const ab = await abOf();
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
@@ -326,6 +328,10 @@ run(async () => {
       && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(48, 63, 72)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(23, 34, 42)' && ab.pre === 'rgb(232, 230, 220)'
       && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.p2 === '#1e293b' && abD.bd === '#334155',
       `${who}：回复在左边的气泡里 (深色蓝灰 #303f48、浅色 Claude 桌面版的 #f0eee6，代码块比气泡深，字色同终端；浅色的灰底块、边框是暖色)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+    // 浅色主题整个用 Claude 桌面版的颜色 (项目负责人 2026-11-30「浅色模式所有白色都换成 claude 的米白」)：面板、终端底是米白 #faf9f5，页面底 #f0eee6；深色不变
+    ok(ab.panel === '#faf9f5' && ab.term === 'rgb(250, 249, 245)' && ab.body === 'rgb(240, 238, 230)' && ab.meta === '#faf9f5'
+      && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827',
+      `${who}：浅色主题的白都换成 Claude 的米白 (面板、终端底 #faf9f5、页面底 #f0eee6)，深色不变: ${JSON.stringify({ l: [ab.panel, ab.term, ab.body, ab.meta], d: [abD.panel, abD.term, abD.body, abD.meta] })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)

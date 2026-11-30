@@ -109,7 +109,7 @@ run(async () => {
   ok(edge <= 10, `「»」贴着右边栏的右边 (离右边 ${edge}px)`);
   ok(JSON.stringify(headBtns) === JSON.stringify(['refresh', 'collapse']), '电脑：右上角只有刷新和「»」收起 (没有重复的关闭)，「»」在最右边: ' + JSON.stringify(headBtns));
   const rowLook = await p.evaluate(() => { const r = document.querySelector('#rightBar .pf-row[data-rel="a.txt"]'); return { icon: !!r.querySelector('svg.fi'), fs: getComputedStyle(r).fontSize, color: getComputedStyle(r.querySelector('.pf-name')).color, st: r.querySelector('.pf-st').textContent }; });
-  ok(rowLook.icon && rowLook.fs === '13px' && rowLook.st === 'M' && rowLook.color !== 'rgb(15, 23, 42)', '文件树样式：类型图标、13px 字、改过的文件名用 git 状态色、右边状态字母: ' + JSON.stringify(rowLook));
+  ok(rowLook.icon && rowLook.fs === '13px' && rowLook.st === 'M' && rowLook.color !== 'rgb(15, 23, 42)' && rowLook.color !== 'rgb(20, 20, 19)', '文件树样式：类型图标、13px 字、改过的文件名用 git 状态色、右边状态字母: ' + JSON.stringify(rowLook));
   // 彩色图标 (同 Antigravity / VS Code)：Markdown 蓝色 M↓、.gitignore 红色 git、node_modules 文件夹带绿点、普通文件夹不带
   const icons = await p.evaluate(() => {
     const ic = (rel) => document.querySelector(`#rightBar .pf-row[data-rel="${rel}"] svg.fi`);

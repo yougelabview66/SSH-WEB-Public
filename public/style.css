@@ -28,14 +28,18 @@
   /* 文件树的 git 状态色 (同 VS Code) */
   --git-mod: #e2c08d; --git-add: #81b88b; --git-del: #c74e39; --git-ren: #73c991; --git-new: #73c991; --git-ign: #8c8c8c;
 }
-/* 浅色主题：跟随系统 (未手动选深色时) 或手动选择浅色 */
+/* 浅色主题：跟随系统 (未手动选深色时) 或手动选择浅色。
+   v1.86.37 起用 Claude 桌面版的颜色 (项目负责人「浅色模式所有白色都换成 claude 的米白」；值取自 claude.ai 的 [data-theme=claude][data-mode=light])：
+   白的 (面板、终端底、对话底) 都是米白 bg-100 #faf9f5，页面底 / 输入框 bg-300 #f0eee6，灰底块 bg-400 #e8e6dc，边框 #1f1e1d 的 18%，
+   字 text-000 #141413、淡的字 text-400 #73726c；以前是冷色的蓝灰 (#f1f5f9 / 白 / #e2e8f0 / #cbd5e1 / #0f172a / #64748b)。
+   绿色、蓝色这些有颜色的 (按钮、标签、目录、git 状态) 没换。深色主题不变 */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
+    --bg: #f0eee6; --panel: #faf9f5; --panel2: #e8e6dc; --border: #d3d2ce; --text: #141413; --muted: #73726c;
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
-    --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-    --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #f0eee6; --bubble-fg-t: #141413; --chat-bg: #faf9f5;
+    --hover: rgba(31,30,29,.05); --overlay: rgba(31,30,29,.35); --shadow: rgba(31,30,29,.18);
+    --term-bg: #faf9f5; --term-fg: #1f2328; --bubble-bg-t: #f0eee6; --bubble-fg-t: #141413; --chat-bg: #faf9f5;
     --abubble-bg-t: #f0eee6; --abubble-code-t: #e8e6dc;
     --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
@@ -46,10 +50,10 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f1f5f9; --panel: #ffffff; --panel2: #e2e8f0; --border: #cbd5e1; --text: #0f172a; --muted: #64748b;
+  --bg: #f0eee6; --panel: #faf9f5; --panel2: #e8e6dc; --border: #d3d2ce; --text: #141413; --muted: #73726c;
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
-  --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
-  --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #f0eee6; --bubble-fg-t: #141413; --chat-bg: #faf9f5;
+  --hover: rgba(31,30,29,.05); --overlay: rgba(31,30,29,.35); --shadow: rgba(31,30,29,.18);
+  --term-bg: #faf9f5; --term-fg: #1f2328; --bubble-bg-t: #f0eee6; --bubble-fg-t: #141413; --chat-bg: #faf9f5;
     --abubble-bg-t: #f0eee6; --abubble-code-t: #e8e6dc;
   --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
@@ -1068,10 +1072,10 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 /* 浅色主题的对话用 Claude 桌面版的颜色 (v1.86.36，项目负责人「界面浅色的颜色使用 claude 桌面端的颜色，深色的界面颜色就保持现状」；
    值取自 claude.ai 的 [data-theme=claude][data-mode=light]：bg-100 #faf9f5 底色、bg-300 #f0eee6 消息气泡、bg-400 #e8e6dc、text-000 #141413、
    边框 border-300 #1f1e1d 的 15%)：两边的气泡 (在 :root 浅色那两处的 --bubble-*-t、--abubble-*-t)，加上这里对话里的灰底块 (命令、输出、斜杠命令的表、
-   命令小块) 和边框、鼠标移上去的底色从冷色的蓝灰换成暖色。正文字色照旧同终端 (项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)，
-   ✓、按钮的绿色 (--accent) 没换。深色主题不变 */
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .chat { --panel: #ffffff; --panel2: #f0eee6; --border: #d9d8d5; --hover: rgba(31,30,29,.05); } }
-:root[data-theme="light"] .chat { --panel: #ffffff; --panel2: #f0eee6; --border: #d9d8d5; --hover: rgba(31,30,29,.05); }
+   命令小块) 比外面的浅一档 (#f0eee6，外面 #e8e6dc)、边框淡一点。v1.86.37 起整个浅色主题都换成了 Claude 桌面版的颜色 (见最上面)，这里只剩这两个。
+   正文字色照旧同终端 (项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)，✓、按钮的绿色 (--accent) 没换。深色主题不变 */
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .chat { --panel2: #f0eee6; --border: #d9d8d5; } }
+:root[data-theme="light"] .chat { --panel2: #f0eee6; --border: #d9d8d5; }
 .chat.hidden { display: none; }
 .chat .sp { flex: 1; }
 /* 搜索框：同 CLI 模式的 .tsearch (浮在上面正中间，见 67-chat.js 的 chatBuild)；和主机状态卡片叠在一起时放左边 (chatFindPlace) */
