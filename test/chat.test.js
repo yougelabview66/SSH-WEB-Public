@@ -1118,6 +1118,16 @@ run(async () => {
     ok(!(await shown(p, '#deskBar')), `${who}：又往上翻：下方输入框藏起来`);
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight; }); await wait(300);
     ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：往下滑到底：回到实时画面`);
+    // 在状态栏上滚滚轮：和在对话上滚一样，往上滚进历史画面 (项目负责人「在状态栏滚动鼠标滚轮，也要能像在会话模式上面滑动滚轮一样能够进入历史画面」)
+    { const stK = statusL; statusL = ['  ◆ Opus 5.5 (200K) · high', '  📁  /data/项目']; redraw(); await wait(900);
+      await wait(700); // 回到实时画面 0.6 秒内的滚动当成惯性剩下的 (见 67-chat.js 的 chatGoLive)
+      const sb = await p.locator('.term.active .ch-status').boundingBox();
+      const top0 = await p.evaluate(() => document.querySelector('.term.active .ch-scroll').scrollTop);
+      if (sb) { await p.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2); await p.mouse.wheel(0, -1500); await wait(500); }
+      const sw = { box: !!sb, top0, top1: await p.evaluate(() => document.querySelector('.term.active .ch-scroll').scrollTop), desk: await shown(p, '#deskBar'), back: await shown(p, '.term.active .ch-bottom') };
+      ok(sw.box && sw.top1 < sw.top0 - 100 && !sw.desk && sw.back, `${who}：在状态栏上往上滚滚轮：对话往上翻、进了历史画面 (同在对话上滚): ${JSON.stringify(sw)}`);
+      await p.keyboard.press('Escape'); await wait(400);
+      statusL = stK; redraw(); await wait(600); }
 
     // 工具结果里的图片 (读图片文件、浏览器截图)：工具那一行下面「🖼 1 张图片 · 点开看」，点了从主机读出来显示 (v1.86.46，项目负责人挑的，借鉴 OpenMausBot 截图折进对话)
     const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

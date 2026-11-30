@@ -446,6 +446,14 @@
     // 1.5 秒内打出一大段，对话区变高、浏览器挪了滚动位置，当成自己往上拖了，误进历史画面、下方输入栏藏起来 (v1.86.36)
     scroll.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') { if (e.target !== scroll) return; s.chatIntent = 'any'; } touched(); }, { passive: true });
     scroll.addEventListener('wheel', (e) => { touched(); if (e.deltaY) s.chatIntent = e.deltaY < 0 ? 'older' : 'newer'; }, { passive: true });
+    // 在状态栏上滚滚轮：和在对话上滚一样 (往上滚进历史画面，往下滚回最新)；Shift + 滚轮 / 左右滚的照旧左右滚太长的状态栏
+    // (v1.86.57，项目负责人「在状态栏滚动鼠标滚轮，也要能像在会话模式上面滑动滚轮一样能够进入历史画面」)
+    $('.ch-status', el).addEventListener('wheel', (e) => {
+      if (!e.deltaY || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      touched(); s.chatIntent = e.deltaY < 0 ? 'older' : 'newer';
+      scroll.scrollTop += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? scroll.clientHeight : 1);
+    }, { passive: false });
     scroll.addEventListener('keydown', (e) => {
       touched();
       if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
