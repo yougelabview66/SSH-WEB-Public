@@ -309,15 +309,18 @@ run(async () => {
       const list = [...document.querySelectorAll('.term.active .ch-items > .ch-text')], fin = list.filter((x) => !x.classList.contains('in-proc')).at(-1), inp = list.find((x) => x.classList.contains('in-proc'));
       const b = fin?.querySelector('.ch-abubble'), cs = b && getComputedStyle(b), chat = document.querySelector('.term.active .chat'), ib = inp?.querySelector('.ch-abubble');
       return b && { bg: cs.backgroundColor, chatBg: getComputedStyle(chat).backgroundColor, rad: cs.borderTopLeftRadius, left: Math.round(b.getBoundingClientRect().left - fin.getBoundingClientRect().left),
-        fg: cs.color, textFg: getComputedStyle(fin).color, inProc: ib ? getComputedStyle(ib).backgroundColor : 'none' };
+        fg: cs.color, textFg: getComputedStyle(fin).color, inProc: ib ? getComputedStyle(ib).backgroundColor : 'none', sh: cs.boxShadow,
+        pre: b.querySelector('pre') ? getComputedStyle(b.querySelector('pre')).backgroundColor : null };
     });
     const ab = await abOf();
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const abD = await abOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
-    ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc),
-      `${who}：回复在左边的气泡里 (深色、浅色主题底色都和对话底色不一样，字色同终端)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+    // 颜色 (项目负责人 2026-11-30 挑的「跟绿气泡配成一套」)：浅色主题白底带淡阴影，深色主题蓝灰 #202c33 不带阴影，气泡里的代码块深色主题更深 #111b21
+    ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc)
+      && ab.bg === 'rgb(255, 255, 255)' && ab.sh !== 'none' && abD.bg === 'rgb(32, 44, 51)' && abD.sh === 'none' && abD.pre === 'rgb(17, 27, 33)' && ab.pre === 'rgb(226, 232, 240)',
+      `${who}：回复在左边的气泡里 (浅色白底带阴影、深色蓝灰，代码块比气泡深，字色同终端)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)
