@@ -1151,7 +1151,7 @@
     for (const r of el.children) {
       const act = ak ? chatStatusAct(r.textContent) : '';
       r.classList.toggle('ch-stact', !!act);
-      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : ak === 'claude' && /\b(low|medium|high|xhigh|max)\b/i.test(r.textContent) ? '点模型换模型 (/model)，点思考等级换思考等级 (/effort)' : '点一下换模型 (/model)';
+      if (act) r.title = act === 'mode' ? '点一下切换模式 (同 Shift+Tab)' : /\b(low|medium|high|xhigh|max)\b/i.test(r.textContent) ? '点模型换模型 (/model)，点思考等级换思考等级 (/effort)' : '点一下换模型 (/model)';
       else r.removeAttribute('title');
     }
   }
@@ -1484,7 +1484,7 @@
       if (onText) {
         const act = chatStatusAct(row.textContent);
         if (act === 'mode') chatModeCycle(s);
-        else if (act === 'model' && !inputLocked(s)) submitText(s, chatStatusAgent(s) === 'claude' && CH_EFFORT.test(chatWordAt(e.clientX, e.clientY)) ? '/effort' : '/model'); // agy 有没有 /effort 没确认过，都发 /model
+        else if (act === 'model' && !inputLocked(s)) submitText(s, CH_EFFORT.test(chatWordAt(e.clientX, e.clientY)) ? '/effort' : '/model'); // agy 也有 /effort (项目负责人确认的，v1.86.50)
         return;
       }
       const f = !chatStatusFold();

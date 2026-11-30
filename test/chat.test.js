@@ -838,9 +838,9 @@ run(async () => {
     // 页面失去焦点 (切到别的程序) → 失去焦点，回来 → 获得焦点；藏着的终端自己的焦点进出不发
     got = ''; raw('\x1b[?1004h'); redraw(); await wait(700);
     const f1 = got;
-    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await wait(300);
+    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await wait(600); // 测试机忙时 0.3 秒有时还没到 (到了算进下一段)
     const f2 = got;
-    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(300);
+    got = ''; await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(600);
     const f3 = got;
     got = ''; await p.evaluate(() => { const ta = document.querySelector('.term.active .xterm-helper-textarea'); ta?.focus(); ta?.blur(); document.getElementById('dInput').focus(); }); await wait(300);
     const f4 = got;

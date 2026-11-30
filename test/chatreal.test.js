@@ -10,6 +10,7 @@ const { Terminal } = require('@xterm/headless');
 const { BASE, ok, wait, run, hostKey, addHost, launch, waitFor, devices } = require('./helpers');
 let CLAUDE = '/cache/cc332/node_modules/.bin/claude';
 const CC319 = '/cache/cc/node_modules/.bin/claude'; // 2.1.319 (项目负责人 NAS 上的)：命令列表底下不写还有几个，见最后一段
+const CC277 = '/cache/cc277/node_modules/.bin/claude'; // 2.1.277 (项目负责人 Windows 主机上的；测试机1 装了，没装跳过)：/effort 见最后
 const WRAP = path.join(__dirname, 'ptywrap.py');
 const J = JSON.stringify;
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rw-')));
@@ -81,6 +82,19 @@ fs.writeFileSync(path.join(home, '.claude', 'settings.json'), J({ tui: 'default'
 
 let tailCh = null, sid = '', shellProc = null, tails = 0;
 const screen = { term: null };
+// /effort (状态栏里点思考等级发的)：弹出来的做成按钮，点 high 设好 (2.1.332 是左右滑块，老版本不一样，各版本都看一下；屏幕打出来方便对着改)
+async function effortCheck(p, who) {
+  const wbox = () => p.evaluate(() => { const w = [...document.querySelectorAll('.term.active .ch-wait:not(.ch-cmdview):not(.ch-atview)')].at(-1); return w && { q: w.querySelector('.ch-wait-q')?.textContent || '', opts: [...w.querySelectorAll('.ch-opts button')].map((b) => b.textContent.trim()) }; });
+  await p.locator('#dInput').click(); await p.keyboard.type('/effort'); await wait(700); await p.keyboard.press('Enter');
+  await waitFor(p, () => document.querySelectorAll('.term.active .ch-wait .ch-opts button').length >= 3, null, 10000).catch(() => {});
+  const ef = await wbox(), efScr = scr().split('\n').filter((l) => l.trim()).slice(-12).map((l) => l.trim().slice(0, 90));
+  const iHigh = ef?.opts.findIndex((t) => /^high\b/i.test(t)) ?? -1;
+  if (iHigh >= 0) await p.locator('.term.active .ch-wait .ch-opts button').nth(iHigh).click();
+  await wait(2000);
+  const done = scr().split('\n').filter((l) => /effort/i.test(l)).slice(-2).map((l) => l.trim().slice(0, 100));
+  ok(ef && iHigh >= 0 && done.some((l) => /high/i.test(l) && /set|effort level/i.test(l)), `${who}：/effort：做成按钮，点 high 设好了: ${JSON.stringify({ q: ef?.q, opts: ef?.opts, efScr, done })}`);
+  for (let i = 0; i < 3 && await p.locator('.term.active .ch-wait [data-k=esc]').count(); i++) { await p.locator('.term.active .ch-wait [data-k=esc]').click().catch(() => {}); await wait(800); }
+}
 const scr = () => { const t = screen.term; if (!t) return ''; const b = t.buffer.active, out = []; for (let y = 0; y < t.rows; y++) out.push(b.getLine(b.baseY + y)?.translateToString(true) || ''); return out.filter((l, i, a) => l.trim() || a[i - 1]?.trim()).join('\n'); };
 // 钩子事件：hooks.jsonl 新加的行 → SSH-WEB 的读钩子通道 (同 hook.sh 写的格式)
 let hookPos = 0;
@@ -374,6 +388,18 @@ run(async () => {
     await waitFor(p, () => /Free space/.test([...document.querySelectorAll('.term.active .ch-sysmd')].at(-1)?.textContent || ''), null, 10000).catch(() => {});
     const cx = await p.evaluate(() => ({ rows: [...document.querySelectorAll('.term.active .ch-sysmd')].at(-1)?.querySelectorAll('table tr').length || 0, spin: !!document.querySelector('.term.active .ch-busy .ch-spin') }));
     ok(cx.rows >= 4 && !cx.spin, `${who}：/context：显示成表、不转圈: ${JSON.stringify(cx)}`);
+    await effortCheck(p, who);
+    await ctx.close(); await browser.close();
+  }
+  // ---- Claude Code 2.1.277 (项目负责人 Windows 主机上的)：状态栏点思考等级发的 /effort 也能选 (项目负责人「其他主机思考等级点击不了的问题也修复了吗」)
+  if (fs.existsSync(CC277)) {
+    CLAUDE = CC277; sid = '';
+    const who = '2.1.277', browser = await launch();
+    const { ctx, p } = await start(browser, { viewport: { width: 1000, height: 760 } }, true);
+    await p.locator('#dInput').click(); await p.keyboard.type('说一句话'); await p.keyboard.press('Enter');
+    await waitFor(p, () => /好的，说完了/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 25000).catch(() => {});
+    ok(/Claude Code v2\.1\.277/.test(scr()), `${who}：起来了`);
+    await effortCheck(p, who);
     await ctx.close(); await browser.close();
   }
   process.exit(0);
