@@ -918,8 +918,9 @@ run(async () => {
     const fs1 = await fsOf();
     await p.click('#fontDec'); await p.click('#fontDec'); await wait(200);
     const fs2 = await fsOf();
-    ok([fs0, fs2].every((f) => Math.abs(f.a - 15) < 0.1 && Math.abs(f.u - 15) < 0.1) && Math.abs(fs1.a - 17) < 0.1 && Math.abs(fs1.u - 17) < 0.1,
-      `${who}：终端 14 号时对话 (回复、你说的话) 都是 15 (大一号)，A+ 两下都变成 17，A- 两下回到 15: ${JSON.stringify({ fs0, fs1, fs2 })}`);
+    // 电脑上和终端一样大 (v1.86.40，项目负责人「win 端，对话模式文字大小修改成跟 cli 的一样，只有平板跟手机模式的是比 cli 模式的大一号」；手机大一号见安卓手机那段)
+    ok([fs0, fs2].every((f) => Math.abs(f.a - 14) < 0.1 && Math.abs(f.u - 14) < 0.1) && Math.abs(fs1.a - 16) < 0.1 && Math.abs(fs1.u - 16) < 0.1,
+      `${who}：终端 14 号时对话 (回复、你说的话) 也是 14 (电脑上和终端一样大)，A+ 两下都变成 16，A- 两下回到 14: ${JSON.stringify({ fs0, fs1, fs2 })}`);
 
     // 往上翻：读更早的，一直翻到第 1 轮
     for (let i = 0; i < 40 && !(await p.evaluate(() => /第 1 轮的问题/.test(document.querySelector('.term.active .ch-items').textContent))); i++) {

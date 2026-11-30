@@ -1059,7 +1059,7 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 /* ------------------------------------------------------------ 对话模式 (v1.86.0，见 public/app/67-chat.js)
    终端框藏起来 (display: none，xterm 停下不画)，对话放在它旁边占它的位置；手机 / 电脑的下方输入栏照旧 (同 CLI 模式，v1.86.1 起)，
    往上翻着 (历史画面) 时藏起来 (同 CLI 模式的 #app.ls-open)。颜色都用上面的主题变量，深色 / 浅色跟着变；回复的 Markdown 用文件预览的 .fp-md。
-   字的大小跟着侧边栏的「字体大小」，正文比终端大一号 (--chat-k = (终端字号 + 1) / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
+   字的大小跟着侧边栏的「字体大小」，电脑上和终端一样大、平板手机比终端大一号 (v1.86.40 起；--chat-k = 终端字号 (平板手机 + 1) / 14，正文写的 14px，见 45-keybar-font.js 的 setFontSize；
    v1.86.4 起跟着变，v1.86.10 起和终端同样大，v1.86.13 起大一号，项目负责人「对话模式的文字大小修改成比设置的大 1 号，就是设置的 cli 的现在是 12，那对话模式就 13」) */
 .term-box.chat-hide { display: none !important; }
 #app.chat-hist #deskBar, #app.chat-hist #mobileBar { display: none; }
@@ -1220,9 +1220,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-busy .ch-mode { margin-left: auto; font-size: calc(12px * var(--chat-k, 1)); padding: 1px 8px; border-radius: 999px; background: var(--panel2); white-space: nowrap; }
 .ch-busy .ch-mode:empty { display: none; }
 /* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
-   字和终端一样大、一样的字体；点一下只留第一行 (.fold) */
+   字和终端一样大 (--term-fs = 终端字号，见 45-keybar-font.js 的 setFontSize；v1.86.39 以前是对话字号 - 1px，电脑上对话不再大一号后就小了)、一样的字体；点一下只留第一行 (.fold) */
 .ch-status { flex-shrink: 0; padding: 3px 12px 4px; border-top: 1px solid var(--border); background: var(--chat-bg); color: var(--term-fg);
-  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: calc(14px * var(--chat-k, 1) - 1px); line-height: 1.35;
+  font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: var(--term-fs, 13px); line-height: 1.35;
   white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .ch-status::-webkit-scrollbar { display: none; }
 .ch-status.hidden, #app.chat-hist .ch-status { display: none; }
