@@ -428,7 +428,9 @@
     // 是不是自己在滑、往哪边 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条。
     // 往哪边 (chatIntent)：'older' = 往前看 (手指往下拖、滚轮往上、PageUp / ↑ / Home)，'newer' = 往新的看，'any' = 鼠标拖滚动条 / 搜索跳过去
     const touched = () => { s.chatUserAt = performance.now(); };
-    scroll.addEventListener('pointerdown', (e) => { touched(); if (e.pointerType === 'mouse') s.chatIntent = 'any'; }, { passive: true });
+    // 鼠标只算按在滚动条上 (或两边空白处，都是滚动区自己)：点对话里的按钮、选项、折叠行不算 —— 以前点了列表界面的选项 (/release-notes 打开一个版本)，
+    // 1.5 秒内打出一大段，对话区变高、浏览器挪了滚动位置，当成自己往上拖了，误进历史画面、下方输入栏藏起来 (v1.86.36)
+    scroll.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') { if (e.target !== scroll) return; s.chatIntent = 'any'; } touched(); }, { passive: true });
     scroll.addEventListener('wheel', (e) => { touched(); if (e.deltaY) s.chatIntent = e.deltaY < 0 ? 'older' : 'newer'; }, { passive: true });
     scroll.addEventListener('keydown', (e) => {
       touched();

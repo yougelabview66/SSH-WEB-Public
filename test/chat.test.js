@@ -279,7 +279,8 @@ run(async () => {
     const bub = await bubOf();
     // 「气泡的颜色跟文字的颜色能不能再优化」：深色主题深青绿底 + 浅灰白字，浅色主题浅绿底 + 深色字，没有边框
     ok(bubD.bg === 'rgb(0, 92, 75)' && bubD.fg === 'rgb(233, 237, 239)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深青绿底、浅灰白字，没有边框: ${JSON.stringify(bubD)}`);
-    ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底、深色字: ${JSON.stringify(bub)}`);
+    // 浅色主题用 Claude 桌面版的消息气泡色 (项目负责人 2026-11-30「界面浅色的颜色使用 claude 桌面端的颜色，深色的界面颜色就保持现状」)
+    ok(bub.bg === 'rgb(240, 238, 230)' && bub.fg === 'rgb(20, 20, 19)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：Claude 桌面版的气泡 #f0eee6、#141413 字: ${JSON.stringify(bub)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
       return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
@@ -310,18 +311,21 @@ run(async () => {
       const b = fin?.querySelector('.ch-abubble'), cs = b && getComputedStyle(b), chat = document.querySelector('.term.active .chat'), ib = inp?.querySelector('.ch-abubble');
       return b && { bg: cs.backgroundColor, chatBg: getComputedStyle(chat).backgroundColor, rad: cs.borderTopLeftRadius, left: Math.round(b.getBoundingClientRect().left - fin.getBoundingClientRect().left),
         fg: cs.color, textFg: getComputedStyle(fin).color, inProc: ib ? getComputedStyle(ib).backgroundColor : 'none', sh: cs.boxShadow,
-        pre: b.querySelector('pre') ? getComputedStyle(b.querySelector('pre')).backgroundColor : null };
+        pre: b.querySelector('pre') ? getComputedStyle(b.querySelector('pre')).backgroundColor : null,
+        p2: getComputedStyle(chat).getPropertyValue('--panel2').trim(), bd: getComputedStyle(chat).getPropertyValue('--border').trim() };
     });
     const ab = await abOf();
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const abD = await abOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
-    // 颜色 (项目负责人 2026-11-30 挑的「跟绿气泡配成一套」，又说「深色模式下有点太深了，浅色模式下颜色又太白了」)：蓝灰，深色 #303f48、浅色 #e9edef，不带阴影；
-    // 气泡里的代码块比气泡深一档 (深色 #17222a、浅色 #d5dde3)
+    // 颜色 (项目负责人 2026-11-30)：深色是和绿气泡一套的蓝灰 #303f48 (「深色模式下有点太深了」调亮过)；浅色用 Claude 桌面版的消息气泡色 #f0eee6
+    // (「界面浅色的颜色使用 claude 桌面端的颜色，深色的界面颜色就保持现状」)，不带阴影；气泡里的代码块比气泡深一档 (深色 #17222a、浅色 #e8e6dc)；
+    // 浅色时对话里的灰底块、边框也换成暖色 (#f0eee6、#d9d8d5)，深色不变 (#1e293b、#334155)
     ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc)
-      && ab.bg === 'rgb(233, 237, 239)' && abD.bg === 'rgb(48, 63, 72)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(23, 34, 42)' && ab.pre === 'rgb(213, 221, 227)',
-      `${who}：回复在左边的气泡里 (蓝灰，深色 #303f48、浅色 #e9edef，代码块比气泡深，字色同终端)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+      && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(48, 63, 72)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(23, 34, 42)' && ab.pre === 'rgb(232, 230, 220)'
+      && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.p2 === '#1e293b' && abD.bd === '#334155',
+      `${who}：回复在左边的气泡里 (深色蓝灰 #303f48、浅色 Claude 桌面版的 #f0eee6，代码块比气泡深，字色同终端；浅色的灰底块、边框是暖色)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)
@@ -955,6 +959,16 @@ run(async () => {
     await up1(); await p.evaluate(() => document.activeElement?.blur());
     await p.keyboard.press('Escape'); await wait(300);
     ok(await atEnd() && await shown(p, '#deskBar'), `${who}：历史画面里 Esc：回到实时画面`);
+    // 鼠标点对话里的东西 (选项按钮、折叠行) 不算自己滑的：点完 1.5 秒内来一大段、浏览器挪了滚动位置，不进历史画面
+    // (v1.86.36：以前点了 /release-notes 的版本，打出一长段说明，误进历史画面、下方输入框藏起来)
+    await wait(700);
+    await p.locator('.term.active .ch-items .ch-row').last().click();
+    await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'), d = document.createElement('div'); d.id = 'tallOut'; d.style.height = '2500px';
+      sc.querySelector('.ch-items').appendChild(d); sc.scrollTop -= 1; });
+    await wait(300);
+    ok(await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')) && await atEnd(), `${who}：鼠标点了对话里的东西、紧接着来一大段：不进历史画面，还在最底下`);
+    await p.evaluate(() => document.getElementById('tallOut')?.remove()); await wait(200);
+    await p.locator('.term.active .ch-items .ch-row').last().click(); await wait(200); // 点开的收回去
     await up1();
     ok(!(await shown(p, '#deskBar')), `${who}：又往上翻：下方输入框藏起来`);
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight; }); await wait(300);
