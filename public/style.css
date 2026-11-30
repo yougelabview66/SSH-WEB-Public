@@ -36,7 +36,7 @@
     --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
     --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
     --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21; --chat-bg: #faf9f5;
-    --abubble-bg-t: #ffffff; --abubble-sh-t: 0 1px 2px rgba(11,20,26,.13); --abubble-code-t: #e2e8f0;
+    --abubble-bg-t: #e9edef; --abubble-code-t: #d5dde3;
     --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
     --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
     --dl: #2a78d6; --ul: #eb6834;
@@ -50,7 +50,7 @@
   --accent: #16a34a; --accent2: #15803d; --danger: #dc2626; --warn: #ca8a04;
   --hover: rgba(15,23,42,.05); --overlay: rgba(15,23,42,.35); --shadow: rgba(15,23,42,.18);
   --term-bg: #ffffff; --term-fg: #1f2328; --bubble-bg-t: #d9fdd3; --bubble-fg-t: #111b21; --chat-bg: #faf9f5;
-    --abubble-bg-t: #ffffff; --abubble-sh-t: 0 1px 2px rgba(11,20,26,.13); --abubble-code-t: #e2e8f0;
+    --abubble-bg-t: #e9edef; --abubble-code-t: #d5dde3;
   --tab-active-bg: #dbeafe; --tab-active-fg: #1e3a8a; --tab-active-bar: #2563eb;
   --dir: #1d4ed8; --warn-box-bg: rgba(220,38,38,.08); --warn-box-fg: #991b1b;
   --dl: #2a78d6; --ul: #eb6834;
@@ -1117,16 +1117,16 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-streamrow .ch-fold { cursor: default; } /* 正在写的回复 (还没记进会话文件)：和干活中的折叠那一行一样，见 67-chat.js 的 chatProcNow */
 /* 回复：左边的气泡 (v1.86.32 起，项目负责人「agent 回复的消息也加上气泡」；以前不加框)，里面 Markdown 排版 (.fp-md)，代码块右上角「复制」。
    字色照旧是终端的字色 (项目负责人「对话模式文字字体颜色修改成跟 cli 一样的」)。底色 (v1.86.34，项目负责人挑的「跟绿气泡配成一套」)：
-   和你说的话的绿气泡同一套聊天软件配色里对方消息的颜色，深色主题蓝灰 #202c33，浅色主题白底加一点淡阴影 (浅色主题的在 :root 里的 --abubble-*-t)；
-   以前 (v1.86.32、33) 是对话底色里掺 9% 字色，深色主题 #151515 跟纯黑底差得太少。气泡里的代码块、行内代码、表头深色主题用更深的 #111b21
-   (原来的 --panel2 #1e293b 跟蓝灰气泡几乎一样，看不出边)。
+   和你说的话的绿气泡同一套的蓝灰，深色主题 #303f48，浅色主题 #e9edef (浅色主题的在 :root 里的 --abubble-*-t)。v1.86.35 起：v1.86.34 是深色 #202c33、
+   浅色白底加淡阴影，项目负责人「深色模式下有点太深了，浅色模式下颜色又太白了」，测试机上截图比了四档挑的。v1.86.32、33 是对话底色里掺 9% 字色 (深色 #151515)。
+   气泡里的代码块、行内代码、表头比气泡深一档 (深色 #17222a、浅色 #d5dde3；原来的 --panel2 跟蓝灰气泡太像，看不出边)。
    短的回复气泡只有字那么宽，长的、带代码块和表的最宽 92% (右边留出一点，和右边你说的话分得开)。执行过程里的说明 (in-proc) 不画成气泡 */
-.chat { --abubble-bg: var(--abubble-bg-t, #202c33); --abubble-sh: var(--abubble-sh-t, none); --abubble-code: var(--abubble-code-t, #111b21); }
-.ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); box-shadow: var(--abubble-sh); min-width: 0; }
+.chat { --abubble-bg: var(--abubble-bg-t, #303f48); --abubble-code: var(--abubble-code-t, #17222a); }
+.ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); min-width: 0; }
 .ch-abubble pre, .ch-abubble code, .ch-abubble th { background: var(--abubble-code); }
 .ch-abubble > :first-child { margin-top: 0; }
 .ch-abubble > :last-child { margin-bottom: 0; }
-.ch-item.in-proc .ch-abubble { width: auto; max-width: none; padding: 0; border-radius: 0; background: none; box-shadow: none; --abubble-code: var(--panel2); }
+.ch-item.in-proc .ch-abubble { width: auto; max-width: none; padding: 0; border-radius: 0; background: none; --abubble-code: var(--panel2); }
 .ch-abubble pre, .ch-abubble table { max-width: 100%; }
 .chat .fp-md pre { position: relative; }
 .chat .fp-md code { font-size: calc(12.5px * var(--chat-k, 1)); }
