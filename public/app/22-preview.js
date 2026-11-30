@@ -23,7 +23,8 @@
   // size：文件大小 (列表里有)；download：下载这个文件
   async function openPreview(s, file, size, download) {
     const url = `/api/sftp/${s.sid}/download?inline=1&path=${encodeURIComponent(file)}`;
-    if (/\.pdf$/i.test(file)) { window.open(url, '_blank', 'noopener'); return; }
+    // PDF 交给浏览器在新标签页打开；iPhone / iPad 主屏幕 App 里新开的会占住整个 App 回不去 (项目负责人截图)，走下载 (取下来、点「保存 / 分享」，分享里有「在"预览"中打开」)
+    if (/\.pdf$/i.test(file)) { if (iosApp) downloadUrl(`/api/sftp/${s.sid}/download?path=${encodeURIComponent(file)}`, file.split('/').pop()); else window.open(url, '_blank', 'noopener'); return; }
     closePreview();
     const name = file.split('/').pop();
     const el = previewEl = document.createElement('div');

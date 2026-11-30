@@ -67,6 +67,7 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
   }));
 }).listen(2289, '127.0.0.1');
 
+const fs0 = (f) => fs.statSync(path.join(root, f)).size;
 run(async () => {
   await addHost('PV', 2289);
   const browser = await launch();
@@ -158,6 +159,42 @@ run(async () => {
   ok(/inline=1/.test(opened) && opened.includes(encodeURIComponent('doc.pdf')) && !(await p.$('.fpreview')), 'PDF 在新标签页打开: ' + opened);
 
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
+
+  // iPhone 从主屏幕打开 (没有 Safari 的地址栏、返回)：下载、PDF 不跳走 (以前整个 App 换成文件页面回不去，项目负责人 2026-11-30 截图)，
+  // 在 App 里取下来，弹「下载好了」，点「保存 / 分享」交给系统分享 (这里把 navigator.share 换成记下来)
+  {
+    const ic = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    await ic.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { get: () => true });
+      navigator.canShare = () => true;
+      navigator.share = async (d) => { window.__shared = d.files.map((f) => ({ name: f.name, size: f.size, type: f.type })); };
+    });
+    const ip = await ic.newPage(); const ierr = []; ip.on('pageerror', (e) => ierr.push(e.message));
+    await ip.goto(BASE + '/'); await ip.waitForSelector('#app:not(.hidden)');
+    await ip.evaluate(() => document.querySelector('.host')?.click()); await ip.waitForSelector('.tab.active .dot.ok'); await wait(800);
+    await ip.evaluate(() => document.getElementById('btnSftp')?.click()); await ip.waitForSelector('.sftp .frow');
+    await ip.fill('.sftp .path', root); await ip.press('.sftp .path', 'Enter'); await ip.waitForSelector('.sftp .frow:has-text("code.js")');
+    const url0 = ip.url();
+    // 点「下载」(行里的 ⬇)
+    await ip.evaluate(() => [...document.querySelectorAll('.sftp .frow')].find((r) => r.textContent.includes('code.js'))?.querySelector('[data-op=dl]')?.click());
+    await ip.waitForSelector('#dialog:not(.hidden)', { timeout: 5000 }).catch(() => {});
+    const d1 = { url: ip.url(), title: await ip.locator('#dialogTitle').textContent().catch(() => ''), body: await ip.locator('#dialogBody').textContent().catch(() => '') };
+    await ip.locator('#dialogActions button', { hasText: '保存 / 分享' }).click().catch(() => {}); await wait(300);
+    const sh1 = await ip.evaluate(() => window.__shared);
+    ok(d1.url === url0 && d1.title === '下载好了' && /code\.js/.test(d1.body) && sh1?.[0]?.name === 'code.js' && sh1[0].size === fs0('code.js'),
+      `iPhone 主屏幕 App 里下载：不跳走，弹「下载好了」，点「保存 / 分享」交给系统分享 (文件名、大小对): ${JSON.stringify({ d1, sh1 })}`);
+    // 点 PDF (平常是新标签页打开)：一样取下来分享 (分享里能「在预览中打开」)
+    await ip.evaluate(() => { window.__shared = null; window.open = () => { window.__opened = 1; return null; }; });
+    await ip.locator('.sftp .frow', { hasText: 'doc.pdf' }).first().locator('.fn').click();
+    await ip.waitForSelector('#dialog:not(.hidden)', { timeout: 5000 }).catch(() => {});
+    await ip.locator('#dialogActions button', { hasText: '保存 / 分享' }).click().catch(() => {}); await wait(300);
+    const sh2 = await ip.evaluate(() => ({ shared: window.__shared, opened: window.__opened || 0, url: location.href }));
+    ok(sh2.opened === 0 && sh2.url === url0 && sh2.shared?.[0]?.name === 'doc.pdf' && sh2.shared[0].type === 'application/pdf',
+      `iPhone 主屏幕 App 里点 PDF：不新开窗口、不跳走，取下来交给系统分享: ${JSON.stringify(sh2)}`);
+    ok(!ierr.length, 'iPhone 主屏幕 App：页面没报错 ' + ierr.join('; '));
+    await ic.close();
+  }
   await browser.close();
   fs.rmSync(root, { recursive: true, force: true });
 });

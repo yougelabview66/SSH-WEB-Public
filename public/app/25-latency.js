@@ -244,13 +244,8 @@
       });
     }
 
-    function download(p) {
-      const a = document.createElement('a');
-      a.href = `/api/sftp/${s.sid}/download?path=${encodeURIComponent(p)}`;
-      a.download = '';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+    function download(p) { // iPhone / iPad 主屏幕 App 里不跳走，见 20-dialog-sftp.js 的 downloadUrl
+      downloadUrl(`/api/sftp/${s.sid}/download?path=${encodeURIComponent(p)}`, p.split('/').pop() || p);
     }
 
     function setStatus2(text, pct) {

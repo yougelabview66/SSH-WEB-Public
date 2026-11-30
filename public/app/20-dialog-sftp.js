@@ -241,6 +241,46 @@
   }
   $('#btnKnown').addEventListener('click', () => knownHostsDialog().catch((e) => alert(e.message)));
 
+  // ------------------------------------------------------------ 下载文件 (SFTP 文件管理、文件预览、右边栏「项目」)
+  // iPhone / iPad 上从主屏幕打开的 (没有 Safari 的地址栏、返回)：用 <a download> / 新开窗口，iOS 会把整个 App 换成那个文件的页面
+  // (「在"预览"中打开 · 更多…」)，没有返回，只能划掉重开 (项目负责人 2026-11-30 截图「手机上面使用，在文件界面下载了一个 PDF，然后就打开了这个界面，
+  // 没有返回按钮也退出不了」，v1.86.58)。新开的窗口也拿不到 App 里登录的 cookie (各自一份)。这时在 App 里取下来 (带着登录)，
+  // 弹一下「下载好了」，点「保存 / 分享」调出系统的分享 (存储到文件、用别的 App 打开、隔空投送)，一直在 SSH-WEB 里。别的照旧直接下载
+  const iosApp = (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+    && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
+  async function downloadUrl(url, name) {
+    if (!iosApp) {
+      const a = document.createElement('a');
+      a.href = url; a.download = '';
+      document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
+    const fail = (why) => dialog('下载失败', `<p>${esc(name)}：${esc(why)}</p>`, [{ label: '知道了', value: 1, cancel: true }]);
+    if (active) fontToast(active, `正在下载 ${name}…`, 2500);
+    let file;
+    try {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `HTTP ${r.status}`);
+      const cd = r.headers.get('content-disposition') || '';
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="([^"]+)"/i.exec(cd);
+      const fn = m ? decodeURIComponent(m[1]) : name; // 文件夹是打包的 名字.tar.gz
+      const blob = await r.blob();
+      // 下载接口给的是 application/octet-stream：按扩展名补上类型，分享里才有「在"预览"中打开」、用对的 App 打开
+      const ext = (/\.([a-z0-9]+)$/i.exec(fn)?.[1] || '').toLowerCase();
+      const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml',
+        txt: 'text/plain', log: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json', zip: 'application/zip', gz: 'application/gzip',
+        mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', m4a: 'audio/mp4', doc: 'application/msword', xls: 'application/vnd.ms-excel',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+      const type = blob.type && blob.type !== 'application/octet-stream' ? blob.type : MIME[ext] || 'application/octet-stream';
+      file = new File([blob], fn, { type });
+    } catch (e) { fail(e.message); return; }
+    if (!navigator.canShare?.({ files: [file] })) { fail('这台设备不能从网页 App 保存文件，请在 Safari 里打开 SSH-WEB 再下载'); return; }
+    const kb = file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB`;
+    const r = await dialog('下载好了', `<p><b>${esc(file.name)}</b> · ${kb}</p><p>点「保存 / 分享」，可以选「存储到文件」，或者用别的 App 打开。</p>`,
+      [{ label: '取消', value: 0, cancel: true }, { label: '保存 / 分享', value: 1, cls: 'primary' }], 'download');
+    if (r.value === 1) navigator.share({ files: [file] }).catch(() => {}); // 点按钮这一下里调 (iOS 要用户点了才给分享)
+  }
+
   // ------------------------------------------------------------ SFTP 文件管理
   const fmtSize = (n) => {
     if (n < 1024) return n + ' B';

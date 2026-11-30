@@ -81,14 +81,11 @@
   // 对话模式 (v1.86.0，见 67-chat.js) 里各 Agent 不一样的：busy = 屏幕上在干活的那一行 (Claude Code 的「✽ Spinning… (12s · ↓ 1.2k tokens)」)，
   // 对话最下面「正在…」后面写它；没写的 Agent 写钩子报的在做什么 / 「运行中」。
   // v1.86.1 起输入用下方输入栏 (同 CLI 模式)，不再列斜杠命令、没有停止按钮；v1.86.2 起去掉顶上那条 (Agent 名字、模式)
-  // mode：屏幕最下面几行里的模式 (Claude Code「⏵⏵ auto mode on」「⏸ manual mode on」)，写在对话最下面那一行的右边
-  const CLAUDE_MODES = { 'auto mode': '自动', 'manual mode': '手动确认', 'accept edits': '自动改文件', 'plan mode': '计划', 'bypass permissions': '不用确认', 'default mode': '默认' };
+  // (以前还有 mode：认屏幕最下面的模式写在对话最下面那一行的右边，v1.86.51 那个小块去掉了，v1.86.58 认的也删了)
   const CHAT_AGENTS = {
     claude: {
       // 也认 /compact 压缩时的「✶ Compacting conversation… (3s)」(两个词，2.1.332 / 2.1.319 实测；斜杠命令不报钩子，见 67-chat.js 的 chatCompacting)
       busy: /^\s*[·✢✳✶✻✽*]\s+(\S+….*|Compacting conversation….*)$/m,
-      // agy 画成「►► bypass permissions on」(项目负责人 2026-11-28 截图，Windows 主机)
-      mode: (t) => { const m = /(⏵⏵|►►|⏸)\s+([a-z ]+?) on\b/i.exec(t); return m ? CLAUDE_MODES[m[2].toLowerCase()] || m[2] : ''; },
       // 正在写的回复 (还没记进会话文件)：输入框上面那一段「● …」(下面的行缩进两格)；「● Bash(…)」这种是工具，不算 (见 67-chat.js 的 chatScan)
       stream: (rows, cols) => {
         let top = -1;

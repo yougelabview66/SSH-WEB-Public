@@ -468,19 +468,21 @@
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
-    // 按下时已经选着的那段不再复制 (选完以后点折叠、按钮不会又复制一遍)。按钮上的字 (复制、展开全部…) 选不进来 (style.css 的 user-select)
+    // 只认选字的动作 (拖着选、双击选词、三击选一段)：单纯点一下不复制 (选完以后点折叠、按钮不会又复制一遍)；再选同一段照样复制
+    // (v1.86.58；v1.86.48 ~ 1.86.57 是按下时已经选着的那段不复制，重新选同一段想再复制一次不行)。按钮上的字 (复制、展开全部…) 选不进来 (style.css 的 user-select)
     if (!isTouch) {
-      let pressed = false, before = '';
-      el.addEventListener('mousedown', (e) => { if (e.button === 0) { pressed = true; before = getSelection()?.toString() || ''; } }, true);
+      let pressed = false, downX = 0, downY = 0, clicks = 0;
+      el.addEventListener('mousedown', (e) => { if (e.button === 0) { pressed = true; downX = e.clientX; downY = e.clientY; clicks = e.detail; } }, true);
       const onUp = (e) => {
         if (!el.isConnected && s.chatEl !== el) return window.removeEventListener('mouseup', onUp, true); // 对话那块换掉了 (换了 Agent)：摘掉
         if (!pressed || e.button !== 0) return;
         pressed = false;
+        if (clicks < 2 && Math.hypot(e.clientX - downX, e.clientY - downY) < 4) return; // 单纯点一下
         setTimeout(async () => { // 等浏览器把选区定下来
           const sel = getSelection(), node = (n) => (n?.nodeType === 3 ? n.parentElement : n);
           if (s.closed || !sel?.rangeCount || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode) || node(sel.anchorNode)?.closest('.ch-find, input, textarea')) return;
           const text = sel.toString();
-          if (!text.trim() || text === before) return;
+          if (!text.trim()) return;
           const range = sel.getRangeAt(0).cloneRange();
           const ok = await copyText(text);
           if (!sel.rangeCount || sel.isCollapsed) { sel.removeAllRanges(); sel.addRange(range); } // HTTP 下借临时文本框复制会清掉选区：选回来
@@ -711,7 +713,8 @@
     return Array.isArray(im) ? `<div class="ch-imgs">${im.map((u) => `<img src="${esc(u)}" alt="" data-a="imgbig">`).join('')}</div>`
       : it.img ? (it.ref ? `<button type="button" class="ch-img ch-imgbtn" data-a="img">🖼 ${it.img} 张图片 · ${im === 'loading' ? '正在读…' : im === 'error' ? '读不出来，再点一下' : '点开看'}</button>` : `<div class="ch-img">🖼 ${it.img} 张图片</div>`) : '';
   }
-  const chatTok = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${(n / 1000).toFixed(n < 1e5 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`);
+  // 1.0k ~ 99.9k 带一位小数，100k ~ 999k 整数，再大 1.0M …；按四舍五入以后的看 (以前 99,999 写成「100.0k」、999,999 写成「1000k」，v1.86.58)
+  const chatTok = (n) => (n < 1000 ? String(n) : n < 99950 ? `${(n / 1000).toFixed(1)}k` : n < 999500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
   const chatDur = (ms) => (ms < 60000 ? `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} 秒` : `${Math.floor(ms / 60000)} 分 ${Math.round((ms % 60000) / 1000)} 秒`);
   function chatDiffCount(diff) {
     let a = 0, d = 0;
@@ -1274,9 +1277,14 @@
     // (项目负责人 2026-11-30 截图「agy 调整思考等级没有出现选项」：标题「Set Effort」、线上 ●───●───◉───○ (◉ 是现在的)、下面 low medium high xhigh)
     const h = rows.findLastIndex((r) => /←\/→ to adjust/i.test(r) || /Keyboard:.*[←<‹]\s*\/\s*[→>›].*\benter\b/i.test(r));
     if (h < 0) return null;
-    // 上面有指着的一项 (❯ / >)：是列表界面 (agy 的 /model「Switch Model」下面也有一条思考等级的滑块，提示「↑/↓ Navigate  ←/→ Effort」)，按列表认 (chatChoice)。
-    // 往上找到长横线为止 (Claude Code 的 /effort 上面是打的「❯ /effort」和一条横线，那个不算)
-    for (let i = h - 1; i >= Math.max(0, h - 24); i--) { if (/^\s*[─━]{20,}\s*$/.test(rows[i])) break; if (/^\s*[❯›>]\s+\S/.test(rows[i])) return null; }
+    // agy 的提示写着有哪些键：带「↑/↓ Navigate」的是列表 (/model 下面也有一条思考等级滑块)，按列表认；不带的是滑块 (/effort)。
+    // 不往上找「> 」指着的一项：上面的对话里也可能有「> 」开头的行，以前会把滑块当成列表、按钮上是对话 (v1.86.58)
+    if (/^\s*Keyboard:/i.test(rows[h])) {
+      if (/[↑↓]\s*\/\s*[↑↓]|\bNavigate\b/i.test(rows[h])) return null;
+    } else {
+      // Claude Code 的：上面有指着的一项 (❯ / >) 是列表界面，按列表认 (chatChoice)；往上找到长横线为止 (/effort 上面是打的「❯ /effort」和一条横线，那个不算)
+      for (let i = h - 1; i >= Math.max(0, h - 24); i--) { if (/^\s*[─━]{20,}\s*$/.test(rows[i])) break; if (/^\s*[❯›>]\s+\S/.test(rows[i])) return null; }
+    }
     for (let i = h - 1; i >= Math.max(0, h - 8); i--) {
       // 行首连着的几个等级 (终端宽时后面还有「Tab to toggle」(Ultracode 的开关)，不算)
       const words = [];

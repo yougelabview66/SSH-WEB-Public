@@ -111,7 +111,7 @@ function draw(st) {
     for (let x = ctr[0]; x <= ctr.at(-1); x++) tr[x] = '─';
     ctr.forEach((x, i) => { tr[x] = i < effCur ? '●' : i === effCur ? '◉' : '○'; });
     tr[0] = '◂'; tr[41] = '▸';
-    bottom.push('Set Effort', '', tr.join(''), lv.join('').trimEnd(), '  Deeper reasoning for complex problems – slower but stronger  (current)', '', 'Keyboard: ←/→ Effort  enter Select  esc Go Back');
+    bottom.push('> 之前说的一句话 (上面的对话里「> 」开头的行，不能当成列表)', '', 'Set Effort', '', tr.join(''), lv.join('').trimEnd(), '  Deeper reasoning for complex problems – slower but stronger  (current)', '', 'Keyboard: ←/→ Effort  enter Select  esc Go Back');
   } else if (askOn) {
     const o = (i, t) => `${askCur === i ? '❯' : ' '} ${t}`;
     bottom.push('─'.repeat(cols), '←  ☒ 数据库  ☐ 功能  ✔ Submit  →', '', '要哪些功能？', '', o(0, `1. [${askChk[0] ? '✔' : ' '}] 登录`), '         账号密码', o(1, `2. [${askChk[1] ? '✔' : ' '}] 导出`), '         CSV', o(2, `3. [${askChk[2] ? '✔' : ' '}] 通知`), '         推送',
@@ -323,9 +323,13 @@ run(async () => {
     await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 选着字点折叠
     await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 收回去
     const sc2 = await p.evaluate(() => window.__copied);
+    // 再三击同一段：照样复制 (只认选字的动作，不看是不是刚才那段；v1.86.58)
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-items .ch-text:not(.in-proc) .ch-abubble p', { hasText: '完成了' }).last().click({ clickCount: 3 }); await wait(300);
+    const sc3 = await p.evaluate(() => window.__copied);
     const codeSel = await p.evaluate(() => { const pre = [...document.querySelectorAll('.term.active .ch-abubble pre')].at(-1); const r = document.createRange(); r.selectNodeContents(pre); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); const t = sl.toString(); sl.removeAllRanges(); return t; });
-    ok(/完成了/.test(sc1.copied || '') && /已复制 \d+ 个字符/.test(sc1.toast) && sc2 === undefined && !/复制/.test(codeSel),
-      `${who}：对话里选中文字松开就复制、提示已复制；之后点折叠不再复制；代码块右上角「复制」两个字选不进来: ${JSON.stringify({ sc1, sc2, codeSel })}`);
+    ok(/完成了/.test(sc1.copied || '') && /已复制 \d+ 个字符/.test(sc1.toast) && sc2 === undefined && /完成了/.test(sc3 || '') && !/复制/.test(codeSel),
+      `${who}：对话里选中文字松开就复制、提示已复制；之后点折叠不再复制；再选同一段照样复制；代码块右上角「复制」两个字选不进来: ${JSON.stringify({ sc1, sc2, sc3, codeSel })}`);
     await p.evaluate(() => getSelection().removeAllRanges());
     // 电脑上复制按钮平时看不见，鼠标移到那条消息上才出来 (项目负责人 2026-11-30「快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)；位置一直留着
     await p.evaluate(() => document.querySelectorAll('.term.active .ch-ucopy.done').forEach((b) => b.classList.remove('done'))); // 刚点过的 ✓ 不等它自己变回去 (不多耽误时间，后面的按时间算)
@@ -959,6 +963,9 @@ run(async () => {
     exitT = false; ptr = '❯'; statusL = []; redraw(); await wait(500);
     // 斜杠命令在跑 (/compact 压缩上下文：屏幕上转着「Compacting conversation…」，不报钩子，服务端不知道在跑)：对话最下面照样转圈、写在干什么
     // (项目负责人 2026-11-29「在执行 / 命令的时候，界面没显示，cli 有显示」)
+    // 先确定它闲着 (前面「在干活时发的先写排队中」报了 UserPromptSubmit 没报 Stop，服务端有时还当它在跑，做完了也一直写「运行中」，偶发)
+    emit({ hook_event_name: 'Stop' });
+    await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 6000).catch(() => {});
     compacting = true; redraw();
     await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
     const cbz = await p.evaluate(() => ({ spin: !!document.querySelector('.term.active .ch-busy .ch-spin'), t: document.querySelector('.term.active .ch-busy-t')?.textContent || '' }));
@@ -1140,6 +1147,12 @@ run(async () => {
     await waitFor(p, () => !!document.querySelector('.term.active .ch-timg img'), null, 5000).catch(() => {});
     const timg = await p.evaluate(() => (document.querySelector('.term.active .ch-timg img')?.getAttribute('src') || '').slice(0, 22));
     ok(tb && /🖼 1 张图片 · 点开看/.test(tb.t) && tb.name === '读文件' && timg === 'data:image/png;base64,', `${who}：工具结果里的图片：工具那一行下面写几张图片，点开从主机读出来显示: ${JSON.stringify({ tb, timg })}`);
+
+    // 用量的数在临界处写得对 (v1.86.58：以前 99,999 写成「100.0k」、999,999 写成「1000k」)
+    add(U('数大一点的一轮'), A([{ type: 'text', text: '好了' }], USE(99999, 999999)), D(2000));
+    await waitFor(p, () => /上下文 1\.0M/.test([...document.querySelectorAll('.term.active .ch-done')].at(-1)?.textContent || ''), null, 5000).catch(() => {});
+    const bigDone = (await texts(p, '.term.active .ch-done')).at(-1) || '';
+    ok(/↓ 100k tokens · 上下文 1\.0M/.test(bigDone), `${who}：用量 99,999 写成 100k、999,999 写成 1.0M: ${JSON.stringify(bigDone)}`);
 
     // Agent 退出：显示终端，左下角「看刚才的对话」
     up = false; redraw(); // 退出了：回到 shell 提示符

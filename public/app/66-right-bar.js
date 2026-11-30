@@ -302,12 +302,7 @@
     const s = rb.s;
     addRecent(s, rel);
     const full = abs(s, rel);
-    openPreview(s, full, size || 0, (p) => {
-      const a = document.createElement('a');
-      a.href = `/api/sftp/${s.sid}/download?path=${encodeURIComponent(p)}`;
-      a.download = '';
-      document.body.appendChild(a); a.click(); a.remove();
-    });
+    openPreview(s, full, size || 0, (p) => downloadUrl(`/api/sftp/${s.sid}/download?path=${encodeURIComponent(p)}`, p.split('/').pop() || p));
   }
 
   // 「⋯」：一个文件能做的事
@@ -331,7 +326,7 @@
       if (m === 'pv') pfPreview(rel, +row.dataset.size);
       else if (m === 'agent') { if (!inputLocked(s)) { insertPaths(s, [winPath(full)]); if (isTouch) setRbState('closed'); } }
       else if (m === 'copy') await copyText(winPath(full));
-      else if (m === 'dl') { const a = document.createElement('a'); a.href = `/api/sftp/${s.sid}/download?path=${encodeURIComponent(full)}`; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }
+      else if (m === 'dl') downloadUrl(`/api/sftp/${s.sid}/download?path=${encodeURIComponent(full)}`, full.split('/').pop() || full); // iPhone 主屏幕 App 里不跳走 (见 20-dialog-sftp.js)
       else if (m === 'diff') { setRbTab('git'); gpOpenFile(changed); }
     });
   }
