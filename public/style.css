@@ -1105,6 +1105,16 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-ucopy.done { opacity: 1; color: var(--accent); }
 .ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */
 .ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
+/* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
+   (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。手机、平板没有悬停，照旧一直淡淡地显示 */
+@media (hover: hover) {
+  .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
+  .ch-user:hover .ch-ucopy, .ch-text:hover .ch-tact .ch-ucopy, .ch-ucopy:focus-visible { opacity: .7; }
+  .ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
+}
+/* 还没进对话记录的「已发送」「排队中」「正在发送…」：写在气泡左边 (见 67-chat.js 的 chatRefreshLive)，气泡和正式那条一样高 (v1.86.44) */
+.ch-ustate { flex-shrink: 0; align-self: flex-end; margin-bottom: 6px; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); white-space: nowrap; }
+.ch-user.queued .ch-ustate { align-self: center; margin-bottom: 0; }
 .ch-item.in-proc .ch-tact { display: none; } /* 执行过程里的说明不要 */
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
@@ -1226,7 +1236,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-cmd-chip { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--panel2); font-family: ui-monospace, Menlo, Consolas, monospace; }
 .ch-done { text-align: left; margin-top: 2px; }
 /* 正在干活、要你选的 */
-.ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(13px * var(--chat-k, 1)); margin: 10px 0; }
+/* 干活中那一行：Agent 开着就一直有、高度一直一样 (闲着空着或者只有模式；最低 = 模式那个小块的高度；字太长不换行、末尾省略) —— v1.86.44 以前闲着时间距 4px、
+   没模式时整行没有，一发消息开始干活就变高 / 冒出来，下面的跳一下 (项目负责人「这两个执行状态显示条，高度没有固定」) */
+.ch-busy { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: calc(13px * var(--chat-k, 1)); margin: 10px 0; min-height: calc(18px * var(--chat-k, 1) + 2px); }
+.ch-busy-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-busy .ch-mode { margin-left: auto; font-size: calc(12px * var(--chat-k, 1)); padding: 1px 8px; border-radius: 999px; background: var(--panel2); white-space: nowrap; }
 .ch-busy .ch-mode:empty { display: none; }
 /* 状态栏 (终端里 Agent 输入框下面那几行，照终端的颜色，见 67-chat.js 的 chatStatusSync)：对话最下面、按键栏 / 下方输入栏上面。
@@ -1239,7 +1252,6 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-status.stale > * { opacity: .55; } /* Agent 退出了 / 连接断了：留着上一次的，调淡 */
 .ch-status.fold > :not(:first-child) { display: none; }
 .ch-status.fold > :first-child::after { content: ' …'; opacity: .6; }
-.ch-busy.idle { margin: 4px 0; }
 /* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
 .ch-item.proc-hide { display: none; }
 .ch-proc { margin: 6px 0 4px; }

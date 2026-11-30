@@ -288,6 +288,18 @@ run(async () => {
     await p.locator('.term.active .ch-items .ch-user .ch-ucopy').last().click(); await wait(300);
     const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
     ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
+    // 电脑上复制按钮平时看不见，鼠标移到那条消息上才出来 (项目负责人 2026-11-30「快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)；位置一直留着
+    await p.evaluate(() => document.querySelectorAll('.term.active .ch-ucopy.done').forEach((b) => b.classList.remove('done'))); // 刚点过的 ✓ 不等它自己变回去 (不多耽误时间，后面的按时间算)
+    await p.mouse.move(5, 5); await wait(150);
+    const opOf = () => p.evaluate(() => { const u = [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1), a = [...document.querySelectorAll('.term.active .ch-items .ch-text:not(.in-proc) .ch-tact .ch-ucopy')].at(-1);
+      return { u: getComputedStyle(u).opacity, a: a ? getComputedStyle(a).opacity : null, uw: Math.round(u.getBoundingClientRect().width) }; });
+    const opAway = await opOf();
+    await p.locator('.term.active .ch-items .ch-user .ch-bubble').last().hover(); await wait(150);
+    const opU = await opOf();
+    await p.locator('.term.active .ch-items .ch-text:not(.in-proc) .ch-abubble').last().hover(); await wait(150);
+    const opA = await opOf();
+    ok(opAway.u === '0' && opAway.a === '0' && opAway.uw > 0 && +opU.u > 0.5 && opU.a === '0' && +opA.a > 0.5 && opA.u === '0',
+      `${who}：复制按钮鼠标不在时看不见 (位置留着)，移到你说的话 / 回复的气泡上才出来: ${JSON.stringify({ opAway, opU, opA })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     // 字的颜色和终端一样；底色浅色参考 Claude 桌面版 #faf9f5 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)，深色纯黑 (「深色的背景色好丑」)，状态栏一样
     const colOf = () => p.evaluate(() => {
@@ -434,11 +446,15 @@ run(async () => {
     await p.keyboard.type('hello chat'); await p.keyboard.press('Enter'); await wait(800);
     ok(got.startsWith('hello chat') && got.endsWith('\r'), `${who}：下方输入框回车：字和回车打进了终端: ${JSON.stringify(got)}`);
     ok(await p.locator('.term.active .ch-user.pending').count() === 1 && await p.locator('#dInput').inputValue() === '', `${who}：发出去后输入框清空、对话里先显示一条还没进对话记录的`);
-    const pb = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-user.pending .ch-bubble'), c = getComputedStyle(b); return { op: c.opacity, fg: c.color, bg: c.backgroundColor }; });
+    const pb = await p.evaluate(() => { const b = document.querySelector('.term.active .ch-user.pending .ch-bubble'), c = getComputedStyle(b);
+      return { op: c.opacity, fg: c.color, bg: c.backgroundColor, h: Math.round(b.getBoundingClientRect().height), text: b.textContent, st: document.querySelector('.term.active .ch-user.pending .ch-ustate')?.textContent }; });
     ok(pb.op === '1' && pb.fg === bub.fg && pb.bg !== bub.bg, `${who}：还没进对话记录的：字不调淡 (以前整个调淡看不清)，只是底色深一点: ${JSON.stringify(pb)}`);
     add(U('hello chat'));
     await waitFor(p, () => !document.querySelector('.term.active .ch-user.pending'), null, 5000).catch(() => {});
     ok(!(await p.locator('.term.active .ch-user.pending').count()) && (await texts(p, '.term.active .ch-items .ch-user .ch-bubble')).at(-1) === 'hello chat', `${who}：进了对话记录以后换成正常的一条`);
+    // 「已发送」写在气泡左边、不在气泡里：进了对话记录以后气泡一样高 (项目负责人 2026-11-30「刚开始发的时候显示发送的文字跟已发送，然后高度变低成显示发送的文字，这可能也造成界面闪烁」)
+    const fbH = await p.evaluate(() => Math.round([...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1).getBoundingClientRect().height));
+    ok(pb.st === '已发送' && pb.text === 'hello chat' && pb.h === fbH, `${who}：「已发送」写在气泡外面，进了对话记录以后气泡高度不变: ${JSON.stringify({ pb, fbH })}`);
 
     // 发的话被 Agent 改了写法 (图片路径换成 [Image #1])：照样对上，「已发送」那条去掉，不重复显示
     await p.locator('#dInput').click(); await p.keyboard.type('看看 /tmp/shot.png 这张图'); await p.keyboard.press('Enter'); await wait(600);
@@ -452,8 +468,14 @@ run(async () => {
     const im = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-imgs img')].map((x) => x.getAttribute('src')));
     ok(im.length === 1 && im[0] === 'data:image/png;base64,AA==', `${who}：点开看图片：读出来显示在气泡里: ${JSON.stringify(im)}`);
     // 在干活：状态、正在干什么 (终端里的状态行)、停止按钮 = Esc
+    // 干活中那一行：Agent 开着就一直有，闲着和干活时高度、间距一样 (项目负责人 2026-11-30「这两个执行状态显示条，高度没有固定，刚发送消息执行之后，高度有变化」)
+    const bzBox = () => p.evaluate(() => { const b = document.querySelector('.term.active .ch-busy'); if (!b) return null; const c = getComputedStyle(b);
+      return { h: b.getBoundingClientRect().height.toFixed(1), m: c.marginTop + '/' + c.marginBottom, spin: !!b.querySelector('.ch-spin') }; });
+    const bzIdle = await bzBox();
     busy = true; redraw();
     emit({ hook_event_name: 'UserPromptSubmit', prompt: 'hello chat' }); await wait(1200);
+    const bzRun = await bzBox();
+    ok(bzIdle && bzRun && !bzIdle.spin && bzRun.spin && bzIdle.h === bzRun.h && bzIdle.m === bzRun.m, `${who}：干活中那一行闲着时也在，开始干活高度、间距不变: ${JSON.stringify({ bzIdle, bzRun })}`);
     ok(/运行中 · 3 秒/.test(await p.locator('.term.active .ch-busy').textContent().catch(() => '')), `${who}：在干活：最下面写终端状态行里的 (中文)`);
     // 那一行每秒在变：只换字，不整块重画 (以前每次都重画、拉到底，回弹时掉帧)
     await p.evaluate(() => { document.querySelector('.term.active .ch-busy').dataset.mark = '1'; });
@@ -641,18 +663,22 @@ run(async () => {
     ok(!(await p.locator('.term.active .ch-live .ch-tool.pending').count()) && !/正在执行你的命令/.test(await p.locator('.term.active .ch-busy-t').textContent().catch(() => '')), `${who}：「!」命令记进会话文件了：跑着的那行换成正式的 (「! echo」和记下来的「echo」也对得上)`);
     // 排队的话：在干活时又发了一句 → 先写「排队中」；Claude Code 记了排队 (queue-operation enqueue) → 换成排队那条，带「立即发送」(= Ctrl+X Ctrl+S)；
     // 轮到它 (dequeue + 你说的话) → 排队那条去掉，换成正常的一条
+    // 先确定它在干活 (以前靠前面 UserPromptSubmit 之后还没过几秒，前面多等一会儿服务端就当它做完了)
+    emit({ hook_event_name: 'UserPromptSubmit', prompt: 'hello chat' });
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
     await p.locator('#dInput').click(); await p.keyboard.type('排队的话'); await p.keyboard.press('Enter'); await wait(600);
-    ok(/排队中/.test(await p.locator('.term.active .ch-user.pending').last().textContent().catch(() => '')), `${who}：在干活时发的：对话里先写排队中`);
+    const qp = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-user.pending')].map((x) => x.textContent));
+    ok(qp.some((t) => /排队中/.test(t)), `${who}：在干活时发的：对话里先写排队中: ${JSON.stringify(qp)}`);
     add(J({ type: 'queue-operation', operation: 'enqueue', timestamp: '2026-11-28T00:00:01.000Z', sessionId: SID, content: '排队的话' }));
     await waitFor(p, () => !!document.querySelector('.term.active .ch-user.queued [data-a=sendnow]'), null, 5000).catch(() => {});
     const qv = await p.evaluate(() => {
       const q = document.querySelector('.term.active .ch-user.queued'), b = q?.querySelector('.ch-bubble'), i = q?.querySelector('.ch-sendnow');
       const sent = document.querySelector('.term.active .ch-items .ch-user .ch-bubble');
       return q && { n: document.querySelectorAll('.term.active .ch-user.queued').length, text: b.textContent, same: getComputedStyle(b).borderStyle === getComputedStyle(sent).borderStyle && getComputedStyle(b).borderRadius === getComputedStyle(sent).borderRadius,
-        right: i && i.getBoundingClientRect().left >= b.getBoundingClientRect().right - 1, w: i && Math.round(i.getBoundingClientRect().width) };
+        right: i && i.getBoundingClientRect().left >= b.getBoundingClientRect().right - 1, w: i && Math.round(i.getBoundingClientRect().width), st: q.querySelector('.ch-ustate')?.textContent };
     });
-    ok(qv && qv.n === 1 && /^排队的话\s*排队中$/.test(qv.text) && qv.same && qv.right && qv.w <= 30 && await p.locator('.term.active .ch-user.pending').count() === 1,
-      `${who}：Claude Code 记了排队：同发的话一样的气泡写着排队中，气泡右边一个立即发送的小图标 (不是大按钮): ${JSON.stringify(qv)}`);
+    ok(qv && qv.n === 1 && qv.text === '排队的话' && qv.st === '排队中' && qv.same && qv.right && qv.w <= 30 && await p.locator('.term.active .ch-user.pending').count() === 1,
+      `${who}：Claude Code 记了排队：同发的话一样的气泡、左边写着排队中，气泡右边一个立即发送的小图标 (不是大按钮): ${JSON.stringify(qv)}`);
     got = ''; await p.locator('.term.active .ch-user.queued [data-a=sendnow]').click(); await wait(300);
     ok(got === '\x18\x13' && /正在发送/.test(await p.locator('.term.active .ch-user.queued').textContent()), `${who}：点立即发送 = Ctrl+X Ctrl+S: ${JSON.stringify(got)}`);
     add(J({ type: 'queue-operation', operation: 'dequeue', timestamp: '2026-11-28T00:00:02.000Z', sessionId: SID }), U('排队的话'));
@@ -1045,6 +1071,9 @@ run(async () => {
     const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize),
       reply: parseFloat(getComputedStyle([...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble')].at(-1) || document.body).fontSize), term: +document.getElementById('fontLabel').textContent }));
     ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01 && Math.abs(mf.reply - (mf.term + 1)) < 0.01, `${who}：对话的字 (回复气泡里的也是) 比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
+    // 手机没有鼠标悬停：复制按钮照旧一直显示 (电脑上才是移上去才出来)
+    const mop = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].slice(-1).map((b) => getComputedStyle(b).opacity));
+    ok(mop.length === 1 && +mop[0] > 0.5, `${who}：手机上复制按钮一直显示 (没有悬停): ${JSON.stringify(mop)}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';

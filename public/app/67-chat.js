@@ -780,14 +780,16 @@
     let h = '';
     for (const p of c?.pending || []) {
       if (p.bash) { h += `<div class="ch-item ch-tool st-run mine pending"><div class="ch-row"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-name">你执行的命令</span><span class="ch-sum mono">${esc(p.bash)}</span><span class="ch-bt" data-at="${p.at}"></span></div></div>`; continue; }
-      h += `<div class="ch-item ch-user pending">${CH_UCOPY}<div class="ch-bubble">${esc(p.t)}<div class="ch-img">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</div></div></div>`;
+      // 「已发送」这些小字写在气泡左边、不在气泡里：气泡和进了对话记录后正式那条一样高 (以前写在气泡里多一行，进来以后矮 20 多 px，界面跳一下；
+      // 项目负责人 2026-11-30「发送出去的消息气泡，刚开始发的时候显示发送的文字跟已发送，然后高度变低成显示发送的文字，这可能也造成界面闪烁」，v1.86.44)
+      h += `<div class="ch-item ch-user pending">${CH_UCOPY}<span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div></div>`;
     }
     const bashP = (c?.pending || []).find((p) => p.bash);
     // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
     // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
     // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
     for (const q of c?.conv?.live ? c.queue.values() : []) {
-      h += `<div class="ch-item ch-user pending queued">${CH_UCOPY}<div class="ch-bubble">${esc(q.t)}<div class="ch-img">${q.sending ? '正在发送…' : '排队中'}</div></div>`
+      h += `<div class="ch-item ch-user pending queued">${CH_UCOPY}<span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div>`
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
@@ -808,7 +810,9 @@
       h += `<div class="ch-todolive"><div class="ch-todolive-h">待办 ${n} / ${todos.length}</div>${todos.map((x) => `<div class="td ${/^(completed|in_progress)$/.test(x.s) ? x.s : 'pending'}"><span class="tdi">${x.s === 'completed' ? '☑' : x.s === 'in_progress' ? '◐' : '☐'}</span>${esc(x.t)}</div>`).join('')}</div>`;
     }
     const mode = c?.conv?.live && !(s.chatStatusHtml && !chatStatusFold()) ? s.chatModeText || '' : '';
-    if (busy || mode) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
+    // Agent 开着就一直有这一行 (闲着、没有模式要写时空着)，高度、上下间距一直一样：以前闲着时间距小一半、没模式时整行没有，
+    // 一发消息开始干活这行冒出来 / 变高，下面的往下跳 (项目负责人 2026-11-30「这两个执行状态显示条，高度没有固定，刚发送消息执行之后，高度有变化，造成界面闪烁」，v1.86.44)
+    if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
     if (cmdMode?.s === s && c?.conv?.live) {
@@ -1389,7 +1393,7 @@
       fontToast(s, ok ? '已复制' : '复制失败', 1000);
       clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = CH_ICON_COPY; b.classList.remove('done'); }, 1200);
     }
-    else if (a === 'ucopy') { // 你说的话左边的复制：复制这句原话 (不带下面「已发送」「🖼 图片」这些小字)
+    else if (a === 'ucopy') { // 你说的话左边的复制：复制这句原话 (不带「已发送」「🖼 图片」这些小字)
       const bub = b.parentElement?.querySelector('.ch-bubble');
       const t = bub ? [...bub.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('') : '';
       const ok = t && await copyText(t);
