@@ -8,6 +8,26 @@ const pendingChecks = []; // 要等的 (异步的检查)
 const lines = (...a) => a.map(J).join('\n') + '\n';
 const by = (items, id) => items.filter((x) => x.id === id).pop();
 
+// ---- Claude Code：它自己排进去的通知 (后台任务做完的 <task-notification>、子 Agent 交回来的 <agent-message>) 不显示成排队的话 (v1.86.55，
+// 项目负责人「会话模式下有时候会自动出现一个发送消息的的气泡，里面内容是 xml 格式的」)；照样占着排队的位置，dequeue 先进先出对得上
+{
+  const A = require('../lib/agents/claude').chat;
+  const Q = (op, content, ts) => ({ type: 'queue-operation', operation: op, timestamp: ts, sessionId: 'S7', ...(content != null && { content }) });
+  const items = A.parse(lines(
+    Q('enqueue', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>', 'T1'),
+    Q('enqueue', '<agent-message from="a43f">\n[Subagent hand-back] …\n</agent-message>', 'T2'),
+    Q('enqueue', '你好，帮我看一下', 'T3'),
+    Q('dequeue', null, 'T4'), // 拿走最早的 (通知)：你说的那句还在
+    Q('dequeue', null, 'T5'),
+  ), {});
+  const q = items.filter((x) => x.k === 'queue');
+  ok(!q.some((x) => /task-notification|agent-message/.test(x.t)) && q.length === 1 && q[0].t === '你好，帮我看一下' && !q[0].gone, 'Claude：它自己排进去的通知 (task-notification、agent-message) 不显示成排队的话，dequeue 先拿走通知、你说的那句还在: ' + J(q));
+  const more = A.parse(lines(Q('enqueue', '<task-notification>x</task-notification>', 'U1'), Q('enqueue', '第二句', 'U2'), Q('dequeue', null, 'U3'), Q('dequeue', null, 'U4')), {});
+  const gone = more.filter((x) => x.k === 'queue' && x.gone);
+  ok(gone.length === 1 && gone[0].t === '第二句', 'Claude：轮到你说的那句时才把它去掉 (通知的去掉不发): ' + J(gone));
+  ok(A.parse(lines(Q('enqueue', '<div>贴了一段 HTML</div>', 'V1')), {}).some((x) => x.k === 'queue' && /贴了一段/.test(x.t)), 'Claude：你说的话以普通 HTML 标签开头照样显示 (只认带连字符的标签)');
+}
+
 // ---- Claude Code：工具结果里的图片、这一轮的用量 (v1.86.46，项目负责人 2026-11-30 挑的，借鉴 OpenMausBot：截图折进对话、每次运行写用时和用量)
 {
   const A = require('../lib/agents/claude').chat;

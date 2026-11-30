@@ -992,7 +992,7 @@ run(async () => {
       `${who}：显示着对话时连按两下 Alt：没有动作 (还是对话、光标还在下方输入框)`);
     ok(/Alt\+Z/.test(await p.locator('#dInput').getAttribute('placeholder')), `${who}：显示着对话时输入框的提示写 Alt+Z (不写连按两下 Alt)`);
     // Alt+Z：在 CLI 模式和对话模式之间切换 (同「⋯ 更多 → 对话模式」，记在这台设备上；项目负责人「增加快捷键 alt+z 是直接在 cli 跟对话模式切换」)
-    // 切了以后 2.5 秒里每 30ms 记一下显示的是对话 (c) 还是终端 (t)：不能切过去又跳回来 (项目负责人「alt+z 切换 cli 跟对话模式的，好像有时候会切换失败又跳回之前的模式了」)
+    // 切了以后 2.5 秒里每 30ms 记一下显示的是对话 (c) 还是终端 (t)，先记 60ms 再按 (不然有时按键先到、只记到切过去以后的)：不能切过去又跳回来 (项目负责人「alt+z 切换 cli 跟对话模式的，好像有时候会切换失败又跳回之前的模式了」)
     // 换上来的那边淡入 (Alt+Z 换模式的动画，项目负责人「alt+z 切换的时候能加上动画效果吗？」)：记下看到过 ch-swapin 的那边 (大写)
     let anims = '';
     const flips = () => p.evaluate(() => new Promise((res) => { const seen = []; let an = ''; const t0 = performance.now(); const tick = () => {
@@ -1003,13 +1003,13 @@ run(async () => {
       const tt = document.querySelector('.term.active .font-toast:not(.hidden)')?.textContent; if (tt && !window.__azToast) window.__azToast = tt;
       if (performance.now() - t0 < 2500) setTimeout(tick, 15); else res([seen.join(''), an]); }; tick(); })).then(([q, a]) => { anims += a + '|'; return q; });
     await p.evaluate(() => { window.__azToast = ''; });
-    got = ''; const fl1 = flips(); await p.keyboard.press('Alt+z'); const seq1 = await fl1; await wait(100);
+    got = ''; const fl1 = flips(); await wait(60); await p.keyboard.press('Alt+z'); const seq1 = await fl1; await wait(100);
     const az1 = { term: await shown(p, '.term.active .term-box'), chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')),
       menu: await p.evaluate(() => document.getElementById('btnChat')?.classList.contains('on')), toast: await p.evaluate(() => window.__azToast || ''), sent: got, resized: wc > wc0 };
-    const fl2 = flips(); await p.keyboard.press('Alt+z'); const seq2 = await fl2;
+    const fl2 = flips(); await wait(60); await p.keyboard.press('Alt+z'); const seq2 = await fl2;
     await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
     // 连着快按两下 (输入法可能把一次当两次)：只算一次，还是在对话 (v1.86.49)
-    const fl3 = flips(); await p.keyboard.press('Alt+z'); await p.keyboard.press('Alt+z'); const seq3 = await fl3;
+    const fl3 = flips(); await wait(60); await p.keyboard.press('Alt+z'); await p.keyboard.press('Alt+z'); const seq3 = await fl3;
     const az3 = { chat: await shown(p, '.term.active .chat'), local: await p.evaluate(() => localStorage.getItem('sshweb.chatMode')) };
     ok(seq1 === 'ct' && seq2 === 'tc' && seq3 === 'ct' && !az3.chat && az3.local === '0',
       `${who}：Alt+Z 切过去以后不跳回来 (2.5 秒里只变一次)；0.4 秒内又按一下 (输入法可能一次当两次) 只算一次: ${JSON.stringify({ seq1, seq2, seq3, az3 })}`);
