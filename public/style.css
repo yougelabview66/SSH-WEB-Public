@@ -581,10 +581,6 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
   border-radius: 4px; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) center / 6px 6px repeat-y; opacity: .7; }
 #dGrip:hover, #deskBar.dragging #dGrip { opacity: 1; background-color: var(--panel2); }
 #deskBar.bottom #dGrip { display: none; }
-/* 电脑上对话模式、对话那一栏两边有空时：输入框和按钮跟对话同宽、对齐 (像 Claude 桌面版，v1.86.45，见 67-chat.js 的 chatDeskAlign)。
-   在底部时整条照旧 (底色、上边线)，里面收到那一栏；浮动时整个框挪到那一栏。CLI 模式、手机平板不变 */
-#deskBar.chat-wide:not(.float) { padding-left: var(--dk-l, 6px); padding-right: var(--dk-r, 6px); }
-#deskBar.chat-wide.float { left: var(--dk-fl, 8px); right: var(--dk-fr, 8px); }
 /* 上边缘：拖动调整输入框高度 */
 #deskBar { position: relative; z-index: 3; }
 #dResize { position: absolute; left: 0; right: 0; top: -4px; height: 9px; z-index: 1; cursor: ns-resize; touch-action: none; }
@@ -1257,8 +1253,6 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
   font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: var(--term-fs, 13px); line-height: 1.35;
   white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
 .ch-status::-webkit-scrollbar { display: none; }
-/* 电脑上对话那一栏两边有空时：状态栏的字和对话左右对齐 (v1.86.45，见 67-chat.js 的 chatDeskAlign) */
-.chat.wide .ch-status { padding-left: var(--ch-cl, 12px); padding-right: var(--ch-cr, 12px); }
 .ch-status.hidden, #app.chat-hist .ch-status { display: none; }
 .ch-status.stale > * { opacity: .55; } /* Agent 退出了 / 连接断了：留着上一次的，调淡 */
 .ch-status.fold > :not(:first-child) { display: none; }

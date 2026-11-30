@@ -331,36 +331,7 @@
     $('#app').classList.toggle('chat-on', !!active?.chatView);
     $('#app').classList.toggle('chat-hist', !!(active?.chatView && active.chatHist)); // 往上翻着：下方输入栏藏起来 (同 CLI 模式的历史画面，style.css)
     updateMobileBar();
-    chatDeskAlign();
   }
-  // 电脑上对话模式：下方输入栏 (输入框 + 右边的按钮) 和状态栏跟对话那一栏同宽、左右对齐，像 Claude 桌面版
-  // (v1.86.45，项目负责人「对话模式桌面端全屏的时候，输入框状态栏左右都是占满的…像 claude 桌面端一样」，我分析后选 A)。
-  // 对话内容最宽 860px 居中 (.ch-list)：窗口比它宽 (两边有空) 才收，不够宽照旧占满。按那一栏实际的位置量 (滚动条占的宽度、侧边栏 / 右边栏开着都算进去)：
-  // 状态栏用 .chat 上的 --ch-cl / --ch-cr (离对话区左右多远)；输入栏在底部时整条还在 (底色、上边线照旧)，里面的输入框、按钮收到那一栏 (--dk-l / --dk-r 当左右内边距)，
-  // 浮动时整个框挪到那一栏 (--dk-fl / --dk-fr)。手机、平板 (isTouch，用的是按键栏 + 输入框) 和 CLI 模式不动
-  function chatDeskAlign() {
-    const s = active, dk = $('#deskBar');
-    let on = false;
-    if (s?.chatView && s.chatEl && s.chatScroll && !isTouch) {
-      const list = $('.ch-list', s.chatEl), lr = list.getBoundingClientRect();
-      if (lr.width && s.chatScroll.clientWidth - lr.width > 2) {
-        const cs = getComputedStyle(list), cl = lr.left + parseFloat(cs.paddingLeft), cr = lr.right - parseFloat(cs.paddingRight);
-        const er = s.chatEl.getBoundingClientRect(), px = (v) => Math.max(0, Math.round(v)) + 'px';
-        s.chatEl.style.setProperty('--ch-cl', px(cl - er.left)); s.chatEl.style.setProperty('--ch-cr', px(er.right - cr));
-        const dr = dk.getBoundingClientRect();
-        if (dr.width) {
-          dk.style.setProperty('--dk-l', px(cl - dr.left)); dk.style.setProperty('--dk-r', px(dr.right - cr));
-          const op = dk.offsetParent, or = op?.getBoundingClientRect();
-          if (or) { const b = 1 + 6; dk.style.setProperty('--dk-fl', px(cl - or.left - op.clientLeft - b)); dk.style.setProperty('--dk-fr', px(or.left + op.clientLeft + op.clientWidth - cr - b)); }
-        }
-        on = true;
-      }
-    }
-    for (const x of sessions) x.chatEl?.classList.toggle('wide', on && x === s);
-    dk.classList.toggle('chat-wide', on);
-  }
-  // 对话那一栏、输入栏变了大小 (窗口、侧边栏 / 右边栏开关、底部 / 浮动切换、输入栏藏起来又出来) 就再量
-  new ResizeObserver(() => chatDeskAlign()).observe($('#deskBar'), { box: 'border-box' });
   // 连接状态按钮放哪 (10-session.js 的 showReconnect)：对话显示着时放在对话里
   const chatMainEl = (s) => (s.chatView && s.chatEl ? $('.ch-main', s.chatEl) : null);
   // 光标切到终端里直接打字 (手机「⇄ CLI」、电脑连按两下 Alt，见 30-mobile-input.js / 70-tabs-shortcuts.js)：对话显示着时先换成终端
@@ -453,7 +424,7 @@
       chatOnScroll(s);
     }, { passive: true });
     // 对话区变矮 (手机弹输入法、输入框变高、窗口变小)：在实时画面 (最下面) 的还在最下面
-    new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatKeepBottom(s); if (s === active) chatDeskAlign(); }).observe(scroll);
+    new ResizeObserver(() => { if (!s.chatHist && s.chatView) chatKeepBottom(s); }).observe(scroll);
     // 是不是自己在滑、往哪边 (见 chatOnScroll)：手指按着、刚松开 (惯性)、刚用过滚轮 / 按键 / 鼠标拖滚动条。
     // 往哪边 (chatIntent)：'older' = 往前看 (手指往下拖、滚轮往上、PageUp / ↑ / Home)，'newer' = 往新的看，'any' = 鼠标拖滚动条 / 搜索跳过去
     const touched = () => { s.chatUserAt = performance.now(); };

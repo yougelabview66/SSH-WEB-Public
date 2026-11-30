@@ -852,25 +852,11 @@ run(async () => {
       `${who}：状态栏：它配的几行都在，在对话最下面、下方输入框上面: ${JSON.stringify(sbv)}`);
     ok(sbv.c214 === 'rgb(255, 175, 0)' && sbv.bold === '700' && sbv.fs === sbv.term, `${who}：状态栏：颜色、粗体照终端的，字和终端一样大: ${JSON.stringify(sbv)}`);
     ok(sbv.mode === '', `${who}：状态栏里有模式那一行了：对话最下面不再写一遍模式: ${JSON.stringify(sbv.mode)}`);
-    // 电脑上对话那一栏两边有空时：下方输入框 + 按钮、状态栏跟对话同宽、左右对齐 (项目负责人 2026-11-30「对话模式桌面端全屏的时候，输入框状态栏左右都是占满的…像 claude 桌面端一样」选了 A)；
-    // 窗口不够宽照旧占满，换成终端 (CLI 模式) 也照旧占满
-    const alOf = () => p.evaluate(() => {
-      const list = document.querySelector('.term.active .ch-list'), cs = getComputedStyle(list), lr = list.getBoundingClientRect(), dk = document.getElementById('deskBar');
-      const cl = lr.left + parseFloat(cs.paddingLeft), cr = lr.right - parseFloat(cs.paddingRight);
-      const inp = document.getElementById('dInput').getBoundingClientRect(), last = [...dk.querySelectorAll(':scope > button')].filter((b) => b.offsetWidth).at(-1).getBoundingClientRect();
-      const st = document.querySelector('.term.active .ch-status'), sr = st.getBoundingClientRect(), sp = getComputedStyle(st), dr = dk.getBoundingClientRect();
-      return { wide: dk.classList.contains('chat-wide'), cl: Math.round(cl), cr: Math.round(cr), inL: Math.round(inp.left), btnR: Math.round(last.right),
-        stL: Math.round(sr.left + parseFloat(sp.paddingLeft)), stR: Math.round(sr.right - parseFloat(sp.paddingRight)), dkL: Math.round(dr.left), dkR: Math.round(dr.right), pad: getComputedStyle(dk).paddingLeft };
-    });
-    const al = await alOf();
-    const near = (a, b) => Math.abs(a - b) <= 1;
-    ok(al.wide && near(al.inL, al.cl) && near(al.btnR, al.cr) && near(al.stL, al.cl) && near(al.stR, al.cr) && al.dkL < al.cl - 50,
-      `${who}：对话那一栏两边有空：输入框左边、最右边的按钮、状态栏的字都和对话左右对齐 (输入栏整条照旧): ${JSON.stringify(al)}`);
-    await p.setViewportSize({ width: 900, height: 800 }); await wait(400);
-    const alN = await alOf();
-    await p.setViewportSize({ width: 1280, height: 800 }); await wait(400);
-    const alB = await alOf();
-    ok(!alN.wide && alN.pad === '6px' && alB.wide && near(alB.inL, alB.cl), `${who}：窗口不够宽：输入栏照旧占满；再拉宽又对齐: ${JSON.stringify({ alN, alB })}`);
+    // 下方输入栏、状态栏左右占满 (v1.86.45 在电脑上收成和对话同宽过，项目负责人「输入框状态栏还是修改回之前占满的方式」，v1.86.47 改回)
+    const fw = await p.evaluate(() => { const dk = document.getElementById('deskBar'), st = document.querySelector('.term.active .ch-status'), ch = document.querySelector('.term.active .chat');
+      const d = dk.getBoundingClientRect(), r = st.getBoundingClientRect(), c = ch.getBoundingClientRect(), lw = document.querySelector('.term.active .ch-list').getBoundingClientRect().width;
+      return { dkPad: getComputedStyle(dk).paddingLeft, stPad: getComputedStyle(st).paddingLeft, stFull: Math.round(r.width) === Math.round(c.width), wider: c.width > lw + 40, dkW: Math.round(d.width), chW: Math.round(c.width) }; });
+    ok(fw.wider && fw.dkPad === '6px' && fw.stPad === '12px' && fw.stFull && fw.dkW >= fw.chW - 2, `${who}：窗口比对话那一栏宽时，下方输入栏、状态栏照旧左右占满: ${JSON.stringify(fw)}`);
     await p.locator('#dInput').click();
     await p.click('.term.active .ch-status'); await wait(300);
     const sbf = await stv();
@@ -950,8 +936,6 @@ run(async () => {
     // 连按两下 Alt：光标切到终端里直接打字 (同 CLI 模式)，对话显示着就先换成终端、按现在的大小排；再连按两下回到下方输入框、换回对话
     await p.locator('#dInput').click();
     await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(800);
-    const cliPad = await p.evaluate(() => { const d = document.getElementById('deskBar'); return !d.classList.contains('chat-wide') && getComputedStyle(d).paddingLeft === '6px'; });
-    ok(cliPad, `${who}：换成终端 (CLI 模式)：下方输入栏照旧占满`);
     ok(await shown(p, '.term.active .term-box') && !(await shown(p, '.term.active .chat')) && await p.evaluate(() => document.activeElement?.classList.contains('xterm-helper-textarea')) && wc > wc0
       && /回到对话/.test(await p.locator('.term.active .chat-chip').textContent().catch(() => '')), `${who}：连按两下 Alt：换成终端、光标在终端里、按现在的大小排了 (改大小 ${wc - wc0} 次)，左下角「回到对话」`);
     await p.keyboard.press('Alt'); await p.keyboard.press('Alt'); await wait(500);
