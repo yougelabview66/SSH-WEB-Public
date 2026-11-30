@@ -856,12 +856,11 @@
       const n = todos.filter((x) => x.s === 'completed').length;
       h += `<div class="ch-todolive"><div class="ch-todolive-h">待办 ${n} / ${todos.length}</div>${todos.map((x) => `<div class="td ${/^(completed|in_progress)$/.test(x.s) ? x.s : 'pending'}"><span class="tdi">${x.s === 'completed' ? '☑' : x.s === 'in_progress' ? '◐' : '☐'}</span>${esc(x.t)}</div>`).join('')}</div>`;
     }
-    const mode = c?.conv?.live && !(s.chatStatusHtml && !chatStatusFold()) ? s.chatModeText || '' : '';
     // Agent 开着就一直有这一行 (闲着、没有模式要写时空着)，高度、上下间距一直一样：以前闲着时间距小一半、没模式时整行没有，
     // 一发消息开始干活这行冒出来 / 变高，下面的往下跳 (项目负责人 2026-11-30「这两个执行状态显示条，高度没有固定，刚发送消息执行之后，高度有变化，造成界面闪烁」，v1.86.44)
-    // 右边的模式小块：Claude Code 的点一下切模式 (同 Shift+Tab，v1.86.46)
-    const modeBtn = chatStatusAgent(s) ? ' data-a="modecycle" title="点一下切换模式 (同 Shift+Tab)"' : '';
-    if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span><span class="ch-mode"${modeBtn}></span></div>`;
+    // 右边以前有现在的模式 (小块，状态栏收起 / 没有状态栏时写)，v1.86.51 去掉了 (项目负责人「去掉对话模式右下角的自动模式的按钮，状态栏有显示就行了」)；
+    // 切模式点状态栏里模式那一行 / Shift+Tab
+    if (c?.conv?.live) h += `<div class="ch-busy${busy ? '' : ' idle'}">${busy ? '<span class="ch-spin"></span>' : ''}<span class="ch-busy-t"></span></div>`;
     // 命令模式 (下方输入框空着时打 /，字直接进终端，见 35-desk-input.js)：Agent 的命令列表画在终端里，这里跟着显示光标那一行往下的终端画面
     // 认得出命令列表就做成按钮 (同 CLI 里 Agent 自己弹的选择框，干活的时候也能用；项目负责人「执行过程中 / 的选择框没有弹出来，cli 是可以同时使用的」)
     if (cmdMode?.s === s && c?.conv?.live) {
@@ -913,8 +912,6 @@
     for (const e of live.querySelectorAll('.ch-bt')) { const t = `${Math.floor((Date.now() - +e.dataset.at) / 1000)} 秒`; if (e.textContent !== t) e.textContent = t; }
     clearTimeout(s.chatBashT); s.chatBashT = bashP ? setTimeout(() => chatRefreshLive(s), 1000) : 0;
     if (bt && bt.textContent !== btxt) bt.textContent = btxt;
-    const md = $('.ch-mode', live), mtxt = mode ? `${mode}模式` : '';
-    if (md && md.textContent !== mtxt) md.textContent = mtxt;
     if (!s.chatHist && live.offsetHeight !== h0) chatKeepBottom(s);
   }
   // 命令模式里 Agent 的输入框和下面弹出的命令列表 (Claude Code：上面一条横线、「❯ /co」那一行，下面「❯ /config   Open settings」
@@ -1252,8 +1249,6 @@
     const lastText = [...(s.chat?.items || [])].reverse().find((x) => x.k === 'text' || x.k === 'user');
     const flat = (t) => String(t || '').replace(/[\s*_`#>-]+/g, '');
     s.chatStream = live && !(lastText?.k === 'text' && flat(lastText.t).startsWith(flat(live).slice(0, 20))) ? live : '';
-    // 模式在最下面有字的那几行 (对话短时它的输入框、状态栏画在屏幕中间，下面是空行；agy 截图就是这样)
-    s.chatModeText = A.mode ? A.mode(rows.slice(0, rows.findLastIndex((r) => r.trim()) + 1).slice(-6).join('\n')) : '';
     chatStatusSync(s, A);
     const sg = !bm && A.suggest ? A.suggest(s.term) : '';
     if (sg !== (s.chatSuggest || '')) { s.chatSuggest = sg; if (s === active) chatSuggestSync(); }
@@ -1543,7 +1538,6 @@
     else if (a === 'fclose') chatFindClose(s);
     else if (a === 'opt') chatPick(s, +b.dataset.i);
     else if (a === 'slashpick') chatSlashPick(s, +b.dataset.i);
-    else if (a === 'modecycle') chatModeCycle(s);
     else if (a === 'atpick') chatAtPick(+b.dataset.i);
     else if (a === 'wkey') { if (!inputLocked(s)) send(s, { type: 'data', data: keySeq(b.dataset.k, {}) }); chatScanSoon(s); }
     else if (a === 'snap') { s.chatSnapOpen = !s.chatSnapOpen; chatRefreshLive(s); }

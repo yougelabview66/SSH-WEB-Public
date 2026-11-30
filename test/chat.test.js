@@ -863,7 +863,7 @@ run(async () => {
     ok(sbv.rows.join('|') === '◆ Opus 5.5 (200K) · high|📁  /data/项目|Context ▬▬▬▬▭▭▭▭  35%|⏵⏵ auto mode on (shift+tab to cycle)' && sbv.above,
       `${who}：状态栏：它配的几行都在，在对话最下面、下方输入框上面: ${JSON.stringify(sbv)}`);
     ok(sbv.c214 === 'rgb(255, 175, 0)' && sbv.bold === '700' && sbv.fs === sbv.term, `${who}：状态栏：颜色、粗体照终端的，字和终端一样大: ${JSON.stringify(sbv)}`);
-    ok(sbv.mode === '', `${who}：状态栏里有模式那一行了：对话最下面不再写一遍模式: ${JSON.stringify(sbv.mode)}`);
+    ok(sbv.mode === '' && !(await p.locator('.term.active .ch-mode').count()), `${who}：对话最下面右边没有模式的小块了 (状态栏里有；项目负责人「去掉对话模式右下角的自动模式的按钮，状态栏有显示就行了」): ${JSON.stringify(sbv.mode)}`);
     // 下方输入栏、状态栏左右占满 (v1.86.45 在电脑上收成和对话同宽过，项目负责人「输入框状态栏还是修改回之前占满的方式」，v1.86.47 改回)
     const fw = await p.evaluate(() => { const dk = document.getElementById('deskBar'), st = document.querySelector('.term.active .ch-status'), ch = document.querySelector('.term.active .chat');
       const d = dk.getBoundingClientRect(), r = st.getBoundingClientRect(), c = ch.getBoundingClientRect(), lw = document.querySelector('.term.active .ch-list').getBoundingClientRect().width;
@@ -872,8 +872,8 @@ run(async () => {
     await p.locator('#dInput').click();
     await p.click('.term.active .ch-status'); await wait(300);
     const sbf = await stv();
-    ok(sbf.rows.length === 1 && /^◆ Opus 5\.5/.test(sbf.rows[0]) && sbf.h < sbv.h / 2 && /模式$/.test(sbf.mode) && await p.evaluate(() => localStorage.getItem('sshweb.chatStatusFold') === '1' && document.activeElement?.id === 'dInput'),
-      `${who}：点一下状态栏：只留第一行 (模式写回对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
+    ok(sbf.rows.length === 1 && /^◆ Opus 5\.5/.test(sbf.rows[0]) && sbf.h < sbv.h / 2 && sbf.mode === '' && await p.evaluate(() => localStorage.getItem('sshweb.chatStatusFold') === '1' && document.activeElement?.id === 'dInput'),
+      `${who}：点一下状态栏：只留第一行 (模式不再写到对话最下面)，这台设备记下了，下方输入框没丢焦点: ${JSON.stringify(sbf)}`);
     await p.click('.term.active .ch-status'); await wait(300);
     ok((await stv()).rows.length === 4, `${who}：再点一下：全部显示`);
     // 模式那一行、写着模型的那一行点一下：切模式 (Shift+Tab) / 换模型 (发 /model)；不收起 (v1.86.46，项目负责人挑的，借鉴 OpenMausBot 对话中途换模型)
@@ -933,10 +933,8 @@ run(async () => {
     ptr = '>'; modeL = '  ►► bypass permissions on (shift+tab to cycle)'; padBelow = 6; statusL = ['  \x1b[38;5;214m◆ Opus 5.5\x1b[0m (200K)']; redraw(); await wait(1200);
     const wv = { wait: await p.locator('.term.active .ch-wait').count(), st: await stx() };
     ok(!wv.wait && JSON.stringify(wv.st) === JSON.stringify(['◆ Opus 5.5 (200K)', '►► bypass permissions on (shift+tab to cycle)']), `${who}：输入框前面是「>」(Windows)、画在屏幕中间：不当成开着界面，状态栏照样有: ${JSON.stringify(wv)}`);
-    await p.click('.term.active .ch-status'); await wait(400);
-    const wm = await p.locator('.term.active .ch-mode').textContent().catch(() => '');
-    await p.click('.term.active .ch-status'); await wait(300);
-    ok(/^不用确认/.test(wm), `${who}：「►► bypass permissions on」认得出模式 (状态栏收起时对话最下面写): ${JSON.stringify(wm)}`);
+    const wm = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-status > *')].filter((r) => r.classList.contains('ch-stact')).map((r) => r.textContent.trim()));
+    ok(wm.some((t) => /bypass permissions on/.test(t)), `${who}：「►► bypass permissions on」认得出是模式那一行 (点了切模式): ${JSON.stringify(wm)}`);
     modeL = '  ⏵⏵ auto mode on (shift+tab to cycle)'; padBelow = 0;
     // 打了 /exit、它回了「⎿ Goodbye!」还没退干净 (Windows 上退出慢)：不当成开着界面
     exitT = true; redraw(); await wait(1200);
