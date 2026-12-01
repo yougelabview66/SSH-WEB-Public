@@ -214,13 +214,17 @@
       const typing = !!document.activeElement?.matches?.('input, textarea, [contenteditable]');
       const want = typing && h > 0 && h < full - 1 && vv.scale <= 1.01 ? h + 'px' : '';
       if (app.style.height !== want) app.style.height = want;
+      // 键盘收起：取消挂着的补排 (放大、收键盘时补排已经没有意义，到点也不该跑，见下面 want 分支)
+      if (!want && kbFixT) { clearTimeout(kbFixT); kbFixT = 0; }
       // 键盘新打开：0.3 秒后再排一次 (排过的先清掉，不堆积)。iOS 第一次弹键盘 (中文输入法第一次加载) 时
       // 自己把页面往上推好让输入框露出来，这一推晚于这次 relayout，而且只报滚动不报 resize —— 上面这次排完
       // 输入框下面还是空出一大片 (键盘那么高)，一直留到键盘收起 (项目负责人 2026-12-01 又遇到；v1.85.84 那套
-      // 监听滚动 + 4 个补查点的改法 v1.85.92 回退了)。等 0.3 秒键盘动画放完、页面推到位，量到的就是最终态，
-      // 一次排准；只做这一次、不在动画过程中动，没有 v1.85.87 ~ 91 那些跳帧、闪烁的副作用。键盘没变化时
-      // relayout 是幂等的，多跑这一次没有别的影响；0.3 秒内键盘收了，量到的是收起的样子，也正确
-      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 300); }
+      // 监听滚动 + 4 个补查点的改法 v1.85.92 回退了)。实测 0.3 秒补排不够：iOS 第一次弹中文键盘时中文输入法的
+      // 候选栏在键盘之后 (0.5 ~ 1 秒) 才长出来，长出来把可视区域再压矮一截，iOS 不再报 resize —— 0.3 秒量的
+      // 高度还是不含候选栏的，#app 偏高，输入框和键盘之间还是空白 (标签栏还在、页面没被推走，实测确认)。
+      // 0.6 秒补排一次：候选栏多半已经长出来，量到的就是最终态。只补这一次 (先清掉挂起的，不堆积)、不在
+      // 动画过程中反复动，没有 v1.85.87 ~ 91 那些跳帧、闪烁的副作用；relayout 幂等，高度没变就什么都不做
+      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 600); }
       app.classList.toggle('kb', !!want); // 键盘开着：键盘已经盖住了 iPhone 底部的小横条，输入栏不再留安全区 (style.css)
       window.scrollTo(0, 0);
     }
@@ -239,6 +243,7 @@
     const onVV = () => {
       if (vv.scale > 1.01) {
         if (app.style.height) { app.style.height = ''; app.classList.remove('kb'); }
+        if (kbFixT) { clearTimeout(kbFixT); kbFixT = 0; } // 放大不算键盘弹出：挂着的补排取消，到点也不跑 (会 scrollTo 打断手势)
         return;
       }
       relayout();
