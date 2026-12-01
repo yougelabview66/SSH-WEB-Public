@@ -222,9 +222,9 @@
       // 监听滚动 + 4 个补查点的改法 v1.85.92 回退了)。实测 0.3 秒补排不够：iOS 第一次弹中文键盘时中文输入法的
       // 候选栏在键盘之后 (0.5 ~ 1 秒) 才长出来，长出来把可视区域再压矮一截，iOS 不再报 resize —— 0.3 秒量的
       // 高度还是不含候选栏的，#app 偏高，输入框和键盘之间还是空白 (标签栏还在、页面没被推走，实测确认)。
-      // 0.6 秒补排一次：候选栏多半已经长出来，量到的就是最终态。只补这一次 (先清掉挂起的，不堆积)、不在
+      // 0.6 秒补排一次实测还有一点空白 (比之前小很多，2026-12-01)：候选栏长得慢的机型还没就位，加到 1.2 秒。只补这一次 (先清掉挂起的，不堆积)、不在
       // 动画过程中反复动，没有 v1.85.87 ~ 91 那些跳帧、闪烁的副作用；relayout 幂等，高度没变就什么都不做
-      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 600); }
+      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 1200); }
       app.classList.toggle('kb', !!want); // 键盘开着：键盘已经盖住了 iPhone 底部的小横条，输入栏不再留安全区 (style.css)
       window.scrollTo(0, 0);
     }
