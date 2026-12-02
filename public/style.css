@@ -1109,9 +1109,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
 /* 你说的话：右边的气泡。下面留一段空白 + 一条细线把两轮分开 (v1.86.70，参考 Orca 的分隔做法：
    NativeChatDividerRow 是 1px 细线 (bg-border) 上下 py-2 留白，消息行之间 gap-5 (20px) 大留白)
-   v1.86.71 项目负责人「空白多一点」：气泡到细线的留白 18→32px、细线到回复的留白 8→16px */
+   v1.86.71 项目负责人「空白多一点」：气泡到细线的留白 18→32px、细线到回复的留白 8→16px；
+   v1.86.72 照 Orca 实测值改成上下对称 28/28 (它行间 gap-5=20px + 细线 py-2=8px) */
 .ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px;
-  padding-bottom: calc(32px * var(--chat-k, 1)); margin-bottom: calc(16px * var(--chat-k, 1));
+  padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1));
   position: relative; }
 .ch-user::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
