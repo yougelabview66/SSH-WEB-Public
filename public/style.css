@@ -1120,12 +1120,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-ucopy.done { opacity: 1; color: var(--accent); }
 .ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
 /* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
-   (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。手机、平板没有悬停，照旧一直淡淡地显示 */
+   (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。
+   手机、平板 (v1.86.79，项目负责人「移动端就也得有空白，长按的时候出现复制的选项就行」)：一样平时看不见，长按 (打开复制面板，57-touch-scroll.js)
+   时出现的 (.copying 加在 .chat 上)：面板里看的是那段文字，气泡下的按钮一起显出来，面板关了收回去 */
+.chat:not(.copying) .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
 @media (hover: hover) {
-  .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
   .ch-user:hover .ch-ucopy, .ch-text:hover .ch-tact .ch-ucopy, .ch-ucopy:focus-visible { opacity: .7; }
-  .ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
 }
+.chat.copying .ch-ucopy:not(.done) { opacity: .7; }
+.ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
 /* 还没进对话记录的「已发送」「排队中」「正在发送…」：气泡右边同行 (见 67-chat.js 的 chatRefreshLive，v1.86.44 起不在气泡里)；
    复制按钮在气泡下面 (.ch-tact，v1.86.79)，小字浮在气泡右侧、和气泡底对齐 */
 .ch-ustate { flex-shrink: 0; align-self: flex-end; margin-bottom: 6px; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); white-space: nowrap; }

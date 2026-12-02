@@ -102,6 +102,7 @@
     mInput.blur();
     $('#copyPanel').dataset.tab = s.id; // 手机上同性能监控 (见 tabPanels)
     $('#copyPanel').classList.remove('hidden');
+    s.chatEl?.classList.add('copying'); // 对话模式：气泡下面的复制按钮跟着显出来 (手机上长按才出现，v1.86.79；关面板时收回去，见 closeCopyPanel)
     tabPanels(); // 同历史面板：在别的标签上打开过会带着 tab-away
     noAutoZoom(true);
     // 代码块：这个标签上次拿到的先用上 (和文字一起摆好按钮)，同时去拿最新的 (长按 / 按下「复制」时多半已经在拿了)，变了再重摆
@@ -443,6 +444,7 @@
 
   function closeCopyPanel() {
     $('#copyPanel').classList.add('hidden');
+    for (const s of sessions) s.chatEl?.classList.remove('copying'); // 对话气泡下面的复制按钮跟着收回去
     noAutoZoom(false);
     resetCopySel();
   }

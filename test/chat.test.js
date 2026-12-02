@@ -1233,9 +1233,15 @@ run(async () => {
     const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize),
       reply: parseFloat(getComputedStyle([...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble')].at(-1) || document.body).fontSize), term: +document.getElementById('fontLabel').textContent }));
     ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01 && Math.abs(mf.reply - (mf.term + 1)) < 0.01, `${who}：对话的字 (回复气泡里的也是) 比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
-    // 手机没有鼠标悬停：复制按钮照旧一直显示 (电脑上才是移上去才出来)
-    const mop = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].slice(-1).map((b) => getComputedStyle(b).opacity));
-    ok(mop.length === 1 && +mop[0] > 0.5, `${who}：手机上复制按钮一直显示 (没有悬停): ${JSON.stringify(mop)}`);
+    // 手机没有鼠标悬停：复制按钮平时也看不见 (v1.86.79，项目负责人「移动端就也得有空白，长按的时候出现复制的选项就行」)，
+    // 长按打开复制面板时才出来 (.chat.copying)
+    const mop = await p.evaluate(() => ({ idle: [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].slice(-1).map((b) => getComputedStyle(b).opacity),
+      gap: (() => { const u = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), t = [...document.querySelectorAll('.term.active .ch-items .ch-text:not(.in-proc)')].at(-1); return t.getBoundingClientRect().top - u.getBoundingClientRect().bottom; })() }));
+    ok(mop.idle.length === 1 && +mop.idle[0] < 0.1 && mop.gap > 20, `${who}：手机上复制按钮平时看不见 (气泡之间有空白): ${JSON.stringify(mop)}`);
+    await p.evaluate(() => document.querySelector('.term.active .chat').classList.add('copying'));
+    const mopOn = await p.evaluate(() => +getComputedStyle([...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)).opacity);
+    await p.evaluate(() => document.querySelector('.term.active .chat').classList.remove('copying'));
+    ok(mopOn > 0.5, `${who}：长按 (复制面板开着，.copying) 时手机上复制按钮显出来: ${mopOn}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';
