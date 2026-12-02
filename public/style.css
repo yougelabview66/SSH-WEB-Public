@@ -1107,6 +1107,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-more { text-align: center; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); padding: 6px 0; }
 .ch-more.hidden { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
+/* 你说的话的气泡下面多留点空白，和回复的气泡分得开 (v1.86.86，项目负责人「发送的消息跟收到的消息，气泡之间得留点空白」；和下一条的 10px 相邻边距合并，实际是这里的 18px) */
+.ch-item.ch-user { margin-bottom: calc(18px * var(--chat-k, 1)); }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
 /* 你说的话：右边的气泡，复制按钮在气泡左边 (v1.86.83，项目负责人「发送消息气泡的复制按钮还是放在左边」；v1.86.79 挪到过下面、82 回退后正式条目也回左边)。
