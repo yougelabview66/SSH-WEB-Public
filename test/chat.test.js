@@ -308,11 +308,12 @@ run(async () => {
     ok(bubD.bg === 'rgb(37, 37, 37)' && bubD.fg === 'rgb(236, 236, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：Orca 卡片的 #252525 底、#ececec 字，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
-    // 分割线在回复气泡 (.ch-text) 下面，空白跟着线走 (v1.86.76，项目负责人「分割线位置修改，修改到回复的消息气泡下方」；
-    // v1.86.70~75 在你说的气泡下面)
-    const sep = await p.evaluate(() => { const u = document.querySelector('.term.active .ch-items .ch-user'), t = document.querySelector('.term.active .ch-items .ch-text:not(.in-proc)'), b = t?.querySelector('.ch-abubble'), st = getComputedStyle(t);
-      return { pad: st.paddingBottom, line: getComputedStyle(t, '::after').height, userPad: getComputedStyle(u).paddingBottom, bubBottom: b.getBoundingClientRect().bottom, itBottom: t.getBoundingClientRect().bottom }; });
-    ok(parseFloat(sep.pad) > 20 && sep.line === '1px' && sep.itBottom - sep.bubBottom > 20 && !(parseFloat(sep.userPad) > 5), `${who}：回复气泡下面有空一段 + 细线 (你说的气泡下面没有了): ${JSON.stringify(sep)}`);
+    // 分割线在用时条目 (.ch-done) 下面，空白跟着线走 (v1.86.76，项目负责人「用时跟 token 消耗量挪到分割线上方，分割线在最后」；
+    // 一开始线在你说的气泡下面，后来挪到回复气泡下面，现在轮的收尾——回复、用时——都在线上面)
+    const sep = await p.evaluate(() => { const u = document.querySelector('.term.active .ch-items .ch-user'), d = document.querySelector('.term.active .ch-items .ch-done'), s = document.querySelector('.term.active .ch-items .ch-text:not(.in-proc)');
+      return { pad: d && getComputedStyle(d).paddingBottom, line: d && getComputedStyle(d, '::after').height, dBottom: d && d.getBoundingClientRect().bottom, txtPad: s && getComputedStyle(s).paddingBottom, userPad: getComputedStyle(u).paddingBottom }; });
+    ok(sep.d && parseFloat(sep.pad) > 20 && sep.line === '1px' && !(parseFloat(sep.txtPad) > 5) && !(parseFloat(sep.userPad) > 5),
+      `${who}：用时在分割线上方 (线下留 28px 空白；回复、你说的气泡下面没有线): ${JSON.stringify(sep)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
       return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });

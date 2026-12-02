@@ -1109,10 +1109,6 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
 /* 你说的话：右边的气泡 */
 .ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
-/* 分割线在回复气泡 (.ch-text) 的下方 (v1.86.76，项目负责人「分割线位置修改，修改到回复的消息气泡下方」；
-   v1.86.70~75 挂在你说的气泡 (.ch-user) 下面)：回复下面留 28px 空白 + 一条细线，两轮在这条线之间分开 */
-.ch-text { padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1)); position: relative; }
-.ch-text::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
@@ -1265,6 +1261,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-sys .ch-fold { justify-content: center; width: auto; margin: 0 auto; }
 .ch-cmd-chip { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--panel2); font-family: ui-monospace, Menlo, Consolas, monospace; }
 .ch-done { text-align: left; margin-top: 2px; }
+/* 分割线在用时条目 (.ch-done) 的下方 (v1.86.76，项目负责人「用时跟 token 消耗量挪到分割线上方，分割线在最后」)：
+   回复完 → 用时 → 28px 空白 + 细线，一轮的收尾都在线的上面 */
+.ch-done { padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1)); position: relative; }
+.ch-done::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 正在干活、要你选的 */
 /* 干活中那一行：Agent 开着就一直有、高度一直一样 (闲着空着；最低高度固定 (以前 = 右边模式小块的高度，v1.86.51 小块去掉了，高度照旧)；字太长不换行、末尾省略) —— v1.86.44 以前闲着时间距 4px、
    没模式时整行没有，一发消息开始干活就变高 / 冒出来，下面的跳一下 (项目负责人「这两个执行状态显示条，高度没有固定」) */
