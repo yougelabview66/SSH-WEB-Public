@@ -203,7 +203,7 @@
   // iOS 键盘弹出时不会缩小页面，用 visualViewport 调整高度，让输入栏始终在键盘上方
   // 只在键盘弹出 (可视区域比页面矮) 时固定高度，其余时候交回给 CSS 的 100%，不会停在过时的高度上。
   // 之后重新量终端区域、整屏重画 (键盘收起、切标签后都要，见 activate)
-  let kbFixT = 0; // 键盘新打开后 0.3 秒补排的那一次 (见 relayout 里的注释)
+  let kbFixT = 0; // 键盘新打开后 1.2 秒补排的那一次 (见 relayout 里的注释)
   function relayout() {
     const vv = window.visualViewport;
     if (vv) {
@@ -222,9 +222,9 @@
       // 监听滚动 + 4 个补查点的改法 v1.85.92 回退了)。实测 0.3 秒补排不够：iOS 第一次弹中文键盘时中文输入法的
       // 候选栏在键盘之后 (0.5 ~ 1 秒) 才长出来，长出来把可视区域再压矮一截，iOS 不再报 resize —— 0.3 秒量的
       // 高度还是不含候选栏的，#app 偏高，输入框和键盘之间还是空白 (标签栏还在、页面没被推走，实测确认)。
-      // 1.2 秒实测空白消掉了，项目负责人定 1 秒：再快一点、空白同样没有 (2026-12-02)。只补这一次 (先清掉挂起的，不堆积)、不在
+      // 1.2 秒实测空白消掉 (v1.86.64 曾定 1 秒，v1.86.65 项目负责人改回 1.2 秒)。只补这一次 (先清掉挂起的，不堆积)、不在
       // 动画过程中反复动，没有 v1.85.87 ~ 91 那些跳帧、闪烁的副作用；relayout 幂等，高度没变就什么都不做
-      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 1000); }
+      if (want && !app.classList.contains('kb')) { clearTimeout(kbFixT); kbFixT = setTimeout(relayout, 1200); }
       app.classList.toggle('kb', !!want); // 键盘开着：键盘已经盖住了 iPhone 底部的小横条，输入栏不再留安全区 (style.css)
       window.scrollTo(0, 0);
     }
