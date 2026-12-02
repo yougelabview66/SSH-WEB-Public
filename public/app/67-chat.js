@@ -677,7 +677,9 @@
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
       const imgs = chatImgHtml(s, it);
-      el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
+      // 复制按钮在气泡下方 (v1.86.79，项目负责人「发送消息气泡跟收到消息气泡的复制按钮都放到气泡下方，鼠标移动到气泡才出现」；
+      // 以前在气泡左边 (右对齐条目的左边)，按钮挪走后气泡和气泡之间自然多出一段空白)
+      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div><div class="ch-tact">${CH_UCOPY}</div>`;
     } else if (it.k === 'text') {
       // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」；以前不加框)。执行过程里的说明 (in-proc) 不画成气泡 (见 style.css)
       el.innerHTML = `<div class="ch-abubble fp-md">${renderMarkdown(it.t)}</div>`;
@@ -847,14 +849,15 @@
       if (p.bash) { h += `<div class="ch-item ch-tool st-run mine pending"><div class="ch-row"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-name">你执行的命令</span><span class="ch-sum mono">${esc(p.bash)}</span><span class="ch-bt" data-at="${p.at}"></span></div></div>`; continue; }
       // 「已发送」这些小字写在气泡左边、不在气泡里：气泡和进了对话记录后正式那条一样高 (以前写在气泡里多一行，进来以后矮 20 多 px，界面跳一下；
       // 项目负责人 2026-11-30「发送出去的消息气泡，刚开始发的时候显示发送的文字跟已发送，然后高度变低成显示发送的文字，这可能也造成界面闪烁」，v1.86.44)
-      h += `<div class="ch-item ch-user pending">${CH_UCOPY}<span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div></div>`;
+      // 复制按钮也在气泡下方 (同正式那条，v1.86.79)
+      h += `<div class="ch-item ch-user pending"><span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div><div class="ch-tact">${CH_UCOPY}</div></div>`;
     }
     const bashP = (c?.pending || []).find((p) => p.bash);
     // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
     // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
     // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
     for (const q of c?.conv?.live ? c.queue.values() : []) {
-      h += `<div class="ch-item ch-user pending queued">${CH_UCOPY}<span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div>`
+      h += `<div class="ch-item ch-user pending queued"><span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div><div class="ch-tact">${CH_UCOPY}</div>`
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }

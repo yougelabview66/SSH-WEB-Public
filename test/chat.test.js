@@ -314,13 +314,14 @@ run(async () => {
       return { pad: d && getComputedStyle(d).paddingBottom, line: d && getComputedStyle(d, '::after').height, dBottom: d && d.getBoundingClientRect().bottom, txtPad: s && getComputedStyle(s).paddingBottom, userPad: getComputedStyle(u).paddingBottom }; });
     ok(sep.d && parseFloat(sep.pad) > 3 && parseFloat(sep.pad) < 8 && sep.line === '1px' && !(parseFloat(sep.txtPad) > 5) && !(parseFloat(sep.userPad) > 5),
       `${who}：用时在分割线上方 (线下留 28px 空白；回复、你说的气泡下面没有线): ${JSON.stringify(sep)}`);
-    // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
+    // 复制按钮在气泡下方 (v1.86.79，项目负责人「复制按钮都放到气泡下方，鼠标移动到气泡才出现」)：在你的气泡下面右对齐，点了复制这句原话，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
-      return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
+      const br = b.getBoundingClientRect(), bub = bb.getBoundingClientRect();
+      return b && bb && { below: br.top >= bub.bottom - 2, right: Math.abs(br.right - bub.right) < 8, text: bb.textContent }; });
     await p.evaluate(() => { window.__copied = undefined; });
     await p.locator('.term.active .ch-items .ch-user .ch-ucopy').last().click(); await wait(300);
     const ucd = { copied: await p.evaluate(() => window.__copied), done: await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)?.classList.contains('done')) };
-    ok(uc?.left && ucd.copied === uc.text && ucd.done, `${who}：气泡左边的复制按钮：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
+    ok(uc?.below && uc?.right && ucd.copied === uc.text && ucd.done, `${who}：气泡下面的复制按钮 (右对齐)：复制这句原话，变成 ✓: ${JSON.stringify({ ...uc, ...ucd })}`);
     // 在对话里用鼠标选中文字，松开就自动复制 (同 CLI 模式；项目负责人「鼠标选择文字自动复制功能在对话模式失效了」)；按钮上的字不进来；之后点折叠不再复制一遍
     await p.evaluate(() => { window.__copied = undefined; });
     await p.locator('.term.active .ch-items .ch-text:not(.in-proc) .ch-abubble p', { hasText: '完成了' }).last().click({ clickCount: 3 }); await wait(300); // 最后那条回复 (在眼前，不滚到上面去)
@@ -349,6 +350,10 @@ run(async () => {
     const opA = await opOf();
     ok(opAway.u === '0' && opAway.a === '0' && opAway.uw > 0 && +opU.u > 0.5 && opU.a === '0' && +opA.a > 0.5 && opA.u === '0',
       `${who}：复制按钮鼠标不在时看不见 (位置留着)，移到你说的话 / 回复的气泡上才出来: ${JSON.stringify({ opAway, opU, opA })}`);
+    // 按钮挪到气泡下面以后，你的气泡和回复气泡之间自然多出一段空白 (按钮平时占着位，v1.86.79)
+    const gap = await p.evaluate(() => { const u = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), t = [...document.querySelectorAll('.term.active .ch-items .ch-text:not(.in-proc)')].at(-1);
+      return t.getBoundingClientRect().top - u.getBoundingClientRect().bottom; });
+    ok(gap > 20, `${who}：你的气泡和回复气泡之间有一段空白 (复制按钮占位): ${gap.toFixed(0)}px`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
     // 字色：浅色和终端一样 (v1.86.13)；深色照 Orca (v1.86.68，#d6d6d6)。底色浅色参考 Claude 桌面版 #faf9f5，深色照 Orca 的 #161616，状态栏一样
     const colOf = () => p.evaluate(() => {

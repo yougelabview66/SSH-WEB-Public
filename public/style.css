@@ -1107,16 +1107,18 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
-/* 你说的话：右边的气泡 */
-.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+/* 你说的话：右边的气泡，复制按钮在气泡下面 (v1.86.79，项目负责人「发送消息气泡跟收到消息气泡的复制按钮都放到气泡下方，
+   鼠标移动到气泡才出现，这样子刚好发送气泡跟收到气泡之间就会有点空白」；以前按钮在气泡左边 (v1.86.22)、电脑上 hover 才出来 (v1.86.44)) */
+.ch-user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; position: relative; }
+/* 你说的话气泡下面的复制按钮 (回复那条的 .ch-tact 也在下面，跟着这条消息的左缘) */
+.ch-user .ch-tact { justify-content: flex-end; margin-top: 0; }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
 .ch-ucopy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ch-ucopy:hover, .ch-ucopy:active { opacity: 1; background: var(--hover); }
 .ch-ucopy.done { opacity: 1; color: var(--accent); }
-.ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */
-.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
+.ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
 /* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
    (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。手机、平板没有悬停，照旧一直淡淡地显示 */
 @media (hover: hover) {
@@ -1124,9 +1126,11 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
   .ch-user:hover .ch-ucopy, .ch-text:hover .ch-tact .ch-ucopy, .ch-ucopy:focus-visible { opacity: .7; }
   .ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
 }
-/* 还没进对话记录的「已发送」「排队中」「正在发送…」：写在气泡左边 (见 67-chat.js 的 chatRefreshLive)，气泡和正式那条一样高 (v1.86.44) */
+/* 还没进对话记录的「已发送」「排队中」「正在发送…」：气泡右边同行 (见 67-chat.js 的 chatRefreshLive，v1.86.44 起不在气泡里)；
+   复制按钮在气泡下面 (.ch-tact，v1.86.79)，小字浮在气泡右侧、和气泡底对齐 */
 .ch-ustate { flex-shrink: 0; align-self: flex-end; margin-bottom: 6px; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); white-space: nowrap; }
-.ch-user.queued .ch-ustate { align-self: center; margin-bottom: 0; }
+.ch-user .ch-ustate { position: absolute; right: calc(100% + 6px); bottom: calc(30px * var(--chat-k, 1)); }
+.ch-user.queued .ch-ustate { bottom: calc(34px * var(--chat-k, 1)); }
 .ch-item.in-proc .ch-tact { display: none; } /* 执行过程里的说明不要 */
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
