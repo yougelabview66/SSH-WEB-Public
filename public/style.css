@@ -1107,8 +1107,12 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
-/* 你说的话：右边的气泡 */
-.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+/* 你说的话：右边的气泡。下面留一段空白 + 一条细线把两轮分开 (v1.86.70，参考 Orca 的分隔做法：
+   NativeChatDividerRow 是 1px 细线 (bg-border) 上下 py-2 留白，消息行之间 gap-5 (20px) 大留白) */
+.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px;
+  padding-bottom: calc(18px * var(--chat-k, 1)); margin-bottom: calc(8px * var(--chat-k, 1));
+  position: relative; }
+.ch-user::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }

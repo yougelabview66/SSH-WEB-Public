@@ -308,6 +308,10 @@ run(async () => {
     ok(bubD.bg === 'rgb(37, 37, 37)' && bubD.fg === 'rgb(236, 236, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：Orca 卡片的 #252525 底、#ececec 字，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
+    // 你说的话下面留一段空白 + 一条细线把两轮分开 (v1.86.70，参考 Orca 的 NativeChatDividerRow：1px 细线、上下留白；消息行间大留白)
+    const sep = await p.evaluate(() => { const it = document.querySelector('.term.active .ch-items .ch-user'), b = it?.querySelector('.ch-bubble'), st = getComputedStyle(it);
+      return { pad: st.paddingBottom, line: getComputedStyle(it, '::after').height, bubBottom: b.getBoundingClientRect().bottom, itBottom: it.getBoundingClientRect().bottom }; });
+    ok(parseFloat(sep.pad) > 10 && sep.line === '1px' && sep.itBottom - sep.bubBottom > 20, `${who}：你说的话下面有空一段 + 细线: ${JSON.stringify(sep)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
       return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
