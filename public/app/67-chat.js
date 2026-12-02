@@ -459,12 +459,29 @@
       if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
     }, { passive: true });
     scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = e.touches[0]?.clientY; touched(); }, { passive: true });
-    scroll.addEventListener('touchmove', (e) => { // 手指最近一段往哪边挪 (中途换方向跟着换)
+    // 手机 / 平板长按气泡 (不挪动 0.5 秒) 打开复制面板 (同终端框上的长按，57-touch-scroll.js：终端框藏着收不到触摸，
+    // 对话显示时长按之前什么都不干 —— v1.86.80 项目负责人「移动端没有显示出现在的复制按钮吧？」)。手指挪动 8px 以上、
+    // 第二根手指 (双指缩放)、按在按钮上不算；面板开着时不重复开。开了马上记 (s.longPressed，点一下不算弹键盘，见 10-session.js)
+    scroll.addEventListener('touchstart', (e) => {
+      clearTimeout(s.chatPressT); s.chatPressT = 0;
+      if (e.touches.length !== 1 || e.target.closest('button') || $('#copyPanel')?.classList.contains('hidden') === false) return;
+      const x = s.chatPressX = e.touches[0].clientX, y = s.chatPressY = e.touches[0].clientY;
+      s.chatPressT = setTimeout(() => {
+        s.chatPressT = 0;
+        s.longPressed = true;
+        navigator.vibrate?.(15);
+        openCopyPanel(s, { x, y });
+      }, 500);
+    }, { passive: true });
+    scroll.addEventListener('touchmove', (e) => {
+      // 手指挪动 8px 以上：不算长按了 (滑动滚动)
+      if (s.chatPressT && Math.hypot(e.touches[0]?.clientX - (s.chatPressX || 0), e.touches[0]?.clientY - (s.chatPressY || 0)) > 8) { clearTimeout(s.chatPressT); s.chatPressT = 0; }
+      // 手指最近一段往哪边挪 (中途换方向跟着换)
       const y = e.touches[0]?.clientY;
       if (y == null || s.chatTy == null) return;
       if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
     }, { passive: true });
-    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; clearTimeout(s.chatPressT); s.chatPressT = 0; touched(); }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
