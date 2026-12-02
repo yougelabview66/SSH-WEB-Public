@@ -1107,14 +1107,12 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
-/* 你说的话：右边的气泡。下面留一段空白 + 一条细线把两轮分开 (v1.86.70，参考 Orca 的消息行间距做法：
-   它行间 gap-5 (20px) 大留白；v1.86.71「空白多一点」18→32、8→16；v1.86.72 照 Orca 实测值改成上下对称 28/28)。
-   v1.86.75 去掉气泡下那条状态行 (Orca 的 NativeChatWorkingStatus 的 border-b 只在 compaction 这类特殊行上画，
-   普通消息间没有线 —— 项目负责人在 Orca 上确认普通消息没有分割线) */
-.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px;
-  padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1));
-  position: relative; }
-.ch-user::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
+/* 你说的话：右边的气泡 */
+.ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+/* 分割线在回复气泡 (.ch-text) 的下方 (v1.86.76，项目负责人「分割线位置修改，修改到回复的消息气泡下方」；
+   v1.86.70~75 挂在你说的气泡 (.ch-user) 下面)：回复下面留 28px 空白 + 一条细线，两轮在这条线之间分开 */
+.ch-text { padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1)); position: relative; }
+.ch-text::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
