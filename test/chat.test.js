@@ -320,8 +320,8 @@ run(async () => {
     await p.locator('.term.active .ch-items .ch-text:not(.in-proc) .ch-abubble p', { hasText: '完成了' }).last().click({ clickCount: 3 }); await wait(300); // 最后那条回复 (在眼前，不滚到上面去)
     const sc1 = { copied: await p.evaluate(() => window.__copied), toast: await p.locator('.term.active .font-toast').textContent().catch(() => '') };
     await p.evaluate(() => { window.__copied = undefined; });
-    await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 选着字点折叠
-    await p.locator('.term.active .ch-items .ch-proc .ch-fold').last().click(); await wait(300); // 收回去
+    // 做完的一轮执行过程整行消失 (v1.86.68)，点别的按钮 (回复下面的复制) 也不复制选中的
+    await p.locator('.term.active .ch-text .ch-tcopy').last().click(); await wait(300); // 点按钮（不选字，不算复制）
     const sc2 = await p.evaluate(() => window.__copied);
     // 再三击同一段：照样复制 (只认选字的动作，不看是不是刚才那段；v1.86.58)
     await p.evaluate(() => { window.__copied = undefined; });
@@ -414,22 +414,38 @@ run(async () => {
     });
     await p.evaluate(() => document.querySelector('.term.active .ch-bottom:not(.hidden)')?.click()); await wait(400); // 回到实时画面
     ok(pre.during === pre.n0 && pre.n1 > pre.n0 && !pre.moved.length, `${who}：往上翻到顶、还在滑时读到了更早的：停下来才接上 (${pre.n0} → 滑的时候 ${pre.during} → ${pre.n1} 条)，看着的那条没动: ${pre.log} ${JSON.stringify({ p0: pre.p0, moved: pre.moved.slice(0, 5), more: pre.more })}`);
-    // 执行过程折起来：这一轮的「我先看一下…」、执行命令、改文件折成一行，最后的回复「完成了」照常显示
+    // 执行过程：干活中折成一行「执行过程 · …」；这一轮已经做完了 (有用时)，整行消失，只留最后的回复「完成了」和用时
+    // (项目负责人 2026-12-02「你最终回复给我的消息就不要显示那个框，执行过程中显示就好了」，选了「做完后整行消失」)
     const pv = await p.evaluate(() => {
-      const h = [...document.querySelectorAll('.term.active .ch-proc')].at(-1), fin = [...document.querySelectorAll('.term.active .ch-text')].at(-1);
-      return h && { t: h.textContent, hidden: [...document.querySelectorAll(`.term.active [data-pid="${h.dataset.pid}"].in-proc`)].map((x) => getComputedStyle(x).display === 'none'), fin: fin.textContent.slice(0, 4), finShown: getComputedStyle(fin).display !== 'none' };
+      const procs = document.querySelectorAll('.term.active .ch-proc').length
+        , fin = [...document.querySelectorAll('.term.active .ch-text')].at(-1)
+        , done = [...document.querySelectorAll('.term.active .ch-done')].at(-1);
+      return { procs, fin: fin?.textContent.slice(0, 4), finShown: fin && getComputedStyle(fin).display !== 'none', done: done?.textContent };
     });
-    ok(pv && /执行过程/.test(pv.t) && /2 个工具/.test(pv.t) && /1 段说明/.test(pv.t) && pv.hidden.length === 3 && pv.hidden.every(Boolean) && pv.fin === '完成了：' && pv.finShown,
-      `${who}：执行过程默认折起来 (2 个工具、1 段说明)，最后的回复照常显示: ${JSON.stringify(pv)}`);
-    await p.locator('.term.active .ch-proc').last().click();
-    ok(await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().isVisible(), `${who}：点开执行过程看到里面的工具`);
-    // 改文件：点开看改动 (真行号)
-    await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().click();
+    ok(pv.procs === 0 && pv.fin === '完成了：' && pv.finShown && /用时/.test(pv.done || ''),
+      `${who}：做完的一轮：执行过程整行消失，只留最后的回复和用时: ${JSON.stringify(pv)}`);
+    // 干活中才有得看：让模拟主机干活一轮，执行过程折条出来、点开看到里面的工具
+    busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: '干活一轮' }); await wait(400);
+    add(A([{ type: 'text', text: '看一下再干活。' }]), A([{ type: 'tool_use', id: 'toolu_pv', name: 'Edit', input: { file_path: PROJ + '/a.txt', old_string: 'x', new_string: 'y' } }]));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-proc.live'), null, 5000).catch(() => {});
+    const pvLive = await p.evaluate(() => { const h = [...document.querySelectorAll('.term.active .ch-proc.live')].at(-1); return h && { t: h.textContent.slice(0, 30), hidden: [...document.querySelectorAll(`.term.active [data-pid="${h.dataset.pid}"].in-proc`)].map((x) => getComputedStyle(x).display === 'none') }; });
+    ok(pvLive && /执行过程/.test(pvLive.t) && pvLive.hidden.length >= 1 && pvLive.hidden.every(Boolean), `${who}：干活中：执行过程折着，里面收着工具和说明: ${JSON.stringify(pvLive)}`);
+    add(R('toolu_pv', 'updated', { filePath: PROJ + '/a.txt', structuredPatch: [{ oldStart: 4, oldLines: 3, newStart: 4, newLines: 3, lines: [' 第一行', '-第二行', '+改过的第二行', ' 第三行'] }] }), D(300));
+    await waitFor(p, () => !document.querySelector('.term.active .ch-proc.live') && !document.querySelector('.term.active .ch-proc'), null, 5000).catch(() => {});
+    ok(!(await p.locator('.term.active .ch-proc').count()), `${who}：这一轮做完 (用时)：执行过程整行消失`);
+    // 工具的改动、命令输出这些点开看的功能：干活中那轮还收着的时候点开正常 (改动行号)
+    busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: '再看一轮' }); await wait(400);
+    add(A([{ type: 'tool_use', id: 'toolu_pv2', name: 'Edit', input: { file_path: PROJ + '/a.txt', old_string: 'x', new_string: 'y' } }]));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-proc.live'), null, 5000).catch(() => {});
+    add(R('toolu_pv2', 'updated', { filePath: PROJ + '/a.txt', structuredPatch: [{ oldStart: 4, oldLines: 3, newStart: 4, newLines: 3, lines: [' 第一行', '-第二行', '+改过的第二行', ' 第三行'] }] }));
+    await waitFor(p, () => !!document.querySelector('.term.active .ch-proc.live .ch-tool.st-ok'), null, 5000).catch(() => {});
+    await p.locator('.term.active .ch-proc.live').click(); await wait(300);
+    await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().click(); await wait(300);
     const dl = await p.$$eval('.term.active .ch-tool.open .ch-diff .dl', (xs) => xs.map((x) => x.className.replace('dl ', '') + ':' + x.querySelector('.ln').textContent + ':' + x.querySelector('.tx').textContent));
-    ok(JSON.stringify(dl) === JSON.stringify(['ctx:4:第一行', 'del:5:第二行', 'add:5:改过的第二行', 'ctx:6:第三行']), `${who}：改文件点开是改动，行号对: ${JSON.stringify(dl)}`);
-    await p.locator('.term.active .ch-tool .ch-row', { hasText: '执行命令' }).last().click();
-    ok(/echo hi && ls -la/.test(await p.locator('.term.active .ch-tool.open .ch-cmd').last().textContent()) && /total 8/.test(await p.locator('.term.active .ch-tool.open .ch-out').last().textContent()),
-      `${who}：命令点开是命令和输出`);
+    ok(JSON.stringify(dl) === JSON.stringify(['ctx:4:第一行', 'del:5:第二行', 'add:5:改过的第二行', 'ctx:6:第三行']), `${who}：干活中点开执行过程、工具看改动，行号对: ${JSON.stringify(dl)}`);
+    await p.locator('.term.active .ch-tool .ch-row', { hasText: '改文件' }).last().click(); await wait(200);
+    add(D(300)); await waitFor(p, () => !document.querySelector('.term.active .ch-proc'), null, 5000).catch(() => {});
+    busy = false; redraw(); await wait(300);
     // 代码块复制原文
     await p.locator('.term.active .ch-text pre .ch-copy').last().click(); await wait(200);
     ok(await p.evaluate(() => window.__copied) === 'cat a.txt | grep 第', `${who}：代码块「复制」复制的是原文: ${JSON.stringify(await p.evaluate(() => window.__copied))}`);

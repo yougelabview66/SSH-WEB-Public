@@ -562,7 +562,14 @@
     // 这一轮不在干活了 (做完、按 Esc 打断了)：还没结果的工具 (被打断时会话文件里可能不写结果) 不再转圈，画成停了 (■)；在后台跑的子 Agent 照旧
     // (项目负责人「点击 esc agent 停止了，但是对话模式还是显示转圈」)
     for (const x of items) { const it = chatIt(s, x); if (it?.k === 'tool') x.classList.toggle('stopped', !live && it.st === 'run' && !it.bg); }
-    if (proc.length < (live ? 1 : 2)) return;
+    // 干活中：一轮整个折成一行「执行过程 · …」(说明也在里面，一条也折)；做完了：执行过程整行消失，只留最后的回复和用时
+    // (项目负责人 2026-12-02「你最终回复给我的消息就不要显示那个框，执行过程中显示就好了」，选了「做完后整行消失」；
+    // 以前做完折成一行留在那里，点开看里面的工具、命令框 —— 截图反馈「最终回复不显示那个框」就是点开后的命令框)
+    if (!live) { // 过程条目从显示里去掉 (数据还在，往上翻、重画时也是这条路，不会出现)
+      for (const x of proc) x.remove();
+      return;
+    }
+    if (proc.length < 1) return;
     const pid = 'p:' + proc[0].dataset.id, open = s.chat.open.has(pid);
     const its = proc.map((x) => chatIt(s, x)).filter(Boolean);
     const n = (k) => its.filter((x) => x.k === k).length;
@@ -1794,6 +1801,8 @@
     s.chatUserAt = performance.now(); s.chatIntent = 'any'; // 跳过去算自己滑的 (进历史画面)
     let hit = el;
     if (it?.k === 'tool' || it?.k === 'think') { c.open.add(it.id); hit = chatItemEl(s, it); el.replaceWith(hit); chatFold(s, hit); }
+    // 做完的一轮执行过程整个不显示 (v1.86.68)：chatFold 会把过程条目 remove 掉 —— 刚替上去的搜索目标也被收走了时，从数据里重画一条单独显示 (就这一条，不折)
+    if (!hit.isConnected && it) { hit = chatItemEl(s, it); hit.classList.add('in-proc'); el.replaceWith(hit); }
     if (hit.classList.contains('proc-hide')) chatProcToggle(s, s.chatEl.querySelector(`.ch-proc[data-pid="${CSS.escape(hit.dataset.pid)}"]`), true); // 在折起来的执行过程里：展开
     if (!chatMark(hit, q)) hit.classList.add('ch-hit');
     hit.scrollIntoView({ block: 'center' });
