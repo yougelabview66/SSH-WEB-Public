@@ -1285,7 +1285,11 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 /* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
 .ch-item.proc-hide { display: none; }
 .ch-proc { margin: 6px 0 4px; }
-.ch-proc .ch-fold { border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; margin: 0; }
+/* v1.86.73 项目负责人「优化执行过程显示的折叠条，去掉外框，修改成跟运行中的提示条左对齐」：
+   以前这条有自己的外框 (1px 边框 + 10px 内边距)，左边比下面「运行中」那行 (转圈 + 字) 缩进 11px。
+   现在去掉外框、用回 .ch-fold 的基础内边距 (6px，配 -6px 外边距刚好贴齐条目左边)，转圈那一格收成 11px (= 运行中那行转圈的宽度)，字就对齐了 */
+.ch-proc .ch-fold { border: none; padding: 3px 6px; margin: 0 -6px; }
+.ch-proc .ch-st { width: 11px; }
 .ch-proc .ch-proc-t { white-space: nowrap; flex-shrink: 0; }
 /* 干活中那一轮「现在在干什么 / 正在写的」：占剩下的宽度，只一行 (字变了高度不变，见 67-chat.js 的 chatProcNow) */
 .ch-proc .ch-proc-now { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text); opacity: .8; }
