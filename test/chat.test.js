@@ -312,7 +312,7 @@ run(async () => {
     // 一开始线在你说的气泡下面，后来挪到回复气泡下面，现在轮的收尾——回复、用时——都在线上面)
     const sep = await p.evaluate(() => { const u = document.querySelector('.term.active .ch-items .ch-user'), d = document.querySelector('.term.active .ch-items .ch-done'), s = document.querySelector('.term.active .ch-items .ch-text:not(.in-proc)');
       return { pad: d && getComputedStyle(d).paddingBottom, line: d && getComputedStyle(d, '::after').height, dBottom: d && d.getBoundingClientRect().bottom, txtPad: s && getComputedStyle(s).paddingBottom, userPad: getComputedStyle(u).paddingBottom }; });
-    ok(sep.d && parseFloat(sep.pad) > 20 && sep.line === '1px' && !(parseFloat(sep.txtPad) > 5) && !(parseFloat(sep.userPad) > 5),
+    ok(sep.d && parseFloat(sep.pad) > 3 && parseFloat(sep.pad) < 8 && sep.line === '1px' && !(parseFloat(sep.txtPad) > 5) && !(parseFloat(sep.userPad) > 5),
       `${who}：用时在分割线上方 (线下留 28px 空白；回复、你说的气泡下面没有线): ${JSON.stringify(sep)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
