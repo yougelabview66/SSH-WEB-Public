@@ -308,11 +308,10 @@ run(async () => {
     ok(bubD.bg === 'rgb(37, 37, 37)' && bubD.fg === 'rgb(236, 236, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：Orca 卡片的 #252525 底、#ececec 字，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
-    // 轮次分隔 (v1.86.74，照 Orca 的 NativeChatWorkingStatus)：开一轮的话下面一条淡色状态行 + 1px 细线 (做完的写用时，见 chatSepSync)；
-    // 还没进对话记录的 (pending) 先靠 ::after 留住空白和线
+    // 你说的话下面留一段空白 + 一条细线把两轮分开 (v1.86.70~72；v1.86.75 恢复：Orca 普通消息间没有分割线，项目里保留线是项目负责人要的)
     const sep = await p.evaluate(() => { const it = document.querySelector('.term.active .ch-items .ch-user'), b = it?.querySelector('.ch-bubble'), st = getComputedStyle(it);
-      return { pad: st.paddingBottom, line: getComputedStyle(it, '::after').height, bubBottom: b.getBoundingClientRect().bottom, itBottom: it.getBoundingClientRect().bottom, turn: it.classList.contains('ch-turn') }; });
-    ok(parseFloat(sep.pad) > 20 && sep.line === '1px' && sep.itBottom - sep.bubBottom > 20 && sep.turn, `${who}：你说的话 (还没进对话记录) 下面有空一段 + 细线、开一轮 (ch-turn): ${JSON.stringify(sep)}`);
+      return { pad: st.paddingBottom, line: getComputedStyle(it, '::after').height, bubBottom: b.getBoundingClientRect().bottom, itBottom: it.getBoundingClientRect().bottom }; });
+    ok(parseFloat(sep.pad) > 20 && sep.line === '1px' && sep.itBottom - sep.bubBottom > 20, `${who}：你说的话下面有空一段 + 细线: ${JSON.stringify(sep)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
     const uc = await p.evaluate(() => { const it = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), b = it?.querySelector('.ch-ucopy'), bb = it?.querySelector('.ch-bubble');
       return b && bb && { left: b.getBoundingClientRect().right <= bb.getBoundingClientRect().left + 1, text: bb.textContent }; });
@@ -364,11 +363,10 @@ run(async () => {
       `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色 Orca 的 #161616，状态栏一样)，字色浅色同终端、深色 Orca 的 #d6d6d6: ${JSON.stringify({ col, colD })}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
-    // 一轮做完写上用量 (v1.86.30 挑的，借鉴 OpenMausBot)；v1.86.74 起显示在轮首的轮次分隔条里 (Orca 的状态在气泡下)，轮末的 done 条目不再显示
-    const dn = await p.evaluate(() => { const sep = document.querySelector('.term.active .ch-items .ch-turnsep'), done = [...document.querySelectorAll('.term.active .ch-done')].at(-1);
-      return { sep: sep?.textContent, doneShown: done && getComputedStyle(done).display !== 'none', n: document.querySelectorAll('.term.active .ch-turnsep').length }; });
-    ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1\.5 秒 · ↓ 200 tokens · 上下文 21\.5k/.test(dn.sep || '') && !dn.doneShown,
-      `${who}：回复按 Markdown 排 (表格)，一轮做完写用时 (在轮首分隔条里，轮末那条不显示): ${JSON.stringify(dn)}`);
+    ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
+    // 一轮做完写上用量 (项目负责人 2026-11-30 挑的，借鉴 OpenMausBot)：输出 = 这一轮每次回答的加起来 (50 + 70 + 80)，上下文 = 最后一次回答送进去的
+    const dn = (await texts(p, '.term.active .ch-done')).at(-1) || '';
+    ok(/用时 1\.5 秒 · ↓ 200 tokens · 上下文 21\.5k/.test(dn), `${who}：一轮做完写用时、输出多少 token、上下文多大: ${JSON.stringify(dn)}`);
     // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」)：底色和对话底色不一样、圆角、靠左、字色还是终端的；执行过程里的说明不画成气泡
     const abOf = () => p.evaluate(() => {
       const list = [...document.querySelectorAll('.term.active .ch-items > .ch-text')], fin = list.filter((x) => !x.classList.contains('in-proc')).at(-1), inp = list.find((x) => x.classList.contains('in-proc'));
@@ -425,12 +423,11 @@ run(async () => {
     const pv = await p.evaluate(() => {
       const procs = document.querySelectorAll('.term.active .ch-proc').length
         , fin = [...document.querySelectorAll('.term.active .ch-text')].at(-1)
-        , done = [...document.querySelectorAll('.term.active .ch-done')].at(-1)
-        , sep = [...document.querySelectorAll('.term.active .ch-turnsep')].at(-1);
-      return { procs, fin: fin?.textContent.slice(0, 4), finShown: fin && getComputedStyle(fin).display !== 'none', done: done?.textContent, sepShown: sep && getComputedStyle(sep).display !== 'none', sep: sep?.textContent };
+        , done = [...document.querySelectorAll('.term.active .ch-done')].at(-1);
+      return { procs, fin: fin?.textContent.slice(0, 4), finShown: fin && getComputedStyle(fin).display !== 'none', done: done?.textContent };
     });
-    ok(pv.procs === 0 && pv.fin === '完成了：' && pv.finShown && /用时/.test(pv.sep || ''),
-      `${who}：做完的一轮：执行过程整行消失，只留最后的回复 (用时在轮首分隔条里): ${JSON.stringify(pv)}`);
+    ok(pv.procs === 0 && pv.fin === '完成了：' && pv.finShown && /用时/.test(pv.done || ''),
+      `${who}：做完的一轮：执行过程整行消失，只留最后的回复和用时: ${JSON.stringify(pv)}`);
     // 干活中才有得看：让模拟主机干活一轮，执行过程折条出来、点开看到里面的工具
     busy = true; redraw(); emit({ hook_event_name: 'UserPromptSubmit', prompt: '干活一轮' }); await wait(400);
     add(A([{ type: 'text', text: '看一下再干活。' }]), A([{ type: 'tool_use', id: 'toolu_pv', name: 'Edit', input: { file_path: PROJ + '/a.txt', old_string: 'x', new_string: 'y' } }]));
@@ -596,9 +593,8 @@ run(async () => {
       J({ ...base, type: 'attachment', uuid: 'att2', attachment: { type: 'queued_command', prompt: '<agent-message from="x">交回来的</agent-message>', commandMode: 'prompt', origin: { kind: 'peer' } } }));
     await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent === '中途插一句', null, 5000).catch(() => {});
     const mid = await p.evaluate(() => ({ last: [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent, queued: document.querySelectorAll('.term.active .ch-user.queued').length, peer: /交回来的/.test(document.querySelector('.term.active .ch-items').textContent),
-      prevLive: [...document.querySelectorAll('.term.active .ch-items > .ch-proc')].map((h) => h.classList.contains('live')).slice(-1)[0],
-      steer: [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1)?.classList.contains('ch-turn') === false }));
-    ok(mid.last === '中途插一句' && !mid.queued && !mid.peer && mid.prevLive === false && mid.steer, `${who}：干活中途插进去的话显示成你说的话 (排队那条去掉；子 Agent 交回来的不显示；前面那段不再转圈；不算新一轮、不画分隔): ${JSON.stringify(mid)}`);
+      prevLive: [...document.querySelectorAll('.term.active .ch-items > .ch-proc')].map((h) => h.classList.contains('live')).slice(-1)[0] }));
+    ok(mid.last === '中途插一句' && !mid.queued && !mid.peer && mid.prevLive === false, `${who}：干活中途插进去的话显示成你说的话 (排队那条去掉；子 Agent 交回来的不显示；前面那段不再转圈): ${JSON.stringify(mid)}`);
     // 这一轮做完了：最后的回复放出来
     add(A([{ type: 'text', text: 'LIVEFINAL 最后的回复' }]), D(800));
     await waitFor(p, () => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t?.textContent || '') && getComputedStyle(t).display !== 'none'; }, null, 5000).catch(() => {});
@@ -1170,10 +1166,10 @@ run(async () => {
     const timg = await p.evaluate(() => (document.querySelector('.term.active .ch-timg img')?.getAttribute('src') || '').slice(0, 22));
     ok(tb && /🖼 1 张图片 · 点开看/.test(tb.t) && tb.name === '读文件' && timg === 'data:image/png;base64,', `${who}：工具结果里的图片：工具那一行下面写几张图片，点开从主机读出来显示: ${JSON.stringify({ tb, timg })}`);
 
-    // 用量的数在临界处写得对 (v1.86.58：以前 99,999 写成「100.0k」、999,999 写成「1000k」)——写在轮首分隔条里 (v1.86.74)
+    // 用量的数在临界处写得对 (v1.86.58：以前 99,999 写成「100.0k」、999,999 写成「1000k」)
     add(U('数大一点的一轮'), A([{ type: 'text', text: '好了' }], USE(99999, 999999)), D(2000));
-    await waitFor(p, () => /上下文 1\.0M/.test([...document.querySelectorAll('.term.active .ch-turnsep')].at(-1)?.textContent || ''), null, 5000).catch(() => {});
-    const bigDone = [...(await texts(p, '.term.active .ch-turnsep'))].at(-1) || '';
+    await waitFor(p, () => /上下文 1\.0M/.test([...document.querySelectorAll('.term.active .ch-done')].at(-1)?.textContent || ''), null, 5000).catch(() => {});
+    const bigDone = (await texts(p, '.term.active .ch-done')).at(-1) || '';
     ok(/↓ 100k tokens · 上下文 1\.0M/.test(bigDone), `${who}：用量 99,999 写成 100k、999,999 写成 1.0M: ${JSON.stringify(bigDone)}`);
 
     // Agent 退出：显示终端，左下角「看刚才的对话」

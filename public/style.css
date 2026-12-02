@@ -1107,19 +1107,14 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
-/* 你说的话：右边的气泡。下面轮次分隔 (v1.86.74，照 Orca 的 NativeChatWorkingStatus：气泡下一条淡色状态行 + border-b 细线，
-   一轮一条，插进正在跑的这轮的话不算新一轮；v1.86.70~72 是 .ch-user::after 光一条线、每条都画) */
+/* 你说的话：右边的气泡。下面留一段空白 + 一条细线把两轮分开 (v1.86.70，参考 Orca 的消息行间距做法：
+   它行间 gap-5 (20px) 大留白；v1.86.71「空白多一点」18→32、8→16；v1.86.72 照 Orca 实测值改成上下对称 28/28)。
+   v1.86.75 去掉气泡下那条状态行 (Orca 的 NativeChatWorkingStatus 的 border-b 只在 compaction 这类特殊行上画，
+   普通消息间没有线 —— 项目负责人在 Orca 上确认普通消息没有分割线) */
 .ch-user { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px;
-  padding-bottom: calc(12px * var(--chat-k, 1)); margin-bottom: calc(12px * var(--chat-k, 1)); }
-/* 轮次分隔：淡色小字 (做完的写用时，见 chatSepSync) 左边，右边一条 1px 细线补满 (Orca 的 WorkingStatus 是字 + border-b，线在字下面占满整行) */
-.ch-turnsep { display: flex; align-items: center; gap: 12px; padding: 6px 0; margin: 4px 0;
-  color: var(--muted); font-size: calc(12px * var(--chat-k, 1)); }
-.ch-turnsep .sep-line { flex: 1; height: 1px; background: var(--border); }
-/* 干活中的这轮 (执行过程折行在气泡下面) 自己带线；刚发的话还没进对话记录 (pending) 时分隔条还没插 (chatSepSync)，先靠这个把空白和线留住 */
-.ch-user.pending { padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1)); position: relative; }
-.ch-user.pending::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
-.ch-user.queued { padding-bottom: 0; margin-bottom: 12px; }
-.ch-user.queued::after { content: none; }
+  padding-bottom: calc(28px * var(--chat-k, 1)); margin-bottom: calc(28px * var(--chat-k, 1));
+  position: relative; }
+.ch-user::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--border); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
@@ -1154,7 +1149,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
-/* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头)；插在正在跑的这轮里，不画轮次分隔 (见上面 .ch-user.queued) */
+/* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */
 .ch-user.queued { align-items: center; gap: 6px; }
 .ch-sendnow { flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   background: var(--accent); border-color: var(--accent); color: #fff; }
