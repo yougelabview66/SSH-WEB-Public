@@ -304,8 +304,8 @@ run(async () => {
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    // 「气泡的颜色跟文字的颜色能不能再优化」：深色主题深青绿底 + 浅灰白字，浅色主题浅绿底 + 深色字，没有边框
-    ok(bubD.bg === 'rgb(0, 92, 75)' && bubD.fg === 'rgb(233, 237, 239)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深青绿底、浅灰白字，没有边框: ${JSON.stringify(bubD)}`);
+    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.68 深色照 Orca 的消息卡片 (#252525 底 + #ececec 字)，浅色主题浅绿底 + 深色字 (没动)，没有边框
+    ok(bubD.bg === 'rgb(37, 37, 37)' && bubD.fg === 'rgb(236, 236, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：Orca 卡片的 #252525 底、#ececec 字，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
     // 气泡左边的复制按钮 (项目负责人「气泡左边快速复制按钮，像其他 agent 一样」)：在气泡左边，点了复制这句原话 (不带「已发送」这些小字)，变成 ✓
@@ -344,7 +344,7 @@ run(async () => {
     ok(opAway.u === '0' && opAway.a === '0' && opAway.uw > 0 && +opU.u > 0.5 && opU.a === '0' && +opA.a > 0.5 && opA.u === '0',
       `${who}：复制按钮鼠标不在时看不见 (位置留着)，移到你说的话 / 回复的气泡上才出来: ${JSON.stringify({ opAway, opU, opA })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
-    // 字的颜色和终端一样；底色浅色参考 Claude 桌面版 #faf9f5 (项目负责人「对话模式背景颜色参考 claude 桌面版的背景颜色修改」)，深色纯黑 (「深色的背景色好丑」)，状态栏一样
+    // 字色：浅色和终端一样 (v1.86.13)；深色照 Orca (v1.86.68，#d6d6d6)。底色浅色参考 Claude 桌面版 #faf9f5，深色照 Orca 的 #161616，状态栏一样
     const colOf = () => p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
       probe.style.cssText = 'color: var(--term-fg)'; document.body.appendChild(probe);
@@ -355,8 +355,8 @@ run(async () => {
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const colD = await colOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
-    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(0, 0, 0)' && colD.st === colD.bg && colD.fg === colD.tfg,
-      `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色纯黑，状态栏一样)，字的颜色和终端一样: ${JSON.stringify({ col, colD })}`);
+    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(22, 22, 22)' && colD.st === colD.bg && colD.fg === 'rgb(214, 214, 214)',
+      `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色 Orca 的 #161616，状态栏一样)，字色浅色同终端、深色 Orca 的 #d6d6d6: ${JSON.stringify({ col, colD })}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
@@ -381,21 +381,19 @@ run(async () => {
     const abD = await abOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
-    // 颜色 (项目负责人 2026-11-30)：深色是和绿气泡一套的蓝灰 #303f48 (「深色模式下有点太深了」调亮过)；浅色用 Claude 桌面版的消息气泡色 #f0eee6
-    // (「界面浅色的颜色使用 claude 桌面端的颜色，深色的界面颜色就保持现状」)，不带阴影；气泡里的代码块比气泡深一档 (深色 #17222a、浅色 #e8e6dc)；
-    // 浅色时对话里的灰底块、边框也换成暖色 (#f0eee6、#d9d8d5)，深色不变 (#1e293b、#334155)
+    // 颜色 (v1.86.68 深色照 Orca，浅色没动)：深色气泡是 Orca 消息卡片的 #252525、代码块它的代码面 #1d1d1d；浅色还是 Claude 桌面版的 #f0eee6 / #e8e6dc，不带阴影；
+    // 浅色时对话里的灰底块、边框是暖色 (#f0eee6、#d9d8d5)，深色是 Orca 的 (#1d1d1d、#252525)
     ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc)
-      && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(48, 63, 72)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(23, 34, 42)' && ab.pre === 'rgb(232, 230, 220)'
-      && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.p2 === '#1e293b' && abD.bd === '#334155',
-      `${who}：回复在左边的气泡里 (深色蓝灰 #303f48、浅色 Claude 桌面版的 #f0eee6，代码块比气泡深，字色同终端；浅色的灰底块、边框是暖色)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+      && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(37, 37, 37)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(29, 29, 29)' && ab.pre === 'rgb(232, 230, 220)'
+      && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.p2 === '#1d1d1d' && abD.bd === '#252525',
+      `${who}：回复在左边的气泡里 (深色 Orca 的 #252525、浅色 Claude 桌面版的 #f0eee6，代码块深色 #1d1d1d，字色同正文)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     // 浅色主题整个用 Claude 桌面版的颜色 (项目负责人 2026-11-30「浅色模式所有白色都换成 claude 的米白」)：面板、终端底是米白 #faf9f5，页面底 #f0eee6；深色不变
     ok(ab.panel === '#faf9f5' && ab.term === 'rgb(250, 249, 245)' && ab.body === 'rgb(240, 238, 230)' && ab.meta === '#faf9f5'
       && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827',
       `${who}：浅色主题的白都换成 Claude 的米白 (面板、终端底 #faf9f5、页面底 #f0eee6)，深色不变: ${JSON.stringify({ l: [ab.panel, ab.term, ab.body, ab.meta], d: [abD.panel, abD.term, abD.body, abD.meta] })}`);
-    // 回复里的行内代码：浅色红色 (同 Claude 桌面版 #8a2424)，深色蓝色 (Claude 色板的 #74abe2；项目负责人 2026-11-30「之前说的收到的消息的文字不同颜色的需求」，
-    // 先照 Claude 桌面版两种主题都用了红色，又说「红色的看起来像报警一样」「深色模式下不想要红色」)，代码块里的不是这个色，粗体和正文同色
-    ok(ab.ic === 'rgb(138, 36, 36)' && abD.ic === 'rgb(116, 171, 226)' && ab.pc && ab.pc !== ab.ic && abD.pc !== abD.ic && ab.bold === ab.fg && abD.bold === abD.fg,
-      `${who}：回复里的行内代码浅色红色 #8a2424、深色蓝色 #74abe2，代码块不是，粗体同正文: ${JSON.stringify({ l: [ab.ic, ab.pc, ab.bold, ab.fg], d: [abD.ic, abD.pc, abD.bold, abD.fg] })}`);
+    // 回复里的行内代码：浅色红色 (同 Claude 桌面版 #8a2424，没动)，深色照 Orca 的代码字 #cfcfcf (v1.86.68；以前是 Claude 色板的蓝 #74abe2)，代码块里的不是这个色，粗体和正文同色
+    ok(ab.ic === 'rgb(138, 36, 36)' && abD.ic === 'rgb(207, 207, 207)' && ab.pc && ab.pc !== ab.ic && abD.pc !== abD.ic && ab.bold === ab.fg && abD.bold === abD.fg,
+      `${who}：回复里的行内代码浅色红色 #8a2424、深色 Orca 的 #cfcfcf，代码块不是，粗体同正文: ${JSON.stringify({ l: [ab.ic, ab.pc, ab.bold, ab.fg], d: [abD.ic, abD.pc, abD.bold, abD.fg] })}`);
     ok(await shown(p, '.term.active .ch-more'), `${who}：会话文件 1MB 多，只先读了后面的，最上面写着「加载更早的」`);
     // 往上翻到顶附近、还在滑 (手指 / 惯性：每 20 毫秒滚一点，0.6 秒滑到顶) 时读到了更早的：先不接上，停下来再一次接上，看着的那条一直不动
     // (项目负责人 2026-11-29「历史画面滑到最顶，显示加载更早聊天记录，加载出来的时候画面出现闪烁」：以前一到就接上、改滚动位置，和还在动的滚动抢)
