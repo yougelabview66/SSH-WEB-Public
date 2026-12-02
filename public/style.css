@@ -1107,11 +1107,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-item { margin: 10px 0; font-size: calc(14px * var(--chat-k, 1)); line-height: 1.6; overflow-wrap: anywhere; }
 .ch-item.ch-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 6px; }
 ::highlight(chfind) { background-color: #facc15; color: #111; } /* 在对话里找到的字 (见 67-chat.js 的 chatMark) */
-/* 你说的话：右边的气泡，复制按钮在气泡下面 (v1.86.79，项目负责人「发送消息气泡跟收到消息气泡的复制按钮都放到气泡下方，
-   鼠标移动到气泡才出现，这样子刚好发送气泡跟收到气泡之间就会有点空白」；以前按钮在气泡左边 (v1.86.22)、电脑上 hover 才出来 (v1.86.44)) */
-.ch-user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; position: relative; }
-/* 你说的话气泡下面的复制按钮 (回复那条的 .ch-tact 也在下面，跟着这条消息的左缘) */
-.ch-user .ch-tact { justify-content: flex-end; margin-top: 0; }
+/* 你说的话：右边的气泡，复制按钮在气泡下面 (v1.86.79 项目负责人定的；「已发送」小字照旧在气泡左边) */
+.ch-user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+/* 「已发送」小字 + 气泡一行 (小字在气泡左边，v1.86.44 的样子)；排队的：小字、气泡、立即发送图标一行 (v1.86.3 的样子，v1.86.82 恢复) */
+.ch-ustaterow, .ch-qrow { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
+.ch-qrow { align-items: center; }
+/* 手机长按气泡弹出的小「复制」选项 (v1.86.82，项目负责人「长按不要弹出 cli 模式下的复制界面，只弹出一个复制的选项就行」)：浮在手指边上 */
+.ch-longmenu { position: absolute; z-index: 9; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px var(--shadow); padding: 4px; }
+.ch-longmenu button { display: block; width: 100%; padding: 8px 18px; border: none; background: none; color: var(--text); font-size: 14px; border-radius: 6px; cursor: pointer; }
+.ch-longmenu button:hover { background: var(--hover); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
@@ -1121,19 +1125,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
 /* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
    (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。
-   手机、平板 (v1.86.79，项目负责人「移动端就也得有空白，长按的时候出现复制的选项就行」)：一样平时看不见，长按 (打开复制面板，57-touch-scroll.js)
-   时出现的 (.copying 加在 .chat 上)：面板里看的是那段文字，气泡下的按钮一起显出来，面板关了收回去 */
-.chat:not(.copying) .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
+   手机、平板没有悬停，照旧一直淡淡地显示 (长按弹的小复制选项是另一回事，见 67-chat.js 的 chatLongCopy) */
 @media (hover: hover) {
+  .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
   .ch-user:hover .ch-ucopy, .ch-text:hover .ch-tact .ch-ucopy, .ch-ucopy:focus-visible { opacity: .7; }
+  .ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
 }
-.chat.copying .ch-ucopy:not(.done) { opacity: .7; }
-.ch-item .ch-ucopy:hover, .ch-item .ch-ucopy.done { opacity: 1; }
-/* 还没进对话记录的「已发送」「排队中」「正在发送…」：气泡右边同行 (见 67-chat.js 的 chatRefreshLive，v1.86.44 起不在气泡里)；
-   复制按钮在气泡下面 (.ch-tact，v1.86.79)，小字浮在气泡右侧、和气泡底对齐 */
+/* 还没进对话记录的「已发送」「排队中」「正在发送…」：写在气泡左边 (见 67-chat.js 的 chatRefreshLive)，气泡和正式那条一样高 (v1.86.44) */
 .ch-ustate { flex-shrink: 0; align-self: flex-end; margin-bottom: 6px; font-size: calc(12px * var(--chat-k, 1)); color: var(--muted); white-space: nowrap; }
-.ch-user .ch-ustate { position: absolute; right: calc(100% + 6px); bottom: calc(30px * var(--chat-k, 1)); }
-.ch-user.queued .ch-ustate { bottom: calc(34px * var(--chat-k, 1)); }
+.ch-user.queued .ch-ustate { align-self: center; margin-bottom: 0; }
 .ch-item.in-proc .ch-tact { display: none; } /* 执行过程里的说明不要 */
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
@@ -1150,8 +1150,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
-/* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头) */
-.ch-user.queued { align-items: center; gap: 6px; }
+/* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头)；一行 (小字、气泡、图标) 在 .ch-qrow 里 (见上面) */
 .ch-sendnow { flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
   background: var(--accent); border-color: var(--accent); color: #fff; }
 .ch-sendnow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

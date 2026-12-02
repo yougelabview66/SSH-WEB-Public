@@ -1233,15 +1233,29 @@ run(async () => {
     const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize),
       reply: parseFloat(getComputedStyle([...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble')].at(-1) || document.body).fontSize), term: +document.getElementById('fontLabel').textContent }));
     ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01 && Math.abs(mf.reply - (mf.term + 1)) < 0.01, `${who}：对话的字 (回复气泡里的也是) 比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
-    // 手机没有鼠标悬停：复制按钮平时也看不见 (v1.86.79，项目负责人「移动端就也得有空白，长按的时候出现复制的选项就行」)，
-    // 长按打开复制面板时才出来 (.chat.copying)
+    // 手机没有鼠标悬停：复制按钮照旧一直显示 (电脑上才是移上去才出来；v1.86.82 回退 —— v1.86.80 的「平时隐藏」是自作主张，
+    // 项目负责人只要「长按弹一个小复制选项」)；长按气泡弹的是小选项 (.ch-longmenu)，不开 CLI 的复制面板
     const mop = await p.evaluate(() => ({ idle: [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].slice(-1).map((b) => getComputedStyle(b).opacity),
       gap: (() => { const u = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1), t = [...document.querySelectorAll('.term.active .ch-items .ch-text:not(.in-proc)')].at(-1); return t.getBoundingClientRect().top - u.getBoundingClientRect().bottom; })() }));
-    ok(mop.idle.length === 1 && +mop.idle[0] < 0.1 && mop.gap > 20, `${who}：手机上复制按钮平时看不见 (气泡之间有空白): ${JSON.stringify(mop)}`);
-    await p.evaluate(() => document.querySelector('.term.active .chat').classList.add('copying'));
-    const mopOn = await p.evaluate(() => +getComputedStyle([...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].at(-1)).opacity);
-    await p.evaluate(() => document.querySelector('.term.active .chat').classList.remove('copying'));
-    ok(mopOn > 0.5, `${who}：长按 (复制面板开着，.copying) 时手机上复制按钮显出来: ${mopOn}`);
+    ok(mop.idle.length === 1 && +mop.idle[0] > 0.5, `${who}：手机上复制按钮照旧一直显示 (气泡下面): ${JSON.stringify(mop)}`);
+    // 长按气泡 (不挪动 0.5 秒)：弹出小「复制」选项；点它复制这句；点别处 / 滚动收起；CLI 的复制面板不开
+    const ub = await p.locator('.term.active .ch-items .ch-user .ch-bubble').last().boundingBox();
+    await p.touchscreen.tap(ub.x + ub.width / 2, ub.y + ub.height / 2).catch(() => {}); // 先确认 tap 不弹 (长按才是)
+    await wait(600);
+    ok(!(await p.locator('.term.active .ch-longmenu').count()), `${who}：点一下不弹长按选项`);
+    // 用 CDP 模拟真长按 (touchstart 按住 600ms 再抬起)
+    const cdp = await p.context().newCDPSession(p);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ub.x + ub.width / 2, y: ub.y + ub.height / 2 }] });
+    await wait(650);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await wait(300);
+    const lm = await p.evaluate(() => { const m = document.querySelector('.term.active .ch-longmenu'); return m && { text: m.textContent, inChat: !!m.closest('.ch-scroll') }; });
+    ok(lm?.text === '复制' && lm.inChat, `${who}：长按气泡弹出小「复制」选项 (在对话里，不是 CLI 的面板): ${JSON.stringify(lm)}`);
+    ok(!(await p.evaluate(() => document.getElementById('copyPanel')?.classList.contains('hidden')) === false), `${who}：CLI 的复制面板没有跟着打开`);
+    await p.locator('.term.active .ch-longmenu button').click(); await wait(400);
+    const lc = await p.evaluate(() => window.__copied);
+    ok(/看一下目录然后写个文件|hello chat|from phone/.test(lc || ''), `${who}：点小选项「复制」：复制了按住的那句: ${JSON.stringify(lc)}`);
+    ok(!(await p.locator('.term.active .ch-longmenu').count()), `${who}：复制完小选项收起`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';

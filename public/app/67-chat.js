@@ -459,18 +459,18 @@
       if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
     }, { passive: true });
     scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = e.touches[0]?.clientY; touched(); }, { passive: true });
-    // 手机 / 平板长按气泡 (不挪动 0.5 秒) 打开复制面板 (同终端框上的长按，57-touch-scroll.js：终端框藏着收不到触摸，
-    // 对话显示时长按之前什么都不干 —— v1.86.80 项目负责人「移动端没有显示出现在的复制按钮吧？」)。手指挪动 8px 以上、
-    // 第二根手指 (双指缩放)、按在按钮上不算；面板开着时不重复开。开了马上记 (s.longPressed，点一下不算弹键盘，见 10-session.js)
+    // 手机 / 平板长按气泡 (不挪动 0.5 秒)：弹一个小「复制」选项 (只复制这句，不开 CLI 的复制面板 —— 项目负责人
+    // 「移动端长按不要弹出 cli 模式下的复制界面，只弹出一个复制的选项就行」；v1.86.81 那版接的 CLI 面板撤掉了)。
+    // 手指挪动 8px 以上 (滑动滚动)、双指 (缩放)、按在按钮上不算；选项开着不重复开
     scroll.addEventListener('touchstart', (e) => {
       clearTimeout(s.chatPressT); s.chatPressT = 0;
-      if (e.touches.length !== 1 || e.target.closest('button') || $('#copyPanel')?.classList.contains('hidden') === false) return;
+      if (e.touches.length !== 1 || e.target.closest('button') || s.chatLongMenu) return;
       const x = s.chatPressX = e.touches[0].clientX, y = s.chatPressY = e.touches[0].clientY;
       s.chatPressT = setTimeout(() => {
         s.chatPressT = 0;
-        s.longPressed = true;
+        s.longPressed = true; // 点一下不算弹键盘 (见 10-session.js)
         navigator.vibrate?.(15);
-        openCopyPanel(s, { x, y });
+        chatLongCopy(s, e.target, x, y);
       }, 500);
     }, { passive: true });
     scroll.addEventListener('touchmove', (e) => {
@@ -864,19 +864,19 @@
     let h = '';
     for (const p of c?.pending || []) {
       if (p.bash) { h += `<div class="ch-item ch-tool st-run mine pending"><div class="ch-row"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-name">你执行的命令</span><span class="ch-sum mono">${esc(p.bash)}</span><span class="ch-bt" data-at="${p.at}"></span></div></div>`; continue; }
-      // 「已发送」这些小字写在气泡左边、不在气泡里：气泡和进了对话记录后正式那条一样高 (以前写在气泡里多一行，进来以后矮 20 多 px，界面跳一下；
-      // 项目负责人 2026-11-30「发送出去的消息气泡，刚开始发的时候显示发送的文字跟已发送，然后高度变低成显示发送的文字，这可能也造成界面闪烁」，v1.86.44)
-      // 复制按钮也在气泡下方 (同正式那条，v1.86.79)
-      h += `<div class="ch-item ch-user pending"><span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div><div class="ch-tact">${CH_UCOPY}</div></div>`;
+      // 「已发送」这些小字写在气泡左边、不在气泡里：气泡和进了对话记录后正式那条一样高 (v1.86.44)；复制按钮在气泡下面 (v1.86.79，项目负责人定的)
+      h += `<div class="ch-item ch-user pending"><div class="ch-ustaterow"><span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div></div><div class="ch-tact">${CH_UCOPY}</div></div>`;
     }
     const bashP = (c?.pending || []).find((p) => p.bash);
     // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
     // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
     // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
     for (const q of c?.conv?.live ? c.queue.values() : []) {
-      h += `<div class="ch-item ch-user pending queued"><span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div><div class="ch-tact">${CH_UCOPY}</div>`
+      // 排队的话：恢复 v1.86.3 的样子 (项目负责人「插队发送的消息修改回之前的，消息靠右，右边有立即发送的按钮」) ——
+      // 小字、气泡、立即发送图标一行 (.ch-qrow)，不给它复制按钮 (那是我自作主张加的，v1.86.79)
+      h += `<div class="ch-item ch-user pending queued"><div class="ch-qrow"><span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div>`
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
-        + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
+        + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>';
     }
     // 在干活：服务端说在跑，或者屏幕上转着 /compact 的「Compacting conversation…」(斜杠命令不报钩子，服务端不知道在跑，CLI 里转着
     // 对话里什么都没有 —— 项目负责人 2026-11-29「在执行 / 命令的时候，界面没显示，cli 有显示」)。别的转圈不看屏幕：按 Esc 停了它自己报 idle
@@ -1473,7 +1473,33 @@
   }
 
   // ---- 点击 (整个对话界面一个监听)
+  // 手机长按气泡弹出的小「复制」选项 (v1.86.82)：只复制按住的那条消息的原文 (你说的话 = 气泡文字；回复 = 回复原文)，不开 CLI 的复制面板。
+  // 点别处 / 滚动 / 面板关掉时收起
+  function chatLongCopy(s, target, x, y) {
+    chatLongMenuClose(s);
+    const item = target?.closest?.('.ch-item');
+    if (!item || !s.chatEl.contains(item)) return;
+    const it = chatIt(s, item);
+    if (!it) return;
+    const t = it.k === 'user' ? String(it.t || '') : it.k === 'text' ? String(it.t || '') : '';
+    if (!t.trim()) return;
+    const m = s.chatLongMenu = document.createElement('div');
+    m.className = 'ch-longmenu';
+    m.style.left = Math.min(x, s.chatScroll.clientWidth - 90) + 'px';
+    m.style.top = Math.min(y - 8, s.chatScroll.clientHeight - 44) + 'px';
+    m.innerHTML = `<button type="button" data-a="longcopy">复制</button>`;
+    s.chatScroll.appendChild(m);
+    m.querySelector('button').addEventListener('click', async () => {
+      const ok = await copyText(t);
+      fontToast(s, ok ? '已复制' : '复制失败', 1000);
+      chatLongMenuClose(s);
+    });
+  }
+  function chatLongMenuClose(s) {
+    s.chatLongMenu?.remove(); s.chatLongMenu = null;
+  }
   async function chatClick(s, e) {
+    if (s.chatLongMenu && !e.target.closest('.ch-longmenu')) chatLongMenuClose(s); // 小复制选项：点别处收起
     const b = e.target.closest('[data-a]');
     if (!b || !s.chatEl.contains(b)) return;
     const a = b.dataset.a, item = b.closest('.ch-item');
@@ -1695,6 +1721,7 @@
   function chatOnScroll(s) {
     const sc = s.chatScroll, top = sc.scrollTop, down = top > s.chatTop;
     s.chatTop = top;
+    if (s.chatLongMenu) chatLongMenuClose(s); // 小复制选项：一滚就收
     if (!s.chatView) return;
     const gap = chatGap(sc);
     if (!s.chatHist) {
