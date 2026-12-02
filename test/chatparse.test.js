@@ -166,6 +166,8 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   ok(mu.length === 2 && mu[0].id === 'at1' && mu[0].t === '中途说一句' && mu[1].t === '看这张' && mu[1].img === 1 && Array.isArray(mu[1].ref)
     && m1.some((x) => x.k === 'queue' && x.gone) && bg?.st === 'ok' && m1.some((x) => x.k === 'sys' && x.t === '子 Agent「查一下」做完了') && !J(m1).includes('交回来的') && m1.length === 6,
   'Claude：干活中途插进这一轮的话显示成你说的话 (带图片的也是)，后台任务做完的通知标成做完，子 Agent 交回来的、别的附件不显示: ' + J(m1));
+  // steer：插进正在跑的这轮的话不开新一轮 (网页上它下面不画轮次分隔，同 Orca 一轮一条线，见 67-chat.js 的 chatSepSync)
+  ok(mu.every((x) => x.steer === true), 'Claude：插进这轮的话带 steer (不算新一轮): ' + J(mu.map((x) => [x.id, x.steer])));
 
   // bash 模式 (输入框里「!」开头，你自己执行的命令，2.1.332 实测的记法)：「你执行的命令」一条 (同一个 id，有了输出更新成 ✓)，不当成你说的话
   const bm = A.parse(lines(

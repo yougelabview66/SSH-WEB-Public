@@ -514,6 +514,7 @@
     for (const it of list) frag.appendChild(chatItemEl(s, it));
     box.appendChild(frag);
     chatFoldAll(s);
+    chatSepSync(s);
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(c.more || s.chatShownFrom > 0));
     chatRefreshLive(s);
     requestAnimationFrame(() => chatToBottom(s));
@@ -528,6 +529,7 @@
     chatFold(s, el);
     // 你说的话 (干活中途插进来的也是)：前面那一轮到这里就结束了，重新折一次 (不再算在干活，最后的回复放出来)
     if (chatBound(it) && el.previousElementSibling) chatFold(s, el.previousElementSibling);
+    chatSepSync(s); // 轮次分隔跟着条目走 (做完的换上用时、新的开轮条目下面补上)
   }
   // ---- 执行过程折起来 (项目负责人「agent 执行过程的消息默认搞个大折叠，最后的回复就全部显示」)：
   // 一轮 = 你说的一句话 (或一条斜杠命令) 之后、下一句之前，一轮做完的「用时」也算结束。这一轮最后连着的几段回复照常显示 (最后的回复)，后面的用时 / 提示也照常；
@@ -542,9 +544,11 @@
     let a = el;
     if (chatBound(chatIt(s, a))) { a = a.nextElementSibling; if (!a) return; } // 是你说的话：管它后面那一轮
     else while (a.previousElementSibling && !chatBound(chatIt(s, a.previousElementSibling)) && chatIt(s, a.previousElementSibling)?.k !== 'done') a = a.previousElementSibling;
+    if (a.classList.contains('ch-turnsep')) a = a.previousElementSibling || a.nextElementSibling; // 落在轮次分隔上：挪开 (它不是对话条目)
     const els = [];
     let end = null;
     for (let x = a; x; x = x.nextElementSibling) {
+      if (x.classList.contains('ch-turnsep')) continue; // 轮次分隔 (chatSepSync 插的)：不是对话条目，不算进去
       if (chatBound(chatIt(s, x))) { end = x; break; }
       els.push(x);
       if (chatIt(s, x)?.k === 'done') { end = x; break; } // 一轮做完了
@@ -612,6 +616,59 @@
       else if (chatIt(s, x)?.k === 'done' && x.nextElementSibling) chatFold(s, x.nextElementSibling);
     }
   }
+  // ---- 轮次分隔 (v1.86.74，照 Orca 的 NativeChatWorkingStatus)：开一轮的话 (你说的、斜杠命令、你执行的命令) 下面一条淡色状态行 + 1px 细线
+  // 把两轮分开。Orca 里这行是每轮的状态条 (干活时「● Responding…」、做完「Worked for 4.2s」)，自带 border-b；一轮只有一条 (干活中途插进去的话
+  // steer 不开新一轮)。这里做完的一轮写它末尾「用时」条目的内容 (数据在轮末，显示挪到气泡下面，轮末那条不再显示)；还没结果的写已打断；干活中的
+  // 这轮不插 (执行过程折行就在气泡下面，它自己带线)
+  function chatSepSync(s) {
+    const box = s.chatEl && $('.ch-items', s.chatEl);
+    if (!box) return;
+    let busyTurn = false; // 正在干活的这轮 (它末尾到对话结尾)：不画分隔
+    for (const el of [...box.children]) {
+      const it = chatIt(s, el);
+      if (it?.k === 'done' && el.nextElementSibling && chatIt(s, el.nextElementSibling)?.k === 'turnsep') el.nextElementSibling.remove(); // 做完的轮末不再显示用时
+      if (!chatBound(it)) continue;
+      busyTurn = false;
+      // 这轮结束在哪：下一个开轮的条目、done、对话结尾
+      let end = null;
+      for (let x = el.nextElementSibling; x; x = x.nextElementSibling) {
+        const ix = chatIt(s, x);
+        if (chatBound(ix) || ix?.k === 'done') { end = x; break; }
+      }
+      if (!end) { busyTurn = true; continue; } // 对话结尾 (在干活)：下面 chatRefreshLive 的折行 / 干活行管着
+      const sep = end.previousElementSibling;
+      const turnsep = sep?.classList.contains('ch-turnsep') ? sep : null;
+      if (chatIt(s, end)?.k === 'done') {
+        // 做完了：分隔条在 done 后面，写用时那些 (done 条目搬进分隔条里，轮末那条删掉)
+        const after = end.nextElementSibling;
+        const ts = after?.classList.contains('ch-turnsep') ? after : null;
+        const txt = end.querySelector('span')?.textContent || '';
+        end.style.display = 'none'; // 用时显示在轮首的分隔条里 (Orca 的做法：状态在气泡下)，轮末这条不显示 (数据还在)
+        if (ts) { if (ts.firstElementChild?.textContent !== txt) { ts.firstElementChild.textContent = txt; ts.dataset.t = txt; } }
+        else {
+          const n = document.createElement('div');
+          n.className = 'ch-turnsep';
+          n.innerHTML = `<span>${esc(txt)}</span><span class="sep-line"></span>`;
+          (after || end).after(n);
+        }
+        if (turnsep) turnsep.remove(); // 干活时插的旧条 (「已打断」等)：做完换上用时了
+        el.nextElementSibling && chatIt(s, el.nextElementSibling)?.k === 'turnsep' && el.nextElementSibling.remove();
+      } else if (!turnsep) {
+        // 还没做完、又有了下一轮 (这轮被打断、或没做完就结束了)：轮里有「已打断」的提示条就把它当轮次状态
+        // (在干活、缺个结果的不写：那一行执行过程 / 干活行管着)
+        let why = '';
+        for (let x = el.nextElementSibling; x && x !== end; x = x.nextElementSibling) {
+          if (chatIt(s, x)?.k === 'sys' && chatIt(s, x).sub === 'stop') { why = '已打断'; break; }
+        }
+        if (!why) continue;
+        const n = document.createElement('div');
+        n.className = 'ch-turnsep';
+        n.innerHTML = `<span>${why}</span><span class="sep-line"></span>`;
+        end.before(n);
+      }
+    }
+    // 最后一段在干活：它末尾不加 (执行过程折行 / 最下面干活那行在它下面，自己带线)；旧的分隔条 (这轮做完过一次又接着干活的) 不动
+  }
   function chatProcToggle(s, h, open) {
     if (!h) return;
     const pid = h.dataset.pid;
@@ -648,6 +705,7 @@
     for (const it of list) frag.appendChild(chatItemEl(s, it));
     box.prepend(frag);
     chatFoldAll(s);
+    chatSepSync(s); // 接上的这段最上面那轮 (还没做完的、或最上面开轮条目在更早没读到的)：看要不要补「已打断」
     $('.ch-more', s.chatEl).classList.toggle('hidden', !(s.chat.more || s.chatShownFrom > 0));
     sc.scrollTop = t0 + (sc.scrollHeight - h0);
     s.chatTop = s.chatSetTop = sc.scrollTop; // 自己改的，不算手在滑 (见 chatOnScroll / chatKeepBottom)
@@ -677,6 +735,8 @@
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
       const imgs = chatImgHtml(s, it);
+      // 开新的一轮的话下面画轮次分隔 (Orca 的做法：气泡下一条淡色状态行 + 1px 细线，见 chatSepSync)；插进正在跑的这轮的 (steer) 不算新一轮、不画
+      if (!it.steer) el.classList.add('ch-turn');
       el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」；以前不加框)。执行过程里的说明 (in-proc) 不画成气泡 (见 style.css)
@@ -847,14 +907,16 @@
       if (p.bash) { h += `<div class="ch-item ch-tool st-run mine pending"><div class="ch-row"><span class="ch-st"><span class="ch-spin"></span></span><span class="ch-name">你执行的命令</span><span class="ch-sum mono">${esc(p.bash)}</span><span class="ch-bt" data-at="${p.at}"></span></div></div>`; continue; }
       // 「已发送」这些小字写在气泡左边、不在气泡里：气泡和进了对话记录后正式那条一样高 (以前写在气泡里多一行，进来以后矮 20 多 px，界面跳一下；
       // 项目负责人 2026-11-30「发送出去的消息气泡，刚开始发的时候显示发送的文字跟已发送，然后高度变低成显示发送的文字，这可能也造成界面闪烁」，v1.86.44)
-      h += `<div class="ch-item ch-user pending">${CH_UCOPY}<span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div></div>`;
+      // ch-turn：开新的一轮 (下面画轮次分隔，见 chatSepSync)
+      h += `<div class="ch-item ch-user pending ch-turn">${CH_UCOPY}<span class="ch-ustate">${p.queued ? '排队中' : p.slow ? '还没进对话记录' : '已发送'}</span><div class="ch-bubble">${esc(p.t)}</div></div>`;
     }
     const bashP = (c?.pending || []).find((p) => p.bash);
     // 排队的话 (Agent 在干活时又发的，这轮做完才发给它)：和刚发的话一样的气泡，下面写「排队中」，气泡右边一个立即发送的小图标
     // (Claude Code 的 Ctrl+X Ctrl+S：打断这一轮，排队的马上发出去；项目负责人「发送的消息的时候可以点击立即发送，队列中的话也要显示出来」
     // 「排队的消息在气泡右侧加一个立即发送的图标就好了」「统一用发送消息的气泡就行」)
     for (const q of c?.conv?.live ? c.queue.values() : []) {
-      h += `<div class="ch-item ch-user pending queued">${CH_UCOPY}<span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div>`
+      // 排队的话插在正在跑的这轮里 (它做完才发)：不算新一轮、不画分隔 (同 steer)；点了「立即发送」才开新一轮
+      h += `<div class="ch-item ch-user pending queued${q.sending ? ' ch-turn' : ''}">${CH_UCOPY}<span class="ch-ustate">${q.sending ? '正在发送…' : '排队中'}</span><div class="ch-bubble">${esc(q.t)}</div>`
         + `<button type="button" class="ch-sendnow" data-a="sendnow"${q.sending ? ' disabled' : ''} title="立即发送：不等这一轮做完，排队的话马上发出去 (打断这一轮，同按键栏「立即发送」、Ctrl+X Ctrl+S)" aria-label="立即发送">`
         + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>';
     }
