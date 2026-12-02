@@ -694,9 +694,9 @@
     const open = s.chat?.open.has(it.id);
     if (it.k === 'user') {
       const imgs = chatImgHtml(s, it);
-      // 复制按钮在气泡下方 (v1.86.79，项目负责人「发送消息气泡跟收到消息气泡的复制按钮都放到气泡下方，鼠标移动到气泡才出现」；
-      // 以前在气泡左边 (右对齐条目的左边)，按钮挪走后气泡和气泡之间自然多出一段空白)
-      el.innerHTML = `<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div><div class="ch-tact">${CH_UCOPY}</div>`;
+      // 复制按钮回到气泡左边 (v1.86.83，项目负责人「发送消息气泡的复制按钮还是放在左边」；v1.86.79 挪到过下面)，
+      // 行布局：按钮 + 气泡 (气泡靠右)
+      el.innerHTML = `${CH_UCOPY}<div class="ch-bubble">${esc(it.t)}${imgs}${s.chatBack?.has(it.id) ? '<div class="ch-img">已打断 · 放回了输入框</div>' : ''}</div>`;
     } else if (it.k === 'text') {
       // 回复放在左边的气泡里 (项目负责人 2026-11-29「agent 回复的消息也加上气泡」；以前不加框)。执行过程里的说明 (in-proc) 不画成气泡 (见 style.css)
       el.innerHTML = `<div class="ch-abubble fp-md">${renderMarkdown(it.t)}</div>`;
@@ -1540,8 +1540,9 @@
       fontToast(s, ok ? '已复制' : '复制失败', 1000);
       clearTimeout(b._t); b._t = setTimeout(() => { b.innerHTML = CH_ICON_COPY; b.classList.remove('done'); }, 1200);
     }
-    else if (a === 'ucopy') { // 你说的话左边的复制：复制这句原话 (不带「已发送」「🖼 图片」这些小字)
-      const bub = b.parentElement?.querySelector('.ch-bubble');
+    else if (a === 'ucopy') { // 你说的话的复制：复制这句原话 (不带「已发送」「🖼 图片」这些小字)。按钮可能在条目直接下面
+      // (正式那条，气泡左边) 也可能在 .ch-tact 里 (刚发的「已发送」那条，v1.86.83 起)，都从整条里找气泡
+      const bub = b.closest('.ch-item')?.querySelector('.ch-bubble');
       const t = bub ? [...bub.childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join('') : '';
       const ok = t && await copyText(t);
       b.innerHTML = ok ? CH_ICON_OK : CH_ICON_COPY; b.classList.toggle('done', !!ok);
