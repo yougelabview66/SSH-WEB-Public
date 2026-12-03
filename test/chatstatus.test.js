@@ -37,7 +37,7 @@ const agy = ['  需要我帮你进一步排查吗？', '', HR, '>', HR, '✦ Gem
   'Context ▬▬▭▭▭▭▭▭▭▭      4%    40K / 1M', '►► bypass permissions on (shift+tab to cycle)', ...pad(20)];
 const ag = read('antigravity', agy);
 ok(ag?.length === 5 && /^✦ Gemini/.test(ag[0]) && /^►► bypass/.test(ag[4]), 'agy：输入框下面的 5 行 (状态栏画在屏幕中间、下面空着): ' + J(ag));
-ok(CHAT_AGENTS.antigravity.mode(agy.slice(0, 10).join('\n')) === '不用确认', 'agy：「►► bypass permissions on」认得出模式');
+// (以前还核对 CHAT_AGENTS.antigravity.mode 认出「►► bypass permissions on」：v1.86.58 认模式的 mode 删了 (状态栏不再写模式)，这项没跟着删，一直报错)
 
 // ---- Codex：「› 」输入框 (没有横线)，下面空一行，再下面「模型 · 目录」「? for shortcuts」
 const codexIdle = ['  >_ OpenAI Codex (v0.160.0)', '', '› Ask Codex to do anything', '', '  GPT-6.1-Sol default · /tmp/w', '  ← for agents · ? for shortcuts                  ⚠ 1 warning · f2 to view'];

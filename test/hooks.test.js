@@ -600,6 +600,48 @@ run(async () => {
   await until(() => lastState() === '完成', 5000);
   ok(lastState() === '完成' && lastDetail() === 'Codex · 已中断', 'Codex 屏幕上是「■ Conversation interrupted」：已中断: ' + lastDetail());
 
+  // Claude Code 按 Esc 停了不报事件，正常答完报 Stop (可能晚到几百毫秒)。屏幕认不出真假 (对话模式拿走了输入框里的字、
+  // 回答长得把你说的那句顶出屏幕：输入框空着、上面看不到回显、也没有 ⎿ Interrupted) 时先等 Stop 4 秒 (v1.86.59)
+  const ccIdle = (above) => shellSt.write(`\x1b[2J\x1b[H${above}\r\n\r\n${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}\r\n  ⏵⏵ auto mode on (shift+tab to cycle)\r\n`);
+  const ccBusy = () => shellSt.write(`\x1b[2J\x1b[H● 在写…\r\n\r\n✽ Spinning… (3s · ↓ 1.2k tokens · esc to interrupt)\r\n\r\n${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}\r\n  ⏵⏵ auto mode on (shift+tab to cycle)\r\n`);
+  const sinceIntr = (i) => details.slice(i).filter((d) => /已中断/.test(d));
+  // 1. 没等到 Stop (真被打断了)：4 秒后定已中断 —— v1.86.60 期限写成 now + 1500，每次复查往后推，一直「运行中」
+  ws.send(JSON.stringify({ type: 'data', data: 'g' })); await wait(300);
+  ccIdle('● 以前的回答');
+  emit({ hook_event_name: 'UserPromptSubmit', prompt: '对话模式里发的第一句' }); await wait(2500);
+  ok(lastState() === '运行中', 'Claude Code 屏幕认不出真假中断：先等 Stop (2.5 秒时还是运行中): ' + lastState());
+  await until(() => lastState() === '完成', 6000);
+  ok(lastState() === '完成' && /· 已中断$/.test(lastDetail()), 'Claude Code 屏幕认不出真假中断、4 秒没等到 Stop：定已中断 (不会一直运行中): ' + JSON.stringify({ s: lastState(), d: lastDetail() }));
+  // 2. Stop 晚到 (正常答完)：按事件算做完了，中间不报已中断
+  ws.send(JSON.stringify({ type: 'data', data: 'h' })); await wait(300);
+  let di = details.length;
+  emit({ hook_event_name: 'UserPromptSubmit', prompt: '对话模式里发的第二句' }); await wait(2000);
+  emit({ hook_event_name: 'Stop', last_assistant_message: '答完了' });
+  await until(() => lastState() === '完成', 4000); await wait(500);
+  ok(lastState() === '完成' && lastDetail() === '做完了：答完了' && !sinceIntr(di).length, 'Claude Code 屏幕认不出真假中断、Stop 2 秒后才到：做完了，没报已中断: ' + JSON.stringify({ d: lastDetail(), intr: sinceIntr(di) }));
+  // 3. 它自己报 (OSC 7501) idle、这一轮没报过 done = 按 Esc 停了：马上已中断 (屏幕上还画着转圈也一样)
+  ws.send(JSON.stringify({ type: 'data', data: 'i' })); await wait(300);
+  ccBusy();
+  emit({ hook_event_name: 'UserPromptSubmit', prompt: '慢慢说' }); await wait(300);
+  shellSt.write('\x1b]7501;state=working:app=claude-code\x1b\\'); await wait(1200);
+  ok(lastState() === '运行中', 'Claude Code 报 working：运行中');
+  let t0 = Date.now(); shellSt.write('\x1b]7501;state=idle:app=claude-code\x1b\\');
+  await until(() => lastState() === '完成', 4000);
+  const idleMs = Date.now() - t0;
+  ok(lastState() === '完成' && lastDetail() === 'Claude Code · 已中断' && idleMs < 1000, `Claude Code 报 idle (按 Esc)：${idleMs}ms 就是已中断 (不等 Stop)`);
+  // 4. 这一轮报过 done (正常答完) 以后又报 idle、Stop 晚到：不是打断，等 Stop 按做完了算
+  ws.send(JSON.stringify({ type: 'data', data: 'j' })); await wait(300);
+  ccIdle('❯ 正常说完\r\n\r\n● 说完了');
+  di = details.length;
+  emit({ hook_event_name: 'UserPromptSubmit', prompt: '正常说完' }); await wait(300);
+  shellSt.write('\x1b]7501;state=working:app=claude-code\x1b\\'); await wait(300);
+  shellSt.write('\x1b]7501;state=done:app=claude-code\x1b\\'); await wait(100);
+  shellSt.write('\x1b]7501;state=idle:app=claude-code\x1b\\'); await wait(1500);
+  ok(lastState() === '运行中' && !sinceIntr(di).length, 'Claude Code 报 done 再报 idle、Stop 还没到：不算打断: ' + JSON.stringify({ s: lastState(), intr: sinceIntr(di) }));
+  emit({ hook_event_name: 'Stop', last_assistant_message: '说完了' });
+  await until(() => lastState() === '完成', 4000);
+  ok(lastState() === '完成' && lastDetail() === '做完了：说完了' && !sinceIntr(di).length, 'Claude Code 报 done 再报 idle、Stop 晚到：做完了: ' + JSON.stringify({ d: lastDetail(), intr: sinceIntr(di) }));
+
   // 钩子不是在网页上装的 (主机上已经有 hook.sh)：重新连上这台主机时认出来，同样只按钩子推送
   await J('POST', '/api/hooks/uninstall', { sid });
   fs.mkdirSync(path.join(home, '.ssh-web'), { recursive: true }); fs.writeFileSync(path.join(home, '.ssh-web/hook.sh'), HOOK_SH);

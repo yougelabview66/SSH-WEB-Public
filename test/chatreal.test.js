@@ -82,6 +82,7 @@ fs.writeFileSync(path.join(home, '.claude', 'settings.json'), J({ tui: 'default'
 
 let tailCh = null, sid = '', shellProc = null, tails = 0;
 const screen = { term: null };
+const osc = []; // Claude Code 报的 OSC 7501 (只记 state=…)
 // /effort (状态栏里点思考等级发的)：弹出来的做成按钮，点 high 设好 (2.1.332 是左右滑块，老版本不一样，各版本都看一下；屏幕打出来方便对着改)
 async function effortCheck(p, who) {
   const wbox = () => p.evaluate(() => { const w = [...document.querySelectorAll('.term.active .ch-wait:not(.ch-cmdview):not(.ch-atview)')].at(-1); return w && { q: w.querySelector('.ch-wait-q')?.textContent || '', opts: [...w.querySelectorAll('.ch-opts button')].map((b) => b.textContent.trim()) }; });
@@ -116,6 +117,7 @@ new Server({ hostKeys: [hostKey()] }, (conn) => {
       proc = shellProc = spawn('python3', ['-u', WRAP, String(size.rows), String(size.cols), CLAUDE], { cwd: work, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
         env: { ...process.env, HOME: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + srv.address().port, ANTHROPIC_API_KEY: KEY, TERM: 'xterm-256color', LANG: 'C.UTF-8', DISABLE_TELEMETRY: '1', DISABLE_AUTOUPDATER: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: '1' } });
       screen.term = new Terminal({ cols: size.cols, rows: size.rows, allowProposedApi: true, scrollback: 2000 });
+      screen.term.parser.registerOscHandler(7501, (d) => { osc.push(d.replace(/:app=claude-code.*/, '')); return true; }); // 它自己报的状态 (核对正常答完 / 按 Esc 报的什么)
       proc.stdout.on('data', (d) => { st.write(d); screen.term.write(d); });
       proc.stderr.on('data', (d) => process.stderr.write(d));
       st.on('data', (d) => { try { proc.stdin.write(d); } catch {} });
@@ -164,6 +166,10 @@ const SPY = () => {
   try { if (navigator.clipboard) navigator.clipboard.writeText = w; else Object.defineProperty(navigator, 'clipboard', { value: { writeText: w } }); } catch {}
   const g = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); };
+  // 服务端发来的状态 (运行中 / 完成 · 已中断 …)，核对正常答完不报已中断、按 Esc 报
+  window.__states = [];
+  const W = window.WebSocket;
+  window.WebSocket = class extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { if (typeof e.data !== 'string') return; try { const m = JSON.parse(e.data); if (m.type === 'state') window.__states.push(m.label + (m.detail ? '：' + m.detail : '')); } catch {} }); } };
 };
 
 
@@ -197,8 +203,14 @@ run(async () => {
     const typeIn = async (t) => { if (mobile) { await p.tap('#mInput'); await p.keyboard.type(t); } else { await p.locator('#dInput').click(); await p.keyboard.type(t); } };
     const sendIt = async (t) => { await typeIn(t); if (mobile) await p.tap('#mForm button[type=submit]'); else await p.keyboard.press('Enter'); };
     if (!mobile) {
+      const o0 = osc.length;
       await sendIt('说一句话');
       await waitFor(p, () => /好的，说完了/.test(document.querySelector('.term.active .ch-items')?.textContent || ''), null, 25000).catch(() => {});
+      // 正常答完：它报 done (按 Esc 才报 idle)，状态是完成、不报已中断 (过了等 Stop 的 4 秒再看；v1.86.59 修的「正常答完偶报已中断」)
+      await wait(5000);
+      const st1 = await p.evaluate(() => window.__states.slice());
+      ok(osc.slice(o0).includes('state=done') && st1.some((x) => /^完成/.test(x)) && !st1.some((x) => /已中断/.test(x)),
+        `${who}：正常答完：它报 done，状态完成、没报已中断: ${JSON.stringify({ osc: osc.slice(o0), st: st1.slice(-4) })}`);
     }
     await waitFor(p, () => !!document.querySelector('.term.active .chat:not(.hidden) .ch-item'), null, 25000).catch(() => {});
     ok(await p.evaluate(() => !!document.querySelector('.term.active .chat:not(.hidden) .ch-item')), `${who}：对话模式显示出对话`);
@@ -263,7 +275,8 @@ run(async () => {
       const un = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-sys.sub-warn')].map((x) => x.textContent));
       ok(un.includes('没有这个命令：/todos') && !sp3, `${who}：打错的命令 (/todos)：写一行「没有这个命令：/todos」，不转圈: ${JSON.stringify({ un, sp3, scr: /Unknown command/.test(scr()) })}`);
       // 列表那种界面做成按钮 (项目负责人 2026-11-29「都做」：/resume、/hooks、/release-notes、/rewind 以前是终端画面 + ↑ ↓)：
-      // /release-notes 二十几项 (底下「↓ 428 more」、提示在二十几行以下)、点第 3 个 (Version 2.1.331) 一步步挪过去、看指着的是它再回车 (打开的就是它)
+      // /release-notes 二十几项 (底下「↓ 428 more」、提示在二十几行以下)、点 Version 2.1.331 一步步挪过去、看指着的是它再回车 (打开的就是它)。
+      // 它是第几个看在线的更新记录 (以前是第 3 个，2026-12-03 出了更新的版本成了第 6 个)，不写死
       const wbox = () => p.evaluate(() => { const w = [...document.querySelectorAll('.term.active .ch-wait:not(.ch-cmdview):not(.ch-atview)')].at(-1); return w && { q: w.querySelector('.ch-wait-q')?.textContent || '', opts: [...w.querySelectorAll('.ch-opts button')].map((b) => b.textContent.trim()), hdr: w.querySelectorAll('.ch-opt-h').length, more: !!w.querySelector('.ch-opt-more'), keys: [...w.querySelectorAll('.ch-wait-keys button')].map((b) => b.textContent) }; });
       const closeAll = async () => { for (let i = 0; i < 4 && await p.locator('.term.active .ch-wait [data-k=esc]').count(); i++) { await p.locator('.term.active .ch-wait [data-k=esc]').click().catch(() => {}); await wait(800); } };
       await typeIn('/release-notes'); await wait(700); await p.keyboard.press('Enter');
@@ -274,7 +287,7 @@ run(async () => {
       await wait(2500);
       const rnScr = scr().split('\n').filter((l) => l.trim()).slice(-12).map((l) => l.trim().slice(0, 60));
       const rnOut = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-out, .term.active .ch-items .ch-sys')].slice(-2).map((e) => e.textContent.slice(0, 160)));
-      ok(rn && rn.q === 'Release notes' && rn.opts.length >= 15 && /^All versions/.test(rn.opts[0]) && rn.more && rn.keys.includes('←') && i331 === 2 && /2\.1\.331/.test(rnScr.join('\n') + rnOut.join('\n')),
+      ok(rn && rn.q === 'Release notes' && rn.opts.length >= 15 && /^All versions/.test(rn.opts[0]) && rn.more && rn.keys.includes('←') && i331 >= 1 && /2\.1\.331/.test(rnScr.join('\n') + rnOut.join('\n')),
         `${who}：/release-notes 做成按钮 (二十几项、写着还有更多)，点 Version 2.1.331 挪过去回车打开了它: ${JSON.stringify({ q: rn?.q, n: rn?.opts.length, first: rn?.opts[0], more: rn?.more, keys: rn?.keys, i331, rnScr, rnOut })}`);
       await closeAll();
       // /hooks：按事件分组，事件名是分组标题 (只显示)，下面的钩子是按钮
@@ -347,6 +360,8 @@ run(async () => {
       await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 8000).catch(() => {});
       const ted = Date.now() - te;
       ok(sp0 === 1 && !(await p.locator('.term.active .ch-busy .ch-spin').count()) && ted < 2000, `${who}：按 Esc 打断：${ted}ms 就不再转圈`);
+      const st2 = await p.evaluate(() => window.__states.at(-1));
+      ok(/^完成：Claude Code · 已中断/.test(st2 || ''), `${who}：按 Esc 打断：状态是已中断: ${JSON.stringify({ st: st2, osc: osc.slice(-3) })}`);
     }
     await ctx.close(); await browser.close();
   }

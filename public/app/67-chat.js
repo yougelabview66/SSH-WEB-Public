@@ -154,7 +154,7 @@
     if (m.reset) {
       const same = c.conv && m.conv && c.conv.sid === m.conv.sid && c.conv.agent === m.conv.agent && c.conv.file === m.conv.file;
       c.items = []; c.byId = new Map(); c.queue = new Map(); c.more = !!m.more; c.loadingOlder = false;
-      if (!same) { s.chatKeep = false; c.open = new Set(); }
+      if (!same) { s.chatKeep = false; c.open = new Set(); c.found = null; }
       c.conv = m.conv; c.none = '';
       for (const it of m.items || []) chatPut(c, it);
       if (s.chatEl) chatRenderAll(s);
@@ -468,7 +468,7 @@
       const x = s.chatPressX = e.touches[0].clientX, y = s.chatPressY = e.touches[0].clientY;
       s.chatPressT = setTimeout(() => {
         s.chatPressT = 0;
-        s.longPressed = true; // 点一下不算弹键盘 (见 10-session.js)
+        s.chatPressFired = true; // 抬手时记下时间：抬手那一下浏览器可能再补一个 click，别把刚弹的选项当成「点别处」收掉 (见 chatClick)
         navigator.vibrate?.(15);
         chatLongCopy(s, e.target, x, y);
       }, 500);
@@ -481,7 +481,10 @@
       if (y == null || s.chatTy == null) return;
       if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
     }, { passive: true });
-    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; clearTimeout(s.chatPressT); s.chatPressT = 0; touched(); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => {
+      s.chatTouchOn = false; clearTimeout(s.chatPressT); s.chatPressT = 0; touched();
+      if (s.chatPressFired) { s.chatPressFired = false; s.chatPressEnd = performance.now(); }
+    }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
@@ -575,15 +578,22 @@
       while (j > 0 && chatIt(s, items[j - 1])?.k === 'text') j--; // 最后连着的几段回复
     }
     const proc = items.slice(0, j);
-    for (const x of items) { x.classList.remove('in-proc', 'proc-hide'); delete x.dataset.pid; }
+    for (const x of items) { x.classList.remove('in-proc', 'proc-hide', 'proc-gone'); delete x.dataset.pid; }
     // 这一轮不在干活了 (做完、按 Esc 打断了)：还没结果的工具 (被打断时会话文件里可能不写结果) 不再转圈，画成停了 (■)；在后台跑的子 Agent 照旧
     // (项目负责人「点击 esc agent 停止了，但是对话模式还是显示转圈」)
     for (const x of items) { const it = chatIt(s, x); if (it?.k === 'tool') x.classList.toggle('stopped', !live && it.st === 'run' && !it.bg); }
     // 干活中：一轮整个折成一行「执行过程 · …」(说明也在里面，一条也折)；做完了：执行过程整行消失，只留最后的回复和用时
-    // (项目负责人 2026-12-02「你最终回复给我的消息就不要显示那个框，执行过程中显示就好了」，选了「做完后整行消失」；
-    // 以前做完折成一行留在那里，点开看里面的工具、命令框 —— 截图反馈「最终回复不显示那个框」就是点开后的命令框)
-    if (!live) { // 过程条目从显示里去掉 (数据还在，往上翻、重画时也是这条路，不会出现)
-      for (const x of proc) x.remove();
+    // (v1.86.69，项目负责人 2026-12-02「你最终回复给我的消息就不要显示那个框，执行过程中显示就好了」，选了「做完后整行消失」；
+    // 以前做完折成一行留在那里，点开看里面的工具、命令框 —— 截图反馈「最终回复不显示那个框」就是点开后的命令框)。
+    // 只是藏起来 (proc-gone)，不从页面上删：v1.86.69 ~ 97 是删掉的，状态一时不是「运行中」(刷新页面、重连时状态还没到，
+    // 服务重启后先报空闲) 时折一下，还在干活那一轮的工具就再也回不来了 (之后再折只数得到剩下的)；搜索跳到做完那一轮里的工具也找不到它
+    // (chatFindGo 里按页面元素找)。单独露出来的：搜到的那条 (c.found，见 chatFindGo)；还在后台跑的子 Agent (这一轮做完了它还在干活，
+    // 藏起来就看不到、点不开它在做什么了；它做完了 (✓) 再折一次时跟着藏)
+    if (!live) {
+      for (const x of proc) {
+        const it = chatIt(s, x), f = s.chat.found?.has(x.dataset.id) || (it?.k === 'tool' && it.bg && it.st === 'run');
+        x.classList.toggle('proc-gone', !f); x.classList.toggle('in-proc', !!f);
+      }
       return;
     }
     if (proc.length < 1) return;
@@ -1485,10 +1495,15 @@
     if (!t.trim()) return;
     const m = s.chatLongMenu = document.createElement('div');
     m.className = 'ch-longmenu';
-    m.style.left = Math.min(x, s.chatScroll.clientWidth - 90) + 'px';
-    m.style.top = Math.min(y - 8, s.chatScroll.clientHeight - 44) + 'px';
     m.innerHTML = `<button type="button" data-a="longcopy">复制</button>`;
     s.chatScroll.appendChild(m);
+    // 位置按它定位的那一层 (.ch-main，position: relative) 算，不是按整个窗口：v1.86.82 ~ 97 直接拿手指的窗口坐标当 left / top，
+    // 上面有标签栏、左边有侧边栏时偏下、偏右一截。放在手指正上方 (按着时手指不挡住它)，上面放不下放手指下面
+    const op = m.offsetParent || s.chatScroll, r = op.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    let top = y - r.top + op.scrollTop - h - 14;
+    if (top < op.scrollTop + 4) top = y - r.top + op.scrollTop + 24;
+    m.style.left = Math.max(4, Math.min(x - r.left - w / 2, op.clientWidth - w - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(top, op.scrollTop + op.clientHeight - h - 4)) + 'px';
     m.querySelector('button').addEventListener('click', async () => {
       const ok = await copyText(t);
       fontToast(s, ok ? '已复制' : '复制失败', 1000);
@@ -1499,7 +1514,12 @@
     s.chatLongMenu?.remove(); s.chatLongMenu = null;
   }
   async function chatClick(s, e) {
-    if (s.chatLongMenu && !e.target.closest('.ch-longmenu')) chatLongMenuClose(s); // 小复制选项：点别处收起
+    // 小复制选项：点别处收起。长按抬手后马上来的那个 click 是这次长按自己的 (浏览器补的)，不算点别处、也不做别的
+    // (v1.86.82 ~ 97 抬手就把刚弹出来的选项收掉了：测试机上安卓模拟长按，选项一下都没留住)
+    if (s.chatLongMenu && !e.target.closest('.ch-longmenu')) {
+      if (performance.now() - (s.chatPressEnd || -1e9) < 500) return;
+      chatLongMenuClose(s);
+    }
     const b = e.target.closest('[data-a]');
     if (!b || !s.chatEl.contains(b)) return;
     const a = b.dataset.a, item = b.closest('.ch-item');
@@ -1848,9 +1868,12 @@
     const it = c.byId.get(f.hits[f.i]);
     s.chatUserAt = performance.now(); s.chatIntent = 'any'; // 跳过去算自己滑的 (进历史画面)
     let hit = el;
+    // 做完的一轮执行过程整行不显示 (v1.86.69，见 chatFold 的 proc-gone)：搜到的这条记进 c.found，chatFold 让它单独露出来
+    // (之后点它展开 / 收起重新折也还在)；换了对话清掉
+    const gone = el.classList.contains('proc-gone');
+    if (gone && it) (c.found ||= new Set()).add(it.id);
     if (it?.k === 'tool' || it?.k === 'think') { c.open.add(it.id); hit = chatItemEl(s, it); el.replaceWith(hit); chatFold(s, hit); }
-    // 做完的一轮执行过程整个不显示 (v1.86.68)：chatFold 会把过程条目 remove 掉 —— 刚替上去的搜索目标也被收走了时，从数据里重画一条单独显示 (就这一条，不折)
-    if (!hit.isConnected && it) { hit = chatItemEl(s, it); hit.classList.add('in-proc'); el.replaceWith(hit); }
+    else if (gone) chatFold(s, hit);
     if (hit.classList.contains('proc-hide')) chatProcToggle(s, s.chatEl.querySelector(`.ch-proc[data-pid="${CSS.escape(hit.dataset.pid)}"]`), true); // 在折起来的执行过程里：展开
     if (!chatMark(hit, q)) hit.classList.add('ch-hit');
     hit.scrollIntoView({ block: 'center' });

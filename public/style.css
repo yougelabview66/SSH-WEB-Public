@@ -1078,7 +1078,8 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 /* 深色主题的对话：v1.86.85 起底回纯黑 (同 CLI 终端的 --term-bg，项目负责人「还是修改为纯黑的方案吧，参考 CLI 模式的背景颜色」；
    历史：#262624 说丑 → 纯黑 (v1.86.26~67) → Orca 中性灰 (v1.86.68~83，项目负责人「跟项目主题色不搭」) → 蓝灰 (v1.86.84，看后还是回纯黑)。
    底是纯黑了，字回到 Orca 的中性灰系 (v1.86.68 的值：正文 #d6d6d6、淡字 #929292、代码面 #1d1d1d、边框 #252525；回复气泡 v1.86.91 起是蓝灰 #1e293b) ——
-   Orca 的层次逻辑留着 (气泡浮一档、淡字暗一档)，只是色相跟终端一致都是中性灰；你说的话的气泡是深青绿 #005c4b、回复是蓝灰 #1e293b。浅色主题不动、CLI 模式不动 */
+   Orca 的层次逻辑留着 (气泡浮一档、淡字暗一档)，只是色相跟终端一致都是中性灰；两边气泡的颜色按设备分 (v1.86.94、95)：手机 / 平板你说的话深青绿 #005c4b、
+   回复蓝灰 #1e293b，电脑两边都是 Orca 的中性灰 #252525 (见下面两段)。浅色主题不动、CLI 模式不动 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chat { --text: #d6d6d6; --muted: #929292; --panel2: #1d1d1d; --border: #252525; }
 }
@@ -1128,7 +1129,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-ucopy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ch-ucopy:hover, .ch-ucopy:active { opacity: 1; background: var(--hover); }
 .ch-ucopy.done { opacity: 1; color: var(--accent); }
-.ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
+.ch-tact { display: flex; margin-top: 2px; } /* 回复下面：复制这段 */
+.ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
 /* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
    (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。
    手机、平板没有悬停，照旧一直淡淡地显示 (长按弹的小复制选项是另一回事，见 67-chat.js 的 chatLongCopy) */
@@ -1146,7 +1148,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
 /* 你说的话的气泡：手机 / 平板 (pointer: coarse) 深青绿 #005c4b、字 #e9edef；电脑鼠标 / 触控板 (pointer: fine) 中性灰 #252525、字 #ececec (v1.86.94，项目负责人「电脑使用的时候，
    气泡颜色使用之前使用过的灰色，手机平板气泡颜色就保持现在的颜色」：之前的灰是 v1.86.68~86 的 #252525)。
-   两边都带 Orca 的淡边框 (前景色 6%，见下面 .ch-bubble)。
+   电脑上带 Orca 的淡边框 (前景色 6%，见下面 (pointer: fine) 里的 .ch-bubble；v1.86.96 手机也加过，v1.86.97 只留电脑)。
    浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t，没动)，电脑、手机一样浅绿。
    (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87~90 绿的几档，v1.86.92 项目蓝、93 回 #005c4b、94 电脑灰手机绿、96 加 Orca 淡边框) */
 .chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
@@ -1310,6 +1312,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-status.fold > :first-child::after { content: ' …'; opacity: .6; }
 /* 执行过程折起来 (见 67-chat.js 的 chatFold)：一行，点开看里面的工具、思考、中间说的话 */
 .ch-item.proc-hide { display: none; }
+/* 做完的一轮：执行过程整行不显示 (v1.86.69)，条目只藏不删 (v1.86.98，见 67-chat.js 的 chatFold) */
+.ch-item.proc-gone { display: none; }
 .ch-proc { margin: 6px 0 4px; }
 /* v1.86.73 项目负责人「优化执行过程显示的折叠条，去掉外框，修改成跟运行中的提示条左对齐」：
    以前这条有自己的外框 (1px 边框 + 10px 内边距)，左边比下面「运行中」那行 (转圈 + 字) 缩进 11px。
