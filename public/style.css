@@ -1178,15 +1178,22 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-streamrow .ch-fold { cursor: default; } /* 正在写的回复 (还没记进会话文件)：和干活中的折叠那一行一样，见 67-chat.js 的 chatProcNow */
 /* 回复：左边的气泡 (v1.86.32 起，项目负责人「agent 回复的消息也加上气泡」；以前不加框)，里面 Markdown 排版 (.fp-md)，代码块右上角「复制」。
    底色：浅色主题 v1.86.36 起用 Claude 桌面版的消息气泡色 #f0eee6 (在 :root 浅色那两处的 --abubble-*-t，没动；v1.86.34 白底加淡阴影、v1.86.35 淡蓝灰 #e9edef，
-   项目负责人「浅色模式下颜色又太白了」；v1.86.32、33 是对话底色里掺 9% 字色)。深色 #303f48 (v1.86.34~67，和当时的绿气泡配的一套) → v1.86.68 Orca 的 #252525 →
-   v1.86.91 项目主题的蓝灰 #1e293b (和你说的话的深青绿搭配)。
-   气泡里的代码块、行内代码、表头用 #17202e (同色系暗一档；浅色 #e8e6dc 没动)。
+   项目负责人「浅色模式下颜色又太白了」；v1.86.32、33 是对话底色里掺 9% 字色)。深色按设备分 (v1.86.95)：手机 / 平板 #1e293b 项目蓝灰 (v1.86.91 起)、
+   电脑 Orca 的中性灰 #252525 (v1.86.68~86 用过；v1.86.68~90 时电脑手机都是它)。
+   气泡里的代码块、行内代码、表头：手机 #17202e (蓝灰的暗一档)、电脑 #1d1d1d (灰的代码面)；浅色 #e8e6dc 没动。
    短的回复气泡只有字那么宽，长的、带代码块和表的最宽 92% (右边留出一点，和右边你说的话分得开)。执行过程里的说明 (in-proc) 不画成气泡 */
 .chat { --abubble-bg: var(--abubble-bg-t, #1e293b); --abubble-code: var(--abubble-code-t, #17202e); }
-/* 深色：回复的气泡底 = 项目主题的蓝灰面板色 #1e293b (--panel2 同源，v1.86.91，项目负责人问「收到的消息气泡颜色有没有推荐？」选了蓝灰：和你说的话的深青绿
-   #005c4b 搭配，一个绿一个蓝都是项目的色)；气泡里的代码块、行内代码、表头 #17202e (同色系暗一档)。浅色主题的 --abubble-*-t 没动 */
+/* 手机 / 平板：回复的气泡底 = 项目主题的蓝灰面板色 #1e293b (--panel2 同源，v1.86.91，项目负责人问「收到的消息气泡颜色有没有推荐？」选了蓝灰：和你说的话的
+   深青绿 #005c4b 搭配)；气泡里的代码块、行内代码、表头 #17202e (同色系暗一档)。浅色主题的 --abubble-*-t 没动 */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --abubble-bg: #1e293b; --abubble-code: #17202e; } }
 :root[data-theme="dark"] .chat { --abubble-bg: #1e293b; --abubble-code: #17202e; }
+/* 电脑 (有精确指针)：回复的气泡 = Orca 的中性灰 #252525 (v1.86.68~86 用过的那个；v1.86.95，项目负责人「电脑使用的时候，收到的消息气泡修改成之前的
+   orca 的中性灰」——电脑上你说的话也是灰的，两边同一套中性灰)；气泡里的代码块、行内代码、表头 #1d1d1d (当时的代码面)。浅色主题照旧米杏色，电脑手机一样 */
+@media (pointer: fine) {
+  .chat { --abubble-bg: var(--abubble-bg-t, #252525); --abubble-code: var(--abubble-code-t, #1d1d1d); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --abubble-bg: #252525; --abubble-code: #1d1d1d; } }
+  :root[data-theme="dark"] .chat { --abubble-bg: #252525; --abubble-code: #1d1d1d; }
+}
 .ch-abubble { width: fit-content; max-width: 92%; padding: 8px 12px; border-radius: 14px; background: var(--abubble-bg); min-width: 0; }
 .ch-abubble pre, .ch-abubble code, .ch-abubble th { background: var(--abubble-code); }
 /* 回复里的行内代码 (`npm test` 那种，不是代码块)：浅色主题红色，同 Claude 桌面版 (色板里的 danger-000 #8a2424)；深色 v1.86.68 起照 Orca 的代码字 #cfcfcf

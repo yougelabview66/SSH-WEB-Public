@@ -390,12 +390,13 @@ run(async () => {
     const abD = await abOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
-    // 颜色 (v1.86.91 深色：回复气泡项目主题的蓝灰 #1e293b、你说的话深青绿 #005c4b，浅色没动)：浅色还是 Claude 桌面版的 #f0eee6 / #e8e6dc，不带阴影；
-    // 浅色时对话里的灰底块、边框是暖色 (#f0eee6、#d9d8d5)，深色是 (#17202e、#252525)
+    // 颜色 (v1.86.95 深色按设备分：回复气泡手机蓝灰 #1e293b / 电脑 Orca 中性灰 #252525，浅色没动)：浅色还是 Claude 桌面版的 #f0eee6 / #e8e6dc，不带阴影；
+    // 浅色时对话里的灰底块、边框是暖色 (#f0eee6、#d9d8d5)，深色是 (#17202e 或 #1d1d1d、#252525)
     ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc)
-      && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(30, 41, 59)' && ab.sh === 'none' && abD.sh === 'none' && abD.pre === 'rgb(23, 32, 46)' && ab.pre === 'rgb(232, 230, 220)'
-      && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.p2 === '#17202e' && abD.bd === '#252525',
-      `${who}：回复在左边的气泡里 (深色蓝灰的 #1e293b、浅色 Claude 桌面版的 #f0eee6，代码块深色 #17202e，字色同正文)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+      && ab.bg === 'rgb(240, 238, 230)' && ['rgb(30, 41, 59)', 'rgb(37, 37, 37)'].includes(abD.bg) && ab.sh === 'none' && abD.sh === 'none'
+      && ['rgb(23, 32, 46)', 'rgb(29, 29, 29)'].includes(abD.pre) && ab.pre === 'rgb(232, 230, 220)'
+      && ['#17202e', '#1d1d1d'].includes(abD.p2) && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.bd === '#252525',
+      `${who}：回复在左边的气泡里 (深色手机蓝灰 #1e293b / 电脑中性灰 #252525，代码块对应 #17202e / #1d1d1d；浅色 Claude 桌面版的 #f0eee6，字色同正文)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     // 浅色主题整个用 Claude 桌面版的颜色 (项目负责人 2026-11-30「浅色模式所有白色都换成 claude 的米白」)：面板、终端底是米白 #faf9f5，页面底 #f0eee6；深色不变
     ok(ab.panel === '#faf9f5' && ab.term === 'rgb(250, 249, 245)' && ab.body === 'rgb(240, 238, 230)' && ab.meta === '#faf9f5'
       && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827',
