@@ -304,8 +304,8 @@ run(async () => {
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.85 深色回纯黑后恢复中性灰 (#252525 底 + #ececec 字)，浅色主题浅绿底 + 深色字 (没动)，没有边框
-    ok(bubD.bg === 'rgb(37, 37, 37)' && bubD.fg === 'rgb(236, 236, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：中性灰的 #252525 底、#ececec 字，没有边框: ${JSON.stringify(bubD)}`);
+    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.87 深色你说的话是深绿 (#1d3b2c 底 + #e6f4ec 字，和浅色的浅绿对应)，浅色主题浅绿底 + 深色字 (没动)，没有边框
+    ok(bubD.bg === 'rgb(29, 59, 44)' && bubD.fg === 'rgb(230, 244, 236)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深绿的 #1d3b2c 底、#e6f4ec 字，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
     // 分割线在用时条目 (.ch-done) 下面，空白跟着线走 (v1.86.76，项目负责人「用时跟 token 消耗量挪到分割线上方，分割线在最后」；
