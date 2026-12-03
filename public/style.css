@@ -1146,9 +1146,9 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
 /* 你说的话的气泡：手机 / 平板 (pointer: coarse) 深青绿 #005c4b、字 #e9edef；电脑鼠标 / 触控板 (pointer: fine) 中性灰 #252525、字 #ececec (v1.86.94，项目负责人「电脑使用的时候，
    气泡颜色使用之前使用过的灰色，手机平板气泡颜色就保持现在的颜色」：之前的灰是 v1.86.68~86 的 #252525)。
+   两边都带 Orca 的淡边框 (前景色 6%，见下面 .ch-bubble)。
    浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t，没动)，电脑、手机一样浅绿。
-   不要边框 (以前的绿边框和底色打架；Orca 卡片有边框但边框和底同色，等于没有)；
-   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87~90 绿的几档，v1.86.92 项目蓝、93 回 #005c4b、94 电脑灰手机绿) */
+   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87~90 绿的几档，v1.86.92 项目蓝、93 回 #005c4b、94 电脑灰手机绿、96 加 Orca 淡边框) */
 .chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
 /* 手机 / 平板：深青绿 (v1.86.22~67 用的那个) */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; } }
@@ -1159,7 +1159,10 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #252525; --bubble-fg: #ececec; } }
   :root[data-theme="dark"] .chat { --bubble-bg: #252525; --bubble-fg: #ececec; }
 }
-.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
+.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg);
+  border: 1px solid color-mix(in srgb, var(--term-fg) 6%, transparent); }
+/* Orca 的你说的话的气泡带一圈淡边框 (前景色 6%，NativeChatUserBubble 的 border-chat-user-border；v1.86.96，项目负责人让再对一遍 Orca 的代码后选了「加 Orca 的淡边框」)。
+   以前不要边框是因为绿色底配绿边框打架 (v1.86.22)；中性灰 / 深青绿底上这圈白 6% 的边和 Orca 里一样，气泡轮廓更清楚 */
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头)；一行 (小字、气泡、图标) 在 .ch-qrow 里 (见上面) */
