@@ -1153,16 +1153,15 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 /* 手机 / 平板：深青绿 (v1.86.22~67 用的那个) */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; } }
 :root[data-theme="dark"] .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; }
-/* 电脑 (有精确指针)：中性灰 #252525、字 #ececec (v1.86.68~86 用过的那个)，深色主题；浅色主题照旧浅绿，电脑手机一样 */
+/* 电脑 (有精确指针)：你说的话的气泡 = 中性灰 #252525、字 #ececec (v1.86.68~86 用过的那个)，带 Orca 的淡边框 (前景色 6%，NativeChatUserBubble 的 border-chat-user-border；
+   v1.86.97 只电脑加，项目负责人「只是电脑加就行」)，手机 / 平板不带边框 */
 @media (pointer: fine) {
   .chat { --bubble-bg: var(--bubble-bg-t, #252525); --bubble-fg: var(--bubble-fg-t, #ececec); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #252525; --bubble-fg: #ececec; } }
   :root[data-theme="dark"] .chat { --bubble-bg: #252525; --bubble-fg: #ececec; }
+  .ch-bubble { border: 1px solid color-mix(in srgb, var(--term-fg) 6%, transparent); }
 }
-.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg);
-  border: 1px solid color-mix(in srgb, var(--term-fg) 6%, transparent); }
-/* Orca 的你说的话的气泡带一圈淡边框 (前景色 6%，NativeChatUserBubble 的 border-chat-user-border；v1.86.96，项目负责人让再对一遍 Orca 的代码后选了「加 Orca 的淡边框」)。
-   以前不要边框是因为绿色底配绿边框打架 (v1.86.22)；中性灰 / 深青绿底上这圈白 6% 的边和 Orca 里一样，气泡轮廓更清楚 */
+.ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
 /* 排队的话：同刚发的话的气泡，右边一个立即发送的小图标 (圆的、向上的箭头)；一行 (小字、气泡、图标) 在 .ch-qrow 里 (见上面) */
