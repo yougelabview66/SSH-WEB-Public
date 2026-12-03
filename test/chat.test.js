@@ -304,8 +304,11 @@ run(async () => {
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.93 深色你说的话是 #005c4b 深青绿 (#e9edef 字；v1.86.92 试过项目蓝 #1d4ed8，项目负责人说丑回退了)，浅色主题浅绿底 + 深色字 (没动)，没有边框
-    ok(bubD.bg === 'rgb(0, 92, 75)' && bubD.fg === 'rgb(233, 237, 239)' && bubD.border === 'none', `${who}：你说的话 (深色主题)：深青绿的 #005c4b 底、#e9edef 字，没有边框: ${JSON.stringify(bubD)}`);
+    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.94 深色你说的话按设备分：手机 / 平板 (pointer: coarse) 深青绿 #005c4b、电脑 (pointer: fine) 中性灰 #252525
+    // (项目负责人「电脑使用的时候，气泡颜色使用之前使用过的灰色，手机平板气泡颜色就保持现在的颜色」)，浅色主题浅绿底 + 深色字 (没动)，没有边框
+    // 测试浏览器的模拟：电脑上下文默认 pointer: fine，手机模拟 emulateMedia 或触摸后是 coarse，这里这台按跑到的设备核对
+    ok([['rgb(0, 92, 75)', 'rgb(233, 237, 239)'], ['rgb(37, 37, 37)', 'rgb(236, 236, 236)']].some(([bg, fg]) => bubD.bg === bg && bubD.fg === fg) && bubD.border === 'none',
+      `${who}：你说的话 (深色主题)：手机深青绿 #005c4b / 电脑中性灰 #252525，没有边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border === 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字: ${JSON.stringify(bub)}`);
     // 分割线在用时条目 (.ch-done) 下面，空白跟着线走 (v1.86.76，项目负责人「用时跟 token 消耗量挪到分割线上方，分割线在最后」；

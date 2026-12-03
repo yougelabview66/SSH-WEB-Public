@@ -1144,14 +1144,21 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
-/* 你说的话的气泡：深色是 #005c4b 深青绿、字 #e9edef (v1.86.93，项目负责人「好丑的颜色，回退」：v1.86.92 试过项目蓝 #1d4ed8 不要)，
-   浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t，没动)，
+/* 你说的话的气泡：手机 / 平板 (pointer: coarse) 深青绿 #005c4b、字 #e9edef；电脑鼠标 / 触控板 (pointer: fine) 中性灰 #252525、字 #ececec (v1.86.94，项目负责人「电脑使用的时候，
+   气泡颜色使用之前使用过的灰色，手机平板气泡颜色就保持现在的颜色」：之前的灰是 v1.86.68~86 的 #252525)。
+   浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t，没动)，电脑、手机一样浅绿。
    不要边框 (以前的绿边框和底色打架；Orca 卡片有边框但边框和底同色，等于没有)；
-   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87~90 绿的几档，v1.86.92 项目蓝、93 回 #005c4b) */
+   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87~90 绿的几档，v1.86.92 项目蓝、93 回 #005c4b、94 电脑灰手机绿) */
 .chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
-/* 深色：你说的话的气泡 = #005c4b 深青绿、字 #e9edef (v1.86.22~67 用的那个)；浅色主题的 --bubble-*-t 没动 */
+/* 手机 / 平板：深青绿 (v1.86.22~67 用的那个) */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; } }
 :root[data-theme="dark"] .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; }
+/* 电脑 (有精确指针)：中性灰 #252525、字 #ececec (v1.86.68~86 用过的那个)，深色主题；浅色主题照旧浅绿，电脑手机一样 */
+@media (pointer: fine) {
+  .chat { --bubble-bg: var(--bubble-bg-t, #252525); --bubble-fg: var(--bubble-fg-t, #ececec); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #252525; --bubble-fg: #ececec; } }
+  :root[data-theme="dark"] .chat { --bubble-bg: #252525; --bubble-fg: #ececec; }
+}
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
