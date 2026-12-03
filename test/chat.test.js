@@ -602,13 +602,24 @@ run(async () => {
       J({ ...base, type: 'attachment', uuid: 'att2', attachment: { type: 'queued_command', prompt: '<agent-message from="x">交回来的</agent-message>', commandMode: 'prompt', origin: { kind: 'peer' } } }));
     await waitFor(p, () => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent === '中途插一句', null, 5000).catch(() => {});
     const mid = await p.evaluate(() => ({ last: [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1)?.textContent, queued: document.querySelectorAll('.term.active .ch-user.queued').length, peer: /交回来的/.test(document.querySelector('.term.active .ch-items').textContent),
-      // 前面那段不再转圈：插话前面没有还在转的执行过程 (v1.86.69 起前面那段算做完、执行过程整行不显示；以前是折成一行 ✓)
+      // 前面那段不再转圈：插话前面没有还在转的执行过程
       prevLive: (() => { const u = [...document.querySelectorAll('.term.active .ch-items > .ch-user')].at(-1); return [...document.querySelectorAll('.term.active .ch-items > .ch-proc.live')].some((h) => u && (h.compareDocumentPosition(u) & Node.DOCUMENT_POSITION_FOLLOWING)); })() }));
     ok(mid.last === '中途插一句' && !mid.queued && !mid.peer && mid.prevLive === false, `${who}：干活中途插进去的话显示成你说的话 (排队那条去掉；子 Agent 交回来的不显示；前面那段不再转圈): ${JSON.stringify(mid)}`);
+    // 插话前面那段的执行过程：这一轮还在干活时照样折成一行 ✓ 留着 (v1.86.99；v1.86.69 ~ 98 一插话就整行不显示了)，整轮做完再跟着不显示
+    const segRow = () => p.evaluate(() => {
+      const u = [...document.querySelectorAll('.term.active .ch-items > .ch-user')].at(-1);
+      for (let x = u?.previousElementSibling; x && !x.classList.contains('ch-user'); x = x.previousElementSibling)
+        if (x.classList.contains('ch-proc')) return { st: x.querySelector('.ch-st')?.textContent, live: x.classList.contains('live'), shown: !!x.getClientRects().length, t: x.textContent.slice(0, 24) };
+      return null;
+    });
+    const sr1 = await segRow();
+    ok(sr1 && sr1.st === '✓' && !sr1.live && sr1.shown && /执行过程/.test(sr1.t), `${who}：这一轮还在干活：插话前面那段折成一行 ✓ 留着 (不转圈): ${JSON.stringify(sr1)}`);
     // 这一轮做完了：最后的回复放出来
     add(A([{ type: 'text', text: 'LIVEFINAL 最后的回复' }]), D(800));
     await waitFor(p, () => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t?.textContent || '') && getComputedStyle(t).display !== 'none'; }, null, 5000).catch(() => {});
     ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.term.active .ch-text')].at(-1); return /LIVEFINAL/.test(t.textContent) && getComputedStyle(t).display !== 'none' && !t.classList.contains('in-proc'); }), `${who}：这一轮做完了 (用时)：最后的回复照常显示`);
+    const sr2 = await segRow();
+    ok(!sr2, `${who}：整轮做完了：插话前面那段的执行过程也不显示了: ${JSON.stringify(sr2)}`);
     // 回复下面的复制按钮：复制这段回复的原文
     await p.evaluate(() => { window.__copied = undefined; });
     await p.locator('.term.active .ch-text .ch-tcopy').last().click(); await wait(300);
@@ -829,6 +840,13 @@ run(async () => {
     const spins = await p.evaluate(() => ({ stopped: document.querySelectorAll('.term.active .ch-items .ch-tool.stopped').length,
       spin: [...document.querySelectorAll('.term.active .chat .ch-spin')].filter((e) => e.getClientRects().length && getComputedStyle(e).display !== 'none').length }));
     ok(spins.stopped >= 1 && !spins.spin, `${who}：被打断的那条命令 (没有结果) 画成停了 (■)，对话里哪儿都不再转圈: ${JSON.stringify(spins)}`);
+    // 打断了、没有最后回复的这一轮：执行过程不藏，折成一行 ■ 留着，点开看得到停在哪条命令 (v1.86.99；v1.86.69 ~ 98 整轮不显示)
+    const ir = await p.evaluate(() => {
+      const h = [...document.querySelectorAll('.term.active .ch-items > .ch-proc')].at(-1), u = [...document.querySelectorAll('.term.active .ch-items > .ch-user')].at(-1);
+      return h && { st: h.querySelector('.ch-st')?.textContent, stopped: h.classList.contains('stopped'), shown: !!h.getClientRects().length,
+        afterUser: !!u && !!(u.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING), tool: !!document.querySelector(`.term.active [data-pid="${h.dataset.pid}"] .ch-cmd, .term.active .ch-tool[data-pid="${h.dataset.pid}"]`) };
+    });
+    ok(ir && ir.st === '■' && ir.stopped && ir.shown && ir.afterUser && ir.tool, `${who}：打断了、没有最后回复的一轮：执行过程折成一行 ■ 留着，里面是停下的那条命令: ${JSON.stringify(ir)}`);
     intr = false; redraw();
     // Claude Code 自己报的状态 (OSC 7501，2.1.332 起；项目负责人「靠认字会不会不准？使用钩子识别可以吗？」——按 Esc 停了没有钩子事件)：
     // 它问终端支不支持，服务端替网页回答；按 Esc 停了它报 idle → 马上不转圈，屏幕上还画着转圈也一样 (不靠认屏幕上的字)
@@ -1252,36 +1270,16 @@ run(async () => {
     const mf = await p.evaluate(() => ({ chat: parseFloat(getComputedStyle(document.querySelector('.term.active .ch-text')).fontSize),
       reply: parseFloat(getComputedStyle([...document.querySelectorAll('.term.active .ch-text:not(.in-proc) .ch-abubble')].at(-1) || document.body).fontSize), term: +document.getElementById('fontLabel').textContent }));
     ok(Math.abs(mf.chat - (mf.term + 1)) < 0.01 && Math.abs(mf.reply - (mf.term + 1)) < 0.01, `${who}：对话的字 (回复气泡里的也是) 比终端大一号 (终端 12 对话 13): ${JSON.stringify(mf)}`);
-    // 手机没有鼠标悬停：复制按钮照旧一直显示 (电脑上才是移上去才出来；v1.86.82 回退 —— v1.86.80 的「平时隐藏」是自作主张，
-    // 项目负责人只要「长按弹一个小复制选项」)；长按气泡弹的是小选项 (.ch-longmenu)，不开 CLI 的复制面板
+    // 手机没有鼠标悬停：复制按钮一直显示 (电脑上才是移上去才出来)，手指点它复制这句原话 (v1.86.82 ~ 98 还有长按弹小「复制」，
+    // v1.86.99 去掉了：项目负责人「手机气泡的复制按钮是常显的，不用再做长按出现复制的功能」)
     const mop = await p.evaluate(() => [...document.querySelectorAll('.term.active .ch-items .ch-user .ch-ucopy')].slice(-1).map((b) => getComputedStyle(b).opacity));
-    ok(mop.length === 1 && +mop[0] > 0.5, `${who}：手机上复制按钮照旧一直显示 (气泡左边): ${JSON.stringify(mop)}`);
-    // 长按气泡 (不挪动 0.5 秒)：弹出小「复制」选项；点它复制这句；点别处 / 滚动收起；CLI 的复制面板不开
-    let ub = await p.locator('.term.active .ch-items .ch-user .ch-bubble').last().boundingBox();
-    await p.touchscreen.tap(ub.x + ub.width / 2, ub.y + ub.height / 2).catch(() => {}); // 先确认 tap 不弹 (长按才是)
-    await wait(600);
-    ok(!(await p.locator('.term.active .ch-longmenu').count()), `${who}：点一下不弹长按选项`);
-    ub = await p.locator('.term.active .ch-items .ch-user .ch-bubble').last().boundingBox(); // 点过以后再量一次 (画面可能挪了)
+    ok(mop.length === 1 && +mop[0] > 0.5, `${who}：手机上复制按钮一直显示 (气泡左边): ${JSON.stringify(mop)}`);
     const ubText = await p.evaluate(() => [...[...document.querySelectorAll('.term.active .ch-items .ch-user .ch-bubble')].at(-1).childNodes].filter((x) => x.nodeType === 3).map((x) => x.textContent).join(''));
-    // 用 CDP 模拟真长按 (touchstart 按住 600ms 再抬起)
-    await p.evaluate(() => { window.__lmEv = []; for (const t of ['touchstart', 'touchend', 'touchcancel', 'click', 'contextmenu', 'scroll']) document.addEventListener(t, (e) => window.__lmEv.push(`${t}:${String(e.target.className || e.target.nodeName || '').slice(0, 20)}:${document.querySelectorAll('.ch-longmenu').length}`), true); });
-    const cdp = await p.context().newCDPSession(p);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ub.x + ub.width / 2, y: ub.y + ub.height / 2 }] });
-    await wait(650);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await wait(300);
-    const lm = await p.evaluate(() => { const m = document.querySelector('.term.active .ch-longmenu'), r = m?.getBoundingClientRect(); return m && { text: m.textContent, inChat: !!m.closest('.ch-scroll'), l: r.left, r: r.right, t: r.top, b: r.bottom }; });
-    // 在手指正上方 (v1.86.98：以前拿手指的窗口坐标当 .ch-main 里的位置，上面有标签栏时偏下一截，正好压在手指底下)
-    const fx = ub.x + ub.width / 2, fy = ub.y + ub.height / 2;
-    const lmDiag = lm ? null : await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y), u = [...document.querySelectorAll('.term.active .ch-items .ch-user')].at(-1);
-      return { at: e && (e.tagName + '.' + e.className + (e.closest('.ch-scroll') ? ' (在对话里)' : '')), last: u && (u.className + ' id=' + (u.dataset.id || '')), ev: window.__lmEv }; }, [fx, fy]);
-    ok(lm?.text === '复制' && lm.inChat && lm.b <= fy - 8 && lm.b >= fy - 30 && lm.l - 4 <= fx && fx <= lm.r + 40,
-      `${who}：长按气泡弹出小「复制」选项 (在对话里，不是 CLI 的面板)，在手指正上方: ${JSON.stringify({ ...lm, fx, fy, lmDiag })}`);
-    ok(await p.evaluate(() => document.getElementById('copyPanel')?.classList.contains('hidden') !== false), `${who}：CLI 的复制面板没有跟着打开`);
-    await p.locator('.term.active .ch-longmenu button').click(); await wait(400);
-    const lc = await p.evaluate(() => window.__copied);
-    ok(lc && lc === ubText, `${who}：点小选项「复制」：复制了按住的那句: ${JSON.stringify({ lc, ubText })}`);
-    ok(!(await p.locator('.term.active .ch-longmenu').count()), `${who}：复制完小选项收起`);
+    await p.evaluate(() => { window.__copied = undefined; });
+    await p.locator('.term.active .ch-items .ch-user .ch-ucopy').last().tap(); await wait(400);
+    const mc = await p.evaluate(() => window.__copied);
+    ok(mc && mc === ubText && await p.evaluate(() => document.getElementById('copyPanel')?.classList.contains('hidden') !== false),
+      `${who}：手指点气泡旁边的复制：复制了这句原话，不开 CLI 的复制面板: ${JSON.stringify({ mc, ubText })}`);
     ok(await shown(p, '.term.active .chat') && await shown(p, '#mobileBar') && await shown(p, '#mobileBar .mkeys') && !(await p.locator('.term.active .ch-input').count()),
       `${who}：显示对话，按键栏和输入框照旧 (同 CLI 模式)`);
     got = '';

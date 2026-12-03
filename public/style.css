@@ -1119,10 +1119,6 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 /* 「已发送」小字 + 气泡一行 (小字在气泡左边，v1.86.44 的样子)；排队的：小字、气泡、立即发送图标一行 (v1.86.3 的样子，v1.86.82 恢复) */
 .ch-ustaterow, .ch-qrow { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; }
 .ch-qrow { align-items: center; }
-/* 手机长按气泡弹出的小「复制」选项 (v1.86.82，项目负责人「长按不要弹出 cli 模式下的复制界面，只弹出一个复制的选项就行」)：浮在手指边上 */
-.ch-longmenu { position: absolute; z-index: 9; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px var(--shadow); padding: 4px; }
-.ch-longmenu button { display: block; width: 100%; padding: 8px 18px; border: none; background: none; color: var(--text); font-size: 14px; border-radius: 6px; cursor: pointer; }
-.ch-longmenu button:hover { background: var(--hover); }
 /* 你说的话左边的复制按钮：淡淡的，鼠标移上去 / 按着时清楚；复制了变成 ✓ */
 .ch-ucopy { flex-shrink: 0; width: 28px; height: 28px; padding: 0; margin-bottom: 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
   display: inline-flex; align-items: center; justify-content: center; opacity: .7; cursor: pointer; }
@@ -1133,7 +1129,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-tact .ch-ucopy { margin: 0; width: 26px; height: 26px; }
 /* 电脑 (有鼠标悬停)：复制按钮平时看不见，鼠标移到这条消息上 (气泡、按钮) 才出来；位置一直留着，出来时不挪东西
    (v1.86.44，项目负责人「发送的消息气泡跟收到的消息气泡的快速复制按键，修改成当鼠标移动到气泡上面的时候再显示」)。
-   手机、平板没有悬停，照旧一直淡淡地显示 (长按弹的小复制选项是另一回事，见 67-chat.js 的 chatLongCopy) */
+   手机、平板没有悬停，照旧一直淡淡地显示 (v1.86.82 ~ 98 还有长按弹小「复制」，v1.86.99 去掉了，项目负责人「手机气泡的复制按钮是常显的，不用再做长按出现复制的功能」) */
 @media (hover: hover) {
   .ch-ucopy:not(.done) { opacity: 0; transition: opacity .12s; }
   .ch-user:hover .ch-ucopy, .ch-text:hover .ch-tact .ch-ucopy, .ch-ucopy:focus-visible { opacity: .7; }
@@ -1324,7 +1320,8 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 /* 干活中那一轮「现在在干什么 / 正在写的」：占剩下的宽度，只一行 (字变了高度不变，见 67-chat.js 的 chatProcNow) */
 .ch-proc .ch-proc-now { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text); opacity: .8; }
 .ch-proc.err .ch-st { color: var(--danger); }
-.ch-proc:not(.err):not(.live) .ch-st { color: var(--accent); }
+.ch-proc:not(.err):not(.live):not(.stopped) .ch-st { color: var(--accent); }
+.ch-proc.stopped .ch-st { color: var(--muted); font-size: .85em; } /* 打断了、没有最后回复的一轮 (v1.86.99)：■ */
 .ch-item.in-proc { padding-left: 10px; border-left: 2px solid var(--border); margin-left: 6px; }
 .ch-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ch-spin .8s linear infinite; flex-shrink: 0; }
 @keyframes ch-spin { to { transform: rotate(360deg); } }
