@@ -1078,7 +1078,7 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 /* 深色主题的对话：v1.86.85 起底回纯黑 (同 CLI 终端的 --term-bg，项目负责人「还是修改为纯黑的方案吧，参考 CLI 模式的背景颜色」；
    历史：#262624 说丑 → 纯黑 (v1.86.26~67) → Orca 中性灰 (v1.86.68~83，项目负责人「跟项目主题色不搭」) → 蓝灰 (v1.86.84，看后还是回纯黑)。
    底是纯黑了，字和气泡回到 Orca 的中性灰系 (v1.86.68 的值：正文 #d6d6d6、淡字 #929292、代码面 #1d1d1d、边框 #252525；回复气泡也是 #252525) ——
-   Orca 的层次逻辑留着 (气泡浮一档、淡字暗一档)，只是色相跟终端一致都是中性灰；你说的话的气泡 v1.86.88 起换回深青绿 #005c4b。浅色主题不动、CLI 模式不动 */
+   Orca 的层次逻辑留着 (气泡浮一档、淡字暗一档)，只是色相跟终端一致都是中性灰；你说的话的气泡 v1.86.89 起是 #27685c。浅色主题不动、CLI 模式不动 */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chat { --text: #d6d6d6; --muted: #929292; --panel2: #1d1d1d; --border: #252525; }
 }
@@ -1144,15 +1144,14 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 @media (pointer: coarse) { .ch-ucopy { width: 34px; height: 34px; } .ch-ucopy svg { width: 18px; height: 18px; } }
 /* 气泡实色的蓝底、白字 (v1.86.15，项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」：以前是绿色调得很淡的底、终端的字色，
    刚发的 / 排队的还整个调淡；现在刚发的、排队的只是底色深一点，字一样清楚) */
-/* 你说的话的气泡：深色是 #005c4b 深青绿、字 #e9edef (v1.86.88，项目负责人「是不是我让你改动前的气泡的颜色？」→ 换回 v1.86.22~67 那个；v1.86.87 试过深绿 #1d3b2c 不要)，
+/* 你说的话的气泡：深色是 #27685c (v1.86.89，项目负责人「有点太绿了，发送的气泡颜色调浅一点」：v1.86.88 换回的 #005c4b 提亮、降了一档饱和度)，字 #e8f1ed，
    浅色主题浅绿底 + 深色字 (浅色主题的在 :root 里的 --bubble-bg-t / --bubble-fg-t，没动)，
    不要边框 (以前的绿边框和底色打架；Orca 卡片有边框但边框和底同色，等于没有)；
-   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~37 换过几轮，v1.86.38 项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」定下浅绿；
-   深色 v1.86.22~67 是 #005c4b，v1.86.68~86 换成 Orca 的中性灰，v1.86.87 深绿，v1.86.88 换回 #005c4b) */
-.chat { --bubble-bg: var(--bubble-bg-t, #005c4b); --bubble-fg: var(--bubble-fg-t, #e9edef); }
-/* 深色：你说的话的气泡 = #005c4b 深青绿、字 #e9edef (v1.86.22~67 用的那个)；浅色主题的 --bubble-*-t 没动 */
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; } }
-:root[data-theme="dark"] .chat { --bubble-bg: #005c4b; --bubble-fg: #e9edef; }
+   (v1.86.15 蓝底白字，v1.86.16~20 绿底，v1.86.22~67 深青绿 #005c4b，v1.86.68~86 Orca 的中性灰，v1.86.87 深绿 #1d3b2c、v1.86.88 #005c4b、v1.86.89 调浅) */
+.chat { --bubble-bg: var(--bubble-bg-t, #27685c); --bubble-fg: var(--bubble-fg-t, #e8f1ed); }
+/* 深色：你说的话的气泡 = #27685c、字 #e8f1ed (字对比约 5.7:1)；浅色主题的 --bubble-*-t 没动 */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat { --bubble-bg: #27685c; --bubble-fg: #e8f1ed; } }
+:root[data-theme="dark"] .chat { --bubble-bg: #27685c; --bubble-fg: #e8f1ed; }
 .ch-bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; background: var(--bubble-bg); color: var(--bubble-fg); }
 .ch-bubble .ch-img { color: color-mix(in srgb, var(--bubble-fg) 80%, var(--bubble-bg)); }
 .ch-user.pending .ch-bubble { background: color-mix(in srgb, var(--bubble-bg) 78%, var(--chat-bg)); }
