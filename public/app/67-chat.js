@@ -43,6 +43,7 @@
       // 手里的对话留着 (界面拆掉)：10 分钟内再打开直接画出来，服务端只补这之间新加的 (见 chatAsk；以前扔掉了，再打开要等服务端整份重发)
       s.chatOffAt = Date.now(); s.chatLoading = 0;
       s.chatEl?.remove(); s.chatEl = null; s.chatHist = false;
+      s.chatImgs = null; // 点开看过的图片不留 (再打开变回「点开看」)
     }
     chatSync(s);
   }
@@ -134,6 +135,9 @@
   // (项目负责人 2026-11-28「断联之后重连，还是会先跳 cli 出现主机占用的弹窗以后又迅速变回对话模式」)
   function chatAttached(s, hint) {
     s.chatMode = chatOn;
+    // 往上翻要了更早的 (chat-more) 还没回话就断了：回话不会再来了，连回来再要一次 (服务端回过话以后，见 chatOnMsg)。
+    // 以前「正在读」一直记着，往上翻再也不读，要刷新页面 (v1.87.1)
+    if (s.chat?.loadingOlder) { s.chat.loadingOlder = false; s.chat.olderRetry = true; }
     if (s.chatMode && hint?.live && !s.chat?.conv) (s.chat ||= { items: [], byId: new Map(), queue: new Map(), conv: null, more: false, none: '', pending: [], open: new Set() }).conv = { ...hint, hint: true };
     if (s.chatMode) chatAsk(s); // 排队叫 (见上面)
     chatSync(s);
@@ -154,7 +158,7 @@
     if (m.reset) {
       const same = c.conv && m.conv && c.conv.sid === m.conv.sid && c.conv.agent === m.conv.agent && c.conv.file === m.conv.file;
       c.items = []; c.byId = new Map(); c.queue = new Map(); c.more = !!m.more; c.loadingOlder = false;
-      if (!same) { s.chatKeep = false; c.open = new Set(); c.found = null; }
+      if (!same) { s.chatKeep = false; c.open = new Set(); c.found = null; c.olderRetry = false; s.chatImgs = null; } // 换了对话：点开看过的图片也不留
       c.conv = m.conv; c.none = '';
       for (const it of m.items || []) chatPut(c, it);
       if (s.chatEl) chatRenderAll(s);
@@ -173,15 +177,27 @@
         chatPut(c, it); if (s.chatEl) chatRenderItem(s, it, isNew); if (isNew && it.k === 'user') chatDropPending(s, it.t); if (isNew && it.mine) chatDropPending(s, '!' + (it.cmd || '')); // 你执行的命令 (「!」开头发的)
       }
       if (s.chatStream && s.chatView) chatScan(s); // 正在写的那段记进来了：马上再看一次 (对上了就不显示了，不和正式的那条同时显示)
-      if (s.chatEl) { chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }
+      if (s.chatEl) { if (atEnd) chatTrim(s); chatRefreshLive(s); if (atEnd) chatKeepBottom(s); }
     }
     if (m.older) {
-      c.loadingOlder = false;
+      c.loadingOlder = false; c.olderRetry = false;
       c.more = !!m.more;
       const fresh = m.older.filter((it) => !c.byId.has(it.id) && it.k !== 'queue');
       for (const it of fresh) c.byId.set(it.id, it);
       c.items = [...fresh, ...c.items];
-      if (s.chatEl) { chatPrepend(s, fresh, s.chatFind?.wait != null); chatFindOlder(s, fresh); } // 在找的时候读的：马上接上接着找
+      if (s.chatEl) {
+        // 前面还有没画的 (只画了最近的、或者收过，见 chatTrim)：接在没画的那段前面，往上翻时再画。别的网页要的也会送来 (服务端读完发给所有在看的)，
+        // 以前照样画在最上面，和没画的那段次序乱了、往上翻时还会再画一遍
+        if (s.chatShownFrom > 0) s.chatShownFrom += fresh.length;
+        else chatPrepend(s, fresh, s.chatFind?.wait != null);
+        chatFindOlder(s, fresh); // 在找的时候读的：马上接上接着找
+      }
+    }
+    // 断线前要的更早的没回话：服务端回话了，还在往上翻 / 在找就再要一次 (见 chatAttached)；回到实时画面了不要，往上翻时再要
+    if (c.olderRetry && !c.loadingOlder && s.ws?.readyState === WebSocket.OPEN) {
+      c.olderRetry = false;
+      if (c.more && s.chatEl && s.chatFind?.wait != null) chatAskOlder(s); // 在找 (找的时候全都画出来了)
+      else if (c.more && s.chatEl && s.chatHist) chatLoadOlder(s); // 往上翻着：内存里还有没画的先画
     }
     if (s.chatEl) chatRefreshLive(s);
     chatSync(s);
@@ -715,8 +731,42 @@
       return;
     }
     if (!c.more || !c.items.length) return;
+    chatAskOlder(s);
+  }
+  // 问服务端要更早的 (chat-more，回话见 chatOnMsg 的 older)。连接断着发不出去：不记「正在读」，记下连回来再要 (见 chatAttached)；
+  // 以前照样记上，回话永远不来，往上翻再也不读，要刷新页面 (v1.87.1)
+  function chatAskOlder(s) {
+    const c = s.chat;
+    if (!c?.items.length) return;
+    if (s.ws?.readyState !== WebSocket.OPEN) { c.olderRetry = true; return; }
     c.loadingOlder = true;
     send(s, { type: 'chat-more', before: c.items[0].id });
+  }
+  // 开着不关、Agent 一直在干活：新的一条条往下加，以前页面上一直留着 (只有刚打开时画最近 CHAT_FIRST 条)，连着干一整天手机上越来越卡 (v1.87.1)。
+  // 页面上超过 CHAT_DOM_MAX 个就从最前面整轮整轮地拆掉，留最近 CHAT_FIRST 个左右 (还在内存里，往上翻时再画，同刚打开时)；
+  // 内存里超过 CHAT_ITEMS_MAX 条丢掉最早的 (同服务端，丢了不再往前翻)。只在实时画面、手没在滑、没在找的时候收 (历史画面里收会挪动正在看的地方)
+  const CHAT_DOM_MAX = 600, CHAT_ITEMS_MAX = 8000;
+  function chatTrim(s) {
+    const c = s.chat, box = s.chatEl && $('.ch-items', s.chatEl);
+    if (!c || !box || s.chatHist || s.chatFind || s.chatPreQ || s.chatTouchOn || performance.now() - (s.chatScrollAt || -1e9) < 160) return;
+    if (box.childElementCount > CHAT_DOM_MAX) {
+      // 从该留下的那一截的开头往前找一轮的开头 (你说的话，不是中途插的)，它前面的拆掉；一轮里的工具几百个、找不到开头就先不拆
+      let cut = box.children[box.childElementCount - CHAT_FIRST];
+      while (cut && !(chatBound(chatIt(s, cut)) && !chatIt(s, cut).steer)) cut = cut.previousElementSibling;
+      const i = cut && cut !== box.firstElementChild ? c.items.findIndex((x) => x.id === cut.dataset.id) : -1;
+      if (i > 0) {
+        while (box.firstElementChild && box.firstElementChild !== cut) box.firstElementChild.remove();
+        s.chatShownFrom = i;
+        $('.ch-more', s.chatEl).classList.remove('hidden');
+      }
+    }
+    const n = Math.min(c.items.length - CHAT_ITEMS_MAX, s.chatShownFrom || 0); // 只丢没画的
+    if (c.items.length > CHAT_ITEMS_MAX + 500 && n > 0) {
+      for (const it of c.items.slice(0, n)) { c.byId.delete(it.id); s.chatImgs?.delete(it.id); }
+      c.items = c.items.slice(n);
+      s.chatShownFrom -= n;
+      c.more = false;
+    }
   }
 
   // 一条 → 页面元素
@@ -1664,9 +1714,30 @@
 
   // 服务端送来的图片 (点开看的，见 chat 的 img)
   function chatOnImg(s, m) {
-    (s.chatImgs ||= new Map()).set(m.id, m.error || !m.imgs?.length ? 'error' : m.imgs);
+    const imgs = s.chatImgs ||= new Map();
+    imgs.delete(m.id); // 挪到最后 (最近点开的)
+    imgs.set(m.id, m.error || !m.imgs?.length ? 'error' : m.imgs);
     const it = s.chat?.byId.get(m.id);
     if (it && s.chatEl) chatRenderItem(s, it, false);
+    chatImgsTrim(s, m.id);
+  }
+  // 点开看过的图片 (data: 网址，一条最多 8MB) 一共超过 CHAT_IMG_KEEP：最早点开的收回去 (那条变回「点开看」，再点再要)，刚点开的那条留着。
+  // 以前一直留着、换了对话也留着，手机上主屏幕 App 一直不刷新时越占越多 (v1.87.1)
+  const CHAT_IMG_KEEP = 24 << 20;
+  function chatImgsTrim(s, keep) {
+    const imgs = s.chatImgs;
+    if (!imgs) return;
+    const size = (v) => (Array.isArray(v) ? v.reduce((n, u) => n + u.length, 0) : 0);
+    let total = 0;
+    for (const v of imgs.values()) total += size(v);
+    for (const [id, v] of imgs) {
+      if (total <= CHAT_IMG_KEEP) break;
+      if (id === keep || !Array.isArray(v)) continue;
+      total -= size(v);
+      imgs.delete(id);
+      const it = s.chat?.byId.get(id);
+      if (it && s.chatEl) chatRenderItem(s, it, false);
+    }
   }
 
   // ---- 下方输入栏发出去的话 (submitText，见 35-desk-input.js)：进对话记录之前先显示一条「已发送」
@@ -1850,7 +1921,7 @@
       if (c.more && f.pages < CHAT_FIND_PAGES) { // 往前读一段再找 (到了在 chatFindOlder 里接着)
         f.pages++; f.wait = dir;
         info.textContent = `在更早的对话里找…`;
-        if (!c.loadingOlder) { c.loadingOlder = true; send(s, { type: 'chat-more', before: c.items[0]?.id }); }
+        if (!c.loadingOlder) chatAskOlder(s);
         return;
       }
       if (!f.hits.length) { info.textContent = '没找到'; $('.ch-find', s.chatEl).classList.add('none'); return; }

@@ -1531,6 +1531,68 @@ run(async () => {
     await ctx.close();
   }
 
+  // ================= 电脑 (一直开着、对话很长)：放在最后 (往会话文件里加了几十 MB 的图片、几百轮，前面几段读的是文件后面那段，加在前面会挤掉它们要看的)
+  {
+    const who = '电脑 (对话很长)';
+    const { ctx, p, emit } = await open(who, browser, { viewport: { width: 1280, height: 800 } });
+    emit({ hook_event_name: 'SessionStart', source: 'resume' });
+    await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 10000 }).catch(() => {});
+    await wait(2500); // 打开时后台接着往前读的那段先读完
+    // 往上翻要更早的 (chat-more) 时连接断了、回话丢了：连回来以后接着读 (v1.87.1；以前「正在读」一直记着，往上翻再也不读，要刷新页面)。
+    // 发出去的那条 chat-more 吞掉一次 = 回话丢了
+    const nIn = () => p.evaluate(() => document.querySelectorAll('.term.active .ch-items > [data-id]').length);
+    await p.evaluate(() => { const o = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.includes('"chat-more"') && !window.__dropMore) { window.__dropMore = 1; return; } return o.call(this, d); }; });
+    const moreShown = await shown(p, '.term.active .ch-more');
+    for (let i = 0; i < 5; i++) { await uscroll(p, 'top'); await wait(300); } // 内存里有没画的先画完，接着要的那条被吞掉
+    await wait(1200);
+    const lo0 = await nIn();
+    for (let i = 0; i < 3; i++) { await uscroll(p, 'top'); await wait(300); }
+    await wait(800);
+    const lo1 = await nIn(), dropped = await p.evaluate(() => window.__dropMore === 1);
+    await p.evaluate(() => window.__socks.forEach((w) => w.close()));
+    await waitFor(p, (n) => document.querySelectorAll('.term.active .ch-items > [data-id]').length > n, lo1, 10000).catch(() => {});
+    const lo2 = await nIn();
+    ok(moreShown && dropped && lo1 === lo0 && lo2 > lo1, `${who}：往上翻要更早的时回话丢了 (再翻也不动)，连回来以后接着读进来了: ${JSON.stringify({ moreShown, dropped, lo0, lo1, lo2 })}`);
+    await p.evaluate(() => document.querySelector('.term.active .ch-bottom:not(.hidden)')?.click()); await wait(700);
+
+    // 点开看过的图片一共超过 24MB：最早点开的收回去 (变回「点开看」)，刚点开的留着；关掉对话模式再打开也不留
+    // (v1.87.1：以前一直留着、换了对话也留着，手机上主屏幕 App 不刷新时越占越多)。4 张各 7MB
+    const BIG = 'A'.repeat(7 << 20);
+    const nt0 = await p.evaluate(() => document.querySelectorAll('.term.active .ch-timg').length);
+    for (let k = 1; k <= 4; k++) add(A([{ type: 'tool_use', id: 'toolu_big' + k, name: 'Read', input: { file_path: PROJ + `/big${k}.png` } }]), R('toolu_big' + k, [{ type: 'image', source: { type: 'base64', data: BIG, media_type: 'image/png' } }]));
+    await waitFor(p, (n) => document.querySelectorAll('.term.active .ch-timg').length >= n + 4, nt0, 15000).catch(() => {});
+    const bigSt = () => p.evaluate(() => [...document.querySelectorAll('.term.active .ch-timg')].slice(-4).map((x) => (x.querySelector('img') ? 'img' : x.querySelector('.ch-imgbtn') ? 'btn' : '?')).join(','));
+    const bigSt0 = await bigSt();
+    for (let k = 0; k < 4; k++) {
+      await p.evaluate((k) => [...document.querySelectorAll('.term.active .ch-timg')].slice(-4)[k]?.querySelector('.ch-imgbtn')?.click(), k);
+      await waitFor(p, (k) => !![...document.querySelectorAll('.term.active .ch-timg')].slice(-4)[k]?.querySelector('img'), k, 15000).catch(() => {});
+    }
+    const bigSt1 = await bigSt();
+    await wait(500); await p.keyboard.press('Alt+z'); await wait(1000); await p.keyboard.press('Alt+z'); await wait(1000); // 关掉对话模式再打开
+    await p.waitForSelector('.term.active .chat:not(.hidden) .ch-item', { timeout: 6000 }).catch(() => {});
+    const bigSt2 = await bigSt(), smallBtn = await p.evaluate(() => !document.querySelector('.term.active .ch-timg img'));
+    ok(bigSt0 === 'btn,btn,btn,btn' && bigSt1 === 'btn,img,img,img' && bigSt2 === 'btn,btn,btn,btn' && smallBtn,
+      `${who}：点开看过的图片超过 24MB 时最早点开的收回去，关掉对话模式再打开都不留: ${JSON.stringify({ bigSt0, bigSt1, bigSt2, smallBtn })}`);
+
+    // 开着不关、Agent 一直在干活：页面上超过 600 个就从最前面整轮整轮地拆掉 (还在内存里，往上翻再画)，以前一直往下加，连着干一整天越来越卡 (v1.87.1)
+    await p.evaluate(() => document.querySelector('.term.active .ch-bottom:not(.hidden)')?.click()); await wait(700);
+    const longRounds = [];
+    for (let k = 1; k <= 250; k++) longRounds.push(U(`长对话第 ${k} 句`), A([{ type: 'text', text: `长对话第 ${k} 个回答` }]), D(1000));
+    add(...longRounds);
+    await waitFor(p, () => /长对话第 250 个回答/.test(document.querySelector('.term.active .ch-items').textContent), null, 15000).catch(() => {});
+    await wait(500);
+    const tr = await p.evaluate(() => { const box = document.querySelector('.term.active .ch-items'), f = box.firstElementChild;
+      return { n: box.childElementCount, first: f?.classList.contains('ch-user'), more: !document.querySelector('.term.active .ch-more').classList.contains('hidden'), hist: !!document.querySelector('.term.active .ch-bottom:not(.hidden)'),
+        last: /长对话第 250 个回答/.test(box.textContent), gap: Math.round(box.closest('.ch-scroll').scrollHeight - box.closest('.ch-scroll').scrollTop - box.closest('.ch-scroll').clientHeight) }; });
+    for (let i = 0; i < 3; i++) { await uscroll(p, 'top'); await wait(400); }
+    const trUp = await p.evaluate(() => document.querySelector('.term.active .ch-items').childElementCount);
+    await p.evaluate(() => document.querySelector('.term.active .ch-bottom:not(.hidden)')?.click()); await wait(700);
+    ok(tr.n <= 600 && tr.first && tr.more && !tr.hist && tr.last && tr.gap < 4 && trUp > tr.n,
+      `${who}：对话一直往下加：页面上超过 600 个时从最前面整轮拆掉 (还在最下面、最上面是一句你说的话)，往上翻再画出来: ${JSON.stringify({ ...tr, trUp })}`);
+
+    await ctx.close();
+  }
+
   ok(errors.length === 0, '无页面错误 ' + errors.join('; '));
   await wk.close();
   await browser.close();

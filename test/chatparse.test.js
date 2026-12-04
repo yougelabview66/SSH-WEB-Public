@@ -312,3 +312,79 @@ const by = (items, id) => items.filter((x) => x.id === id).pop();
   const files = C.patchFiles('*** Begin Patch\n*** Add File: n.txt\n+hello\n*** Update File: o.txt\n@@ -3,2 +3,2 @@\n a\n-b\n+c\n*** End Patch');
   ok(files.length === 2 && files[0].path === 'n.txt' && files[1].diff[0].os === 3 && J(files[1].diff[0].l) === J([' a', '-b', '+c']), '补丁按文件拆、带行号: ' + J(files));
 }
+
+// ---- 服务端跟读会话文件 (lib/session/chat.js，v1.87.1)：主机上 tail 送来的一块块拼成整行 (长行不每块都整个重拼)、
+// 内存里条目到上限丢掉最早的、往前翻读出错 / 正在读的时候来要的都回一声 (以前不回，网页往上翻再也不读)
+{
+  const sftpMod = require('../lib/sftp');
+  sftpMod.sftpOf = async (s) => s.fakeSftp; // lib/session/chat.js 载入时取 sftpOf，要在 require 它之前换掉
+  const SessionChat = require('../lib/session/chat');
+  const { EventEmitter } = require('events');
+  const base = { isSidechain: false, cwd: '/srv/p', sessionId: 'S11', version: '2.1.332' };
+  const uLine = (id, t) => J({ ...base, type: 'user', uuid: id, message: { role: 'user', content: t }, origin: { kind: 'human' } }) + '\n';
+  const aLine = (id, t) => J({ ...base, type: 'assistant', uuid: id, message: { id: 'm' + id, role: 'assistant', content: [{ type: 'text', text: t }] } }) + '\n';
+  const feed = (o = {}) => ({ key: 'claude|S11', agent: 'claude', file: '/srv/p/S11.jsonl', end: 0, begin: 0, items: [], pos: new Map(), st: {}, fresh: false,
+    conv: { agent: 'claude', sid: 'S11', title: '', live: true }, id: 'f1', seq: 0, vers: new Map(), ...o });
+  const sock = (on = true) => ({ chatOn: on, readyState: 1, OPEN: 1, got: [] });
+  const sess = (f, sftp) => Object.assign(Object.create(SessionChat.prototype), { chatFeed: f, clients: new Set(), fakeSftp: sftp, status: 'connected',
+    sendTo: (ws, o) => ws.got.push(o) });
+
+  // 主机上 tail 送来的：一行 24MB (带截图的那种) 分 1536 块送来，最后一块带着换行和下一行的开头。
+    // 拼一次 (新) 在测试机上 78ms；以前每块都整个重拼、从头找换行，3.3 秒
+  {
+    const f = feed();
+    const s = sess(f);
+    const ch = Object.assign(new EventEmitter(), { close() {} });
+    s.ssh = { exec: (cmd, cb) => cb(null, ch) };
+    s.chatTail(null, f);
+    const big = uLine('u1', '截图' + 'x'.repeat(24 << 20)), next = aLine('a1', '看到了');
+    const all = Buffer.from(big + next);
+    const cut = Buffer.byteLength(big) + 20; // 第二行开头 20 个字节跟着第一行的最后一块来
+    const t0 = Date.now();
+    for (let at = 0; at < cut; at += 16384) ch.emit('data', all.subarray(at, Math.min(cut, at + 16384)));
+    const ms = Date.now() - t0;
+    const after1 = f.items.map((x) => x.id);
+    ch.emit('data', all.subarray(cut));
+    ok(J(after1) === J(['u1']) && f.items.length === 2 && f.items[1].k === 'text' && f.end === all.length && f.st.off === Buffer.byteLength(big) && ms < 1000,
+      `服务端：主机上 tail 一块块送来的长行 (24MB、1536 块) 1 秒内拼成整行，下一行半截先留着 (${ms}ms): ` + J({ after1, n: f.items.length, end: f.end, len: all.length, off: f.st.off }));
+  }
+
+  // 内存里超过 8000 条 (多 500 条再收)：丢掉最早的，前面没有了 (begin 0)；版本号、位置跟着；OpenCode (没有 file) 不收
+  {
+    const f = feed({ begin: 4096 });
+    const s = sess(f);
+    s.chatMerge(f, Array.from({ length: 8501 }, (_, i) => ({ id: 'i' + i, k: 'text', t: String(i) })));
+    const okPos = f.items.every((it, k) => f.pos.get(it.id) === k);
+    ok(f.items.length === 8000 && f.items[0].id === 'i501' && f.begin === 0 && f.vers.size === 8000 && !f.vers.has('i0') && okPos,
+      '服务端：对话一直往后加超过 8000 条，丢掉最早的 501 条，前面算没有了: ' + J({ n: f.items.length, first: f.items[0].id, begin: f.begin, vers: f.vers.size, okPos }));
+    const g = feed({ file: undefined });
+    sess(g).chatMerge(g, Array.from({ length: 8600 }, (_, i) => ({ id: 'o' + i, k: 'text', t: '' })));
+    ok(g.items.length === 8600, 'OpenCode (读数据库，每次给全部条目) 不收: ' + g.items.length);
+  }
+
+  // 往上翻要更早的：读出错回「这次没读到、前面还有」(以前回「前面没有了」)；正在读的时候又来要的 (别的网页)，读出错也回它一声 (以前不回)；
+  // 读到了发给所有在看的
+  pendingChecks.push((async () => {
+    const bad = { open: (fl, m, cb) => setTimeout(() => cb(new Error('No such file')), 30), read() {}, close: (h, cb) => cb && cb() };
+    const f = feed({ begin: 5000, end: 9000, items: [{ id: 'a', k: 'text', t: '' }], pos: new Map([['a', 0]]) });
+    const s = sess(f, bad);
+    const w1 = sock(), w2 = sock();
+    s.clients.add(w1); s.clients.add(w2);
+    await Promise.all([s.chatMore(w1, 'a'), s.chatMore(w2, 'a')]);
+    const r1 = w1.got.map((o) => o.more), r2 = w2.got.map((o) => o.more);
+    ok(J(r1) === '[true]' && J(r2) === '[true]' && w1.got[0].older.length === 0 && !f.loadingOlder && !f.olderWait,
+      '服务端：往上翻读出错，要的网页和正在读时又来要的网页都回「前面还有」各一次: ' + J({ r1, r2 }));
+    // 读得到：两个网页都收到读到的那段 (各一次)
+    const text = uLine('u0', '更早的一句') + aLine('a0', '更早的回答');
+    const buf = Buffer.from('x'.repeat(100) + '\n' + text);
+    const good = { open: (fl, m, cb) => setTimeout(() => cb(null, 1), 30), read: (h, b, off, len, pos, cb) => { const n = buf.copy(b, off, pos, Math.min(buf.length, pos + len)); cb(null, n); }, close: (h, cb) => cb && cb() };
+    const g = feed({ begin: buf.length, end: buf.length, items: [{ id: 'a', k: 'text', t: '' }], pos: new Map([['a', 0]]) });
+    const s2 = sess(g, good);
+    const v1 = sock(), v2 = sock();
+    s2.clients.add(v1); s2.clients.add(v2);
+    await Promise.all([s2.chatMore(v1, 'a'), s2.chatMore(v2, 'a')]);
+    const ids = (w) => w.got.map((o) => (o.older || []).map((x) => x.id).join(','));
+    ok(J(ids(v1)) === J(["u0,a0"]) && J(ids(v2)) === J(["u0,a0"]) && g.begin === 0 && g.items[0].id === 'u0',
+      '服务端：往上翻读到了，两个网页各收到一次读到的: ' + J({ v1: ids(v1), v2: ids(v2), begin: g.begin }));
+  })());
+}

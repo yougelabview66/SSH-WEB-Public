@@ -1,6 +1,6 @@
 {
   "name": "ssh-web",
-  "version": "1.87.0",
+  "version": "1.87.1",
   "description": "Lightweight self-hosted web SSH terminal for running AI coding agents from any device",
   "license": "MIT",
   "repository": {
@@ -26,7 +26,7 @@
     "express": "^5.2.1",
     "ssh2": "1.17.0",
     "web-push": "^3.6.7",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "playwright-core": "1.49.0"
