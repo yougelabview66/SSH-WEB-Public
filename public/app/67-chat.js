@@ -357,13 +357,13 @@
   }
   for (const el of [dInput, mInput]) el.addEventListener('focus', () => { if (active?.chatPeek === 'direct') { active.chatPeek = false; chatSync(active); } });
   // 电脑上焦点不在输入框里时按键 (同 CLI 模式历史画面里的，见 55-local-scroll.js)：
-  //  - 往上翻着 (下方输入框藏着)：Esc / End 回到实时画面，光标回到下方输入框；直接打字也回去，这个字照常打进下方输入框
+  //  - 往上翻着 (下方输入框藏着)：Esc / End (已经在最底下再按 PageDown 也是) 回到实时画面，光标回到下方输入框；直接打字也回去，这个字照常打进下方输入框
   //  - 关了下方输入框 (在终端里直接打字)：换成终端，这个键照常发出去
   window.addEventListener('keydown', (e) => {
     const s = active;
     if (isTouch || !s?.chatView || e.metaKey || e.isComposing) return;
     if (document.querySelector('.overlay:not(.hidden):not(.tab-away)') || e.target.closest?.('input, textarea, [contenteditable]')) return;
-    if (s.chatHist && (e.key === 'Escape' || (e.key === 'End' && !e.shiftKey))) { e.preventDefault(); chatGoLive(s); focusTerm(s); return; }
+    if (s.chatHist && (e.key === 'Escape' || (e.key === 'End' && !e.shiftKey) || (e.key === 'PageDown' && !e.shiftKey && chatGap(s.chatScroll) < 4))) { e.preventDefault(); chatGoLive(s); focusTerm(s); return; } // PageDown：已经在最底下 (同 CLI)
     // 实时画面里按 Esc (焦点不在输入框里，比如刚点过对话)：照样打断 Agent (以前下方输入框开着时什么都不做)
     if (e.key === 'Escape' && deskOn && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (!chatEsc(s) && !inputLocked(s)) send(s, { type: 'data', data: '\x1b' }); return; }
     if (e.ctrlKey || e.altKey || ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('button'))) return; // 焦点在按钮上按回车 / 空格是点它
@@ -446,19 +446,23 @@
     // 1.5 秒内打出一大段，对话区变高、浏览器挪了滚动位置，当成自己往上拖了，误进历史画面、下方输入栏藏起来 (v1.86.36)
     scroll.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') { if (e.target !== scroll) return; s.chatIntent = 'any'; } touched(); }, { passive: true });
     scroll.addEventListener('wheel', (e) => { touched(); if (e.deltaY) s.chatIntent = e.deltaY < 0 ? 'older' : 'newer'; }, { passive: true });
+    // 历史画面里在最底下还往下滚 = 回到实时画面 (见 chatWheelLive)：只在历史画面开着时挂上 (chatHistOn / chatHistOff)，要不是被动的 ——
+    // 被动的监听浏览器不等网页先滚了，网页收到时已经滚到底，到底的那一下就当成了再滚的一下。实时画面里照旧都是被动的，不让滚动等网页
+    s.chatWheelHist = (e) => chatWheelLive(s, e);
     // 在状态栏上滚滚轮：和在对话上滚一样 (往上滚进历史画面，往下滚回最新)；Shift + 滚轮 / 左右滚的照旧左右滚太长的状态栏
     // (v1.86.57，项目负责人「在状态栏滚动鼠标滚轮，也要能像在会话模式上面滑动滚轮一样能够进入历史画面」)
     $('.ch-status', el).addEventListener('wheel', (e) => {
       if (!e.deltaY || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
       touched(); s.chatIntent = e.deltaY < 0 ? 'older' : 'newer';
+      if (chatWheelLive(s, e)) return;
       scroll.scrollTop += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? scroll.clientHeight : 1);
     }, { passive: false });
     scroll.addEventListener('keydown', (e) => {
       touched();
       if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
     }, { passive: true });
-    scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = e.touches[0]?.clientY; touched(); }, { passive: true });
+    scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = s.chatTy0 = e.touches[0]?.clientY; touched(); }, { passive: true });
     // (v1.86.82 ~ 98 手机长按气泡弹一个小「复制」，v1.86.99 去掉了：手机上气泡旁边的复制按钮一直显示，项目负责人「不用再做长按出现复制的功能」)
     scroll.addEventListener('touchmove', (e) => { // 手指最近一段往哪边挪 (中途换方向跟着换)
       const y = e.touches[0]?.clientY;
@@ -466,6 +470,13 @@
       if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
     }, { passive: true });
     for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
+    // 历史画面滑到最底下先停着，已经在最底下再往上推一下才回到实时画面 (同 CLI 模式的历史画面，见 55-local-scroll.js；v1.87.0，
+    // 项目负责人「cli 从历史画面一直往上滑，滑到底再滑一下才是实时画面……对话模式直接滑到底部就直接到实时画面了」)。
+    // 同 CLI：看松手时还在不在最底下 (不看按下那一刻：惯性还在滚、差几像素时推多少都不认)
+    scroll.addEventListener('touchend', (e) => {
+      const y = e.changedTouches[0]?.clientY;
+      if (s.chatHist && y != null && s.chatTy0 != null && y - s.chatTy0 < -40 && chatGap(scroll) < 4) chatGoLive(s);
+    }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
@@ -1713,8 +1724,9 @@
   }
 
   // ---- 滚动：在最下面 = 实时画面，新来的跟着到底；往上翻 60px 以上 = 历史画面 (chatHist)：同 CLI 模式的历史画面 (见 55-local-scroll.js)，
-  // 下方输入栏 (按键栏、输入框) 藏起来，右下角「回到实时画面 ✕」(同 CLI 模式的 .ls-close)。回去：点它、电脑上 Esc / End / 直接打字、
-  // 往下滑到最底 (输入栏藏起来让出的那段空白也滑过去，同 CLI 历史画面最下面那段空白)
+  // 下方输入栏 (按键栏、输入框) 藏起来，右下角「回到实时画面 ✕」(同 CLI 模式的 .ls-close)。回去：点它、电脑上 Esc / End / 直接打字；
+  // 同 CLI 历史画面：滑到最底 (输入栏藏起来让出的那段空白也滑过去) 先停着，在最底下再往下滚一下滚轮 / 再按 PageDown、手指再往上推一下才回去
+  // (v1.87.0 以前一滑到最底就回去)
   const chatGap = (sc) => sc.scrollHeight - sc.scrollTop - sc.clientHeight;
   function chatOnScroll(s) {
     const sc = s.chatScroll, top = sc.scrollTop, down = top > s.chatTop;
@@ -1732,14 +1744,22 @@
       else if (gap > 4 && !user) { sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop; }
       return;
     }
-    // 往下滑到底才回去：输入栏藏起来、对话区变高时浏览器把滚动位置往上收 (不是往下)，不算。
+    // 历史画面里滑到最底下不回去：在最底下再滚一下 / 再推一下才回去 (见 chatWheelLive、上面的 touchend)。
     // 回去时同点按钮一样先停住惯性、之后不是再碰的滚动不算 (chatGoLive)：以前快速往下滑回来，惯性 / 回弹又把它带回历史画面
     // (项目负责人「快速从历史画面往上滑退出历史会话界面，他会变回历史画面，当时 agent 是在干活的」)
-    if (gap < 4 && down) chatGoLive(s);
+  }
+  // 历史画面里已经在最底下还往下滚 (滚轮 / 触摸板)：回到实时画面 (同 CLI，见 55-local-scroll.js)。看这一下滚之前在不在最底下：
+  // 一路滚下来时到底的那一下只停在最底下，再滚一下才回去。返回 true = 回去了
+  function chatWheelLive(s, e) {
+    if (!s.chatHist || !(e.deltaY > 0) || e.shiftKey || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || chatGap(s.chatScroll) >= 4) return false;
+    if (e.cancelable) e.preventDefault();
+    chatGoLive(s);
+    return true;
   }
   function chatHistOn(s) {
     s.chatHist = true;
     $('.ch-bottom', s.chatEl).classList.remove('hidden');
+    s.chatScroll.addEventListener('wheel', s.chatWheelHist, { passive: false }); // 在最底下再往下滚回去 (见 chatWheelLive)
     if (active !== s) return;
     // 输入栏藏起来、对话区变高：最下面补一段一样高的空白，看着的不动，离最底下还是那么远 (不然浏览器把滚动位置往上收、又碰到底)
     const sc = s.chatScroll, top = sc.scrollTop, h0 = sc.clientHeight;
@@ -1749,6 +1769,7 @@
   }
   function chatHistOff(s) {
     s.chatHist = false;
+    s.chatScroll.removeEventListener('wheel', s.chatWheelHist);
     $('.ch-pad', s.chatEl).style.height = '';
     $('.ch-bottom', s.chatEl).classList.add('hidden');
     if (active === s) chatAppClass();

@@ -4,7 +4,7 @@
 // 钩子事件从读 hook.log 的通道发。会话文件 1MB 多 (前面 2600 轮)，打开时只读最后 1MB，往上翻再读前面的。
 // 查：「⋯ 更多 → 对话模式」开关 (每台设备自己记、所有标签一起、没有「会话历史」了、只打一个勾)、对话的样子 (没有顶上那条；你说的话、回复、工具、
 // 改动、代码块复制)、实时追加、下方输入框发消息 (同 CLI 模式，照样打进终端)、Esc、命令模式的终端画面、确认框做成按钮、对话模式下改窗口大小终端不改行数、
-// Alt+Z 换成 CLI 模式 / 换回 (连按两下 Alt 在对话里没有动作)、往上翻 = 历史画面 (下方输入框藏起来、「回到实时画面」、Esc / 打字 / 滑到底回去)、搜索、Agent 退出后显示终端、
+// Alt+Z 换成 CLI 模式 / 换回 (连按两下 Alt 在对话里没有动作)、往上翻 = 历史画面 (下方输入框藏起来、「回到实时画面」、Esc / 打字 / 滑到底再滑一下回去)、搜索、Agent 退出后显示终端、
 // 主机设置里没有对话模式；手机 (Pixel 7)：按键栏和输入框照旧、发消息、按键栏 Esc、往上翻藏起按键栏和输入框、窗口变矮 (键盘弹出) 终端不改行数且对话还在最下面、
 // 「⇄ CLI」切到终端 / 切回、复制面板；iPhone (WebKit)：画得出来、发得出去
 // (v1.86.1 起输入用下方输入栏「输入框到上方的按钮这些都参考 Cli 模式」；v1.86.2「顶部栏去掉」「去掉主机配置中的对话模式勾选」
@@ -1158,7 +1158,7 @@ run(async () => {
     await p.locator('.term.active .ch-bottom').click(); await wait(300);
     ok(await atEnd() && !(await shown(p, '.term.active .ch-bottom')) && await shown(p, '#deskBar') && await p.evaluate(() => document.activeElement?.id === 'dInput'),
       `${who}：点「回到实时画面」：到了最下面、按钮收起、下方输入框出来、光标在里面`);
-    // 历史画面里直接打字：回到实时画面，字打进下方输入框 (同 CLI 模式)；Esc 也回去；往下滑到底也回去
+    // 历史画面里直接打字：回到实时画面，字打进下方输入框 (同 CLI 模式)；Esc 也回去；往下滑到底先停着，在最底下再滚一下 / 按 PageDown 才回去
     // 用滚轮往上翻 (刚回到实时画面 0.6 秒内，不是手指 / 滚轮滚的当成惯性剩下的，见 67-chat.js 的 chatGoLive)
     const up1 = async () => {
       const b = await p.locator('.term.active .ch-scroll').boundingBox();
@@ -1185,8 +1185,22 @@ run(async () => {
     await clickTgt.click(); await wait(200); // 点开的收回去
     await up1();
     ok(!(await shown(p, '#deskBar')), `${who}：又往上翻：下方输入框藏起来`);
+    // 滑到最底下先停在历史画面，在最底下再往下滚一下才回到实时画面 (同 CLI 模式的历史画面；v1.87.0，以前一到底就回去，
+    // 项目负责人「cli 从历史画面一直往上滑，滑到底再滑一下才是实时画面……对话模式直接滑到底部就直接到实时画面了」)
+    const gapNow = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); sc.scrollTop = sc.scrollHeight; }); await wait(300);
-    ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：往下滑到底：回到实时画面`);
+    const gB = await gapNow();
+    ok(gB < 4 && !(await shown(p, '#deskBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：往下滑到最底：还在历史画面 (离底 ${gB}px)`);
+    await p.mouse.wheel(0, 200); await wait(400);
+    ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：在最底下再往下滚一下：回到实时画面`);
+    // 用滚轮一路往下滚到底：到底那一下停着；再按 PageDown (已经在最底下) 回去 (同 CLI)
+    await wait(700); await up1();
+    await p.mouse.wheel(0, 8000); await wait(600);
+    const gW = await gapNow();
+    ok(gW < 4 && !(await shown(p, '#deskBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：用滚轮一路滚到底：停在最底下，还在历史画面 (离底 ${gW}px)`);
+    await p.evaluate(() => document.activeElement?.blur());
+    await p.keyboard.press('PageDown'); await wait(400);
+    ok(await atEnd() && await shown(p, '#deskBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：在最底下按 PageDown：回到实时画面`);
     // 在状态栏上滚滚轮：和在对话上滚一样，往上滚进历史画面 (项目负责人「在状态栏滚动鼠标滚轮，也要能像在会话模式上面滑动滚轮一样能够进入历史画面」)
     { const stK = statusL; statusL = ['  ◆ Opus 5.5 (200K) · high', '  📁  /data/项目']; redraw(); await wait(900);
       await wait(700); // 回到实时画面 0.6 秒内的滚动当成惯性剩下的 (见 67-chat.js 的 chatGoLive)
@@ -1365,13 +1379,28 @@ run(async () => {
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap < 60, `${who}：惯性中点「回到实时画面」：回到最底下 (离底 ${gap}px)，按键栏和输入框出来`);
     await uscroll(p, -1500); await wait(300);
     ok(!(await shown(p, '#mobileBar')), `${who}：之后自己再往上翻照样进历史画面`);
-    // 快速往下滑回到底 (退出历史画面)，紧跟着惯性 / 回弹又往上挪了一点 (不是又碰的)：不再变回历史画面
+    // 历史画面滑到最底下先停着，已经在最底下再往上推一下才回到实时画面 (同 CLI 模式的历史画面；v1.87.0，以前一到底就回去)
+    const push = (dy) => p.evaluate(async (dy) => { // 手指推一下 (不带滚动)
+      const sc = document.querySelector('.term.active .ch-scroll'), r = sc.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const ev = (type, yy) => sc.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 8, target: sc, clientX: x, clientY: yy })],
+        changedTouches: [new Touch({ identifier: 8, target: sc, clientX: x, clientY: yy })] }));
+      ev('touchstart', y); ev('touchmove', y + dy / 2); ev('touchmove', y + dy);
+      await new Promise((r) => setTimeout(r, 60));
+      ev('touchend', y + dy);
+    }, dy);
+    const gapNow = () => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+    await push(-120); await wait(300);
+    ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：历史画面里还没到最底下时往上推：还在历史画面 (离底 ${await gapNow()}px)`);
+    await uscroll(p, 1e7); await wait(300);
+    const gH = await gapNow();
+    ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom') && gH < 4, `${who}：往上滑到最底：还在历史画面 (离底 ${gH}px)`);
+    // 在最底下再往上推一下：回到实时画面；紧跟着惯性 / 回弹又往上挪了一点 (不是又碰的)：不再变回历史画面
     // (项目负责人「快速从历史画面往上滑退出历史会话界面，他会变回历史画面」)
-    await uscroll(p, 1e7); await wait(30);
+    await push(-120); await wait(30);
     await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); let n = 0; const t = setInterval(() => { sc.scrollTop -= 40; if (++n >= 8) clearInterval(t); }, 16); });
     await wait(700);
-    const gap2 = await p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
-    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap2 < 5, `${who}：滑到底回到实时画面后，惯性 / 回弹往上挪：不变回历史画面 (离底 ${gap2}px)`);
+    const gap2 = await gapNow();
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap2 < 5, `${who}：在最底下再往上推一下：回到实时画面；之后惯性 / 回弹往上挪：不变回历史画面 (离底 ${gap2}px)`);
     // 键盘弹出 (窗口变矮)：终端不改行数，输入栏还在屏幕里，对话还在最下面
     const wc0 = wc;
     await p.tap('#mInput');
