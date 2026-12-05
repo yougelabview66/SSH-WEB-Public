@@ -384,6 +384,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
   - `30-mobile-input.js`：记最后一次 touchend 的时间 (`touchUpAt`，document 捕获)，按键栏的 click 是 800ms 内来的、`detail` 不是 0 (不是键盘 / `button.click()`) 就不算 —— 手指点按键栏的在 `pressOnRelease` 里已经算过 (抬起时 preventDefault 不补 click)；顺带惯性滚动中 touchend 取消不了时同一下补的 click 不再多按一次 (Ctrl 开了又关、Esc 发两次)。
   - 新测试 mkeyghost (14 项，WebKit iPhone + Chromium 安卓)：:hover 落在 Ctrl 上边框和别的键一样 (先查 `:hover` 确实落上去了)、开着的 Ctrl 绿底绿框；终端上手指点一下后紧跟着落到 Ctrl 上的 click 不开；手指点 Ctrl 开、跟着补来的 click 不会又关、再点关；手指早抬起后鼠标点、键盘 Enter 照旧开。不改代码时 6 项失败。attach 的「点 📎 外框不变亮」原来拿按键栏的键照旧变亮作对照，改成查 📎 确实 :hover。
   - 测试机1：点按键栏的 24 组 (attach btntouch chat chatreal copy copyblock copycolor copywrap desk inresend keys keytouch lift lscroll mcaret mkeyghost mob mobheight panel predict rightbar security sendnow wakescroll) 和 version 全部通过。真 iPhone 上的补发点击、键盘弹起测试机模拟不了，要项目负责人真机看。
+  - 项目负责人 2026-12-05 补充「他是选中边框，按键没有变绿色」：是 :hover 的亮框那一种 (不是 Ctrl 真开了)，就是上面 style.css 改的。
 - v1.87.6 (项目负责人看了 v1.87.5 的说明后补充「我出现的问题是在输入框往右面拖的时候，拖到最后一个文字的时候光标就消失不见了」「我想让他保持在文字最后」)：
   - 又在 WebKit 上按位置找光标量了一遍 (短文字、刚好写满一行、行尾带空格、两行)：输入框里文字右边都落在最后，输入框右边外面 (按钮不能选以后) 找不到位置；但比输入框上沿高 4px 就落进上面按键栏的按钮 (.mkeys 的按钮本来就 user-select: none，按位置还是给了按钮本身)。拖光标时手指往上偏一点就会这样。
   - `30-mobile-input.js` 的兜底改成：光标 (没选一段) 跑出输入框时，落在输入栏里输入框后面的 (📎 / ↵) 放到文字最后 (不管上一次停在哪：拖得快时上一次可能还在中间)，落在别处的 (上面的按键栏、对话 / 终端里) 回到最后一次在输入框里的位置 (`savedSelection`)；v1.87.5 是按前后放到最后 / 最前面，按键栏在输入框前面就跳到了最前面，对话里的不管。焦点不在输入栏 (键盘收着)、选着一段字 (在对话里选字复制) 照旧不管。
