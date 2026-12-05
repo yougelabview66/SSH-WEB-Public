@@ -1288,7 +1288,7 @@
         if (!cell.getWidth()) continue;
         const ch = cell.getChars() || ' ';
         let fg = color(cell.isFgRGB(), cell.isFgPalette(), cell.getFgColor()), bg = color(cell.isBgRGB(), cell.isBgPalette(), cell.getBgColor());
-        if (cell.isInverse()) [fg, bg] = [bg || 'var(--term-bg)', fg || 'var(--term-fg)']; // 反色的字用终端底色 = 状态栏的底 (v1.87.2 起对话底不再同终端)
+        if (cell.isInverse()) [fg, bg] = [bg || 'var(--chat-bg)', fg || 'var(--term-fg)'];
         const st = (fg ? `color:${fg};` : '') + (bg ? `background:${bg};` : '') + (cell.isBold() ? 'font-weight:700;' : '') + (cell.isDim() ? 'opacity:.6;' : '')
           + (cell.isItalic() ? 'font-style:italic;' : '') + (cell.isUnderline() ? 'text-decoration:underline;' : '') + (cell.isInvisible() ? 'visibility:hidden;' : '');
         cells.push({ ch, st, blank: !ch.trim() && !bg });
