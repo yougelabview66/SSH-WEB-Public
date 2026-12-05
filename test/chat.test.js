@@ -325,8 +325,8 @@ run(async () => {
     await wait(400);
     ok(await live(), `${who}：按着「回到实时画面」时它挪了一点：手指抬起照样回去 (同 CLI 模式的)`);
     // 「回到实时画面」样子、手感同 CLI 模式的：按着外框变亮、抬起就回去 (项目负责人 2026-12-05「回到实时画面的效果要跟CLI一样」，v1.87.12)；
-    // 又要百分百响应：抬起时挪没挪都算、被取消也算、0.4 秒等不到抬起也回去 (「对话模式快速点击回到实时画面按钮没回到，但是按钮外框是选中又闪没的状态」
-    // 「我要那种百分百响应，只要点击了就能回到实时画面的」，v1.87.11)。iPhone 上惯性中按下去，这一下先拿去停住滚动，常常等不到抬起。
+    // 按下时对话还在惯性滚才兜底：抬起时挪没挪都算、被取消也算、0.4 秒等不到抬起也回去 (「对话模式快速点击回到实时画面按钮没回到，但是按钮外框是选中又闪没的状态」
+    // 「我要那种百分百响应，只要点击了就能回到实时画面的」，v1.87.11；v1.87.13 起只在惯性里)。iPhone 上惯性中按下去，这一下先拿去停住滚动，常常等不到抬起。
     // steps：[[事件, 手指往右挪多少]]；on：事件发给谁 ('btn' 按钮 / 'scroll' 底下的滚动区，惯性中这一下可能给了它)
     const press = (steps, on = 'btn') => p.evaluate(async ([steps, on]) => {
       const b = document.querySelector('.term.active .ch-bottom'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -360,14 +360,33 @@ run(async () => {
     await wait(450); // 之后没有抬起
     const g3 = await chatGap(p);
     ok(k3.shown && k3.press && await live() && g3 < 60, `${who}：对话还在惯性滚时按下「回到实时画面」、等不到抬起：先亮框，0.4 秒后照样回去 (离底 ${g3}px)`);
+    // 不在滚时同 CLI 的 (v1.87.13，项目负责人「现在对话模式是不松手也会回到实时画面是吧？跟CLI模式是不一样的是吧？」我提议只在惯性里兜底，项目负责人「要」)：
+    // 按着不放不回去，松手才回去；被取消不算；挪开 10px 以上再抬起不算
+    const hist = async () => !(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom');
     await uscroll(p, -1500); await wait(600);
-    await press([['touchstart', 0], ['touchcancel', 0]]); await wait(200);
-    ok(await live(), `${who}：按下「回到实时画面」、浏览器取消了这一下 (touchcancel)：也回去了`);
+    await press([['touchstart', 0]]); await wait(700);
+    const h1 = await look();
+    await press([['touchend', 0]]); await wait(300);
+    ok(h1.shown && h1.press && await live(), `${who}：不在滚时按住「回到实时画面」不放：0.7 秒后还在历史画面、外框亮着 (同 CLI)，松手才回去: ${JSON.stringify(h1)}`);
     await uscroll(p, -1500); await wait(600);
-    await press([['touchstart', 0], ['touchmove', 30], ['touchend', 30]]); await wait(200);
-    ok(await live(), `${who}：在「回到实时画面」上按下后挪了 30px 再抬起：也回去了`);
-    // 这一下给了底下的滚动区 (事件没落到按钮身上)，落点在按钮上：照样回去；接着这根手指往下拖、滚动区跟着往上滚：不算在翻，不被带回历史画面
+    await press([['touchstart', 0], ['touchcancel', 0]]); await wait(300);
+    const h2 = await look();
+    ok(await hist() && !h2.press, `${who}：不在滚时按下、浏览器取消了这一下 (touchcancel)：不算 (同 CLI)，还在历史画面，外框灭了`);
     await uscroll(p, -1500); await wait(600);
+    await press([['touchstart', 0], ['touchmove', 30], ['touchend', 30]]); await wait(300);
+    ok(await hist(), `${who}：不在滚时按下后挪了 30px 再抬起：不算 (同 CLI)，还在历史画面`);
+    // 按下时对话还在惯性滚：兜底 —— 被取消、挪了都算
+    await uscroll(p, -1500); await wait(400);
+    await fling(p); await wait(80);
+    await press([['touchstart', 0], ['touchcancel', 0]]); await wait(300);
+    ok(await live(), `${who}：惯性中按下、浏览器取消了这一下 (touchcancel)：也回去了`);
+    await uscroll(p, -1500); await wait(400);
+    await fling(p); await wait(80);
+    await press([['touchstart', 0], ['touchmove', 30], ['touchend', 30]]); await wait(300);
+    ok(await live(), `${who}：惯性中按下后挪了 30px 再抬起：也回去了`);
+    // 惯性中这一下给了底下的滚动区 (事件没落到按钮身上)，落点在按钮上：照样回去；这根手指往下拖、滚动区跟着往上滚：不算在翻，不被带回历史画面
+    await uscroll(p, -1500); await wait(400);
+    await fling(p); await wait(80);
     await p.evaluate(TOUCH);
     await p.evaluate(async () => {
       const b = document.querySelector('.term.active .ch-bottom'), sc = document.querySelector('.term.active .ch-scroll'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -377,15 +396,21 @@ run(async () => {
     });
     await wait(500);
     const g4 = await chatGap(p);
-    ok(await live() && g4 < 60, `${who}：这一下给了底下的滚动区、落点在按钮上：回去了；接着往下拖也没被带回历史画面 (离底 ${g4}px)`);
-    // 只有 pointerdown (没有 touch 事件) 也回去
-    await uscroll(p, -1500); await wait(600);
-    await p.evaluate(() => {
+    ok(await live() && g4 < 60, `${who}：惯性中这一下给了底下的滚动区、落点在按钮上：回去了；接着往下拖也没被带回历史画面 (离底 ${g4}px)`);
+    // 只有 pointer 事件 (没有 touch 事件)：不在滚时同 CLI 等抬起 (pointerup)；惯性中 0.4 秒等不到抬起也回去
+    const ptr = (type) => p.evaluate((type) => {
       const b = document.querySelector('.term.active .ch-bottom'), r = b.getBoundingClientRect();
-      b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 21, isPrimary: true, clientX: r.left + 10, clientY: r.top + 10 }));
-    });
-    await wait(700);
-    ok(await live(), `${who}：只来了 pointerdown (手指 / 触控笔)、没有抬起：0.4 秒后也回去了`);
+      b.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 21, isPrimary: true, clientX: r.left + 10, clientY: r.top + 10 }));
+    }, type);
+    await uscroll(p, -1500); await wait(600);
+    await ptr('pointerdown'); await wait(700);
+    const h3 = await hist();
+    await ptr('pointerup'); await wait(300);
+    ok(h3 && await live(), `${who}：只有 pointer 事件、不在滚：按着 0.7 秒还在历史画面，pointerup 才回去`);
+    await uscroll(p, -1500); await wait(400);
+    await fling(p); await wait(80);
+    await ptr('pointerdown'); await wait(700);
+    ok(await live(), `${who}：只有 pointer 事件、惯性中按下、没有抬起：0.4 秒后也回去了`);
     // 按钮外面 (多算的 6px 以外) 按下不算
     await uscroll(p, -1500); await wait(600);
     await p.evaluate(TOUCH);
