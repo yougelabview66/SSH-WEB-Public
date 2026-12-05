@@ -505,7 +505,21 @@
       if (s.chatHist && y != null && s.chatTy0 != null && y - s.chatTy0 < -40 && chatGap(scroll) < 4) chatGoLive(s);
     }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
-    // 「回到实时画面」手指 / 触控笔：同 CLI，按着外框变亮、抬起才回去 (惯性中兜底)，见下面的 chatBackHit (在整个页面最先看落点)。鼠标、键盘照旧走 click (chatClick)
+    // 「回到实时画面」：手指抬起就回去，和 CLI 模式历史画面的那个 (55-local-scroll.js 的 .ls-close) 一模一样：按钮自己收触摸，
+    // 松手时离按下的地方超过 10px (在按钮上按下后滑动) 不算，被取消 (touchcancel) 不算，按着不放不回去；抬起时 preventDefault，不再补 click。
+    // 按着时外框变亮 (.press，同 CLI 那个按着时 :hover 的亮框；这个按钮一直留着，不能靠 :hover，见 style.css)。鼠标、键盘照旧走 click (chatClick)。
+    // v1.87.14 (项目负责人 2026-12-06「对话模式修改成跟cli完全一样的回到实时画面功能，刚才cli模式回到实时画面也失败了，当时网络卡顿了变成红色了的」
+    // 「所以失败不在于按钮的触发形式」)：去掉 v1.87.11 ~ 1.87.13 的整页截获落点、惯性中兜底 (被取消 / 挪了也算、0.4 秒等不到抬起也回去)
+    const back = $('.ch-bottom', el);
+    let backAt = null;
+    back.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; backAt = t && { x: t.clientX, y: t.clientY }; back.classList.add('press'); }, { passive: true });
+    back.addEventListener('touchcancel', () => back.classList.remove('press'), { passive: true });
+    back.addEventListener('touchend', (e) => {
+      back.classList.remove('press');
+      const t = e.changedTouches[0];
+      if (backAt && t && Math.hypot(t.clientX - backAt.x, t.clientY - backAt.y) > 10) return;
+      e.preventDefault(); shieldBars(); chatGoLive(s); focusTerm(s);
+    }, { passive: false });
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
     // 只认选字的动作 (拖着选、双击选词、三击选一段)：单纯点一下不复制 (选完以后点折叠、按钮不会又复制一遍)；再选同一段照样复制
@@ -1887,68 +1901,6 @@
     sc.style.overflowY = 'hidden';
     chatToBottom(s);
     requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowY = ''; if (!s.chatHist) chatToBottom(s); }));
-  }
-  // 「回到实时画面」(手机)：样子、手感同 CLI 模式的 (项目负责人 2026-12-05「点击的时候没有外部框？cli模式又是有的？回到实时画面的效果要跟CLI一样」，v1.87.12)：
-  // 手指按着时外框变亮 (.press，同 CLI 那个 :hover 的亮框)，抬起才回去，抬起时离按下的地方超过 10px 不算、被取消 (touchcancel / pointercancel) 不算，
-  // 按着不放不回去 —— 同 CLI 的 .ls-close (v1.87.13，项目负责人问「现在对话模式是不松手也会回到实时画面是吧？跟CLI模式是不一样的是吧？」，我提议只在惯性里兜底，
-  // 项目负责人「要」)。只有按下时对话还在滚 (惯性，0.15 秒内滚过) 才兜底 (项目负责人「我要那种百分百响应，只要点击了就能回到实时画面的」，v1.87.11)：
-  // iPhone 上这一下先拿去停住滚动，常常等不到抬起 (以前就是「按钮外框是选中又闪没，没回去」)，所以这时挪没挪、被取消都算，0.4 秒还等不到抬起也回去。
-  // 在整个页面的捕获阶段最先看：落点在按钮上 (四周多算 6px) 就算，不靠事件落到按钮自己身上 (惯性中这一下可能给了底下的滚动区)；
-  // 这一下的事件都拦下 (stopPropagation)：不让滚动区当成手指按着在翻 (回去以后又被带回历史画面)，抬起时不补 click (输入栏刚出来，正好在按钮这个位置)。
-  // 鼠标、键盘照旧走 click (chatClick)
-  let chatBackGes = null; // 这一下：按在哪、什么时候、手指编号 (id：touch 的，pid：pointer 的)、哪个标签、按钮、按下时在不在滚 (fling)
-  function chatBackLive(g) {
-    if (g.done) return;
-    g.done = true; clearTimeout(g.timer);
-    g.b.classList.remove('press');
-    if (g.s.chatHist) { shieldBars(); chatGoLive(g.s); focusTerm(g.s); }
-  }
-  function chatBackOff(g) { // 不算点 (同 CLI：挪开了、被取消)
-    if (g.done) return;
-    g.done = true; clearTimeout(g.timer);
-    g.b.classList.remove('press');
-  }
-  function chatBackUp(g, cancel, x, y) {
-    if (g.fling) return chatBackLive(g);
-    if (cancel || Math.hypot(x - g.x, y - g.y) > 10) return chatBackOff(g);
-    chatBackLive(g);
-  }
-  function chatBackHit(e) {
-    const touch = !!e.changedTouches, pts = touch ? [...e.changedTouches] : [e], now = performance.now(), g0 = chatBackGes;
-    // 同一下的另一个事件 (pointerdown 后面的 touchstart)：那一种还没记上才算 (很快又点一下是新的一下)
-    if (g0 && now - g0.t < 400 && (touch ? g0.id == null : g0.pid == null)) {
-      const q = pts.find((p) => Math.hypot(p.clientX - g0.x, p.clientY - g0.y) < 24);
-      if (q) { if (touch) g0.id = q.identifier; else g0.pid = e.pointerId; e.stopPropagation(); return; }
-    }
-    const s = active, b = s?.chatHist && s.chatEl && $('.ch-bottom', s.chatEl);
-    if (!b || b.classList.contains('hidden')) return;
-    const r = b.getBoundingClientRect();
-    const p = r.width && pts.find((q) => q.clientX >= r.left - 6 && q.clientX <= r.right + 6 && q.clientY >= r.top - 6 && q.clientY <= r.bottom + 6);
-    if (!p) return;
-    if (g0) chatBackOff(g0);
-    const fling = now - (s.chatScrollAt || -1e9) < 150;
-    const g = chatBackGes = { x: p.clientX, y: p.clientY, t: now, id: touch ? p.identifier : null, pid: touch ? null : e.pointerId, s, b, fling };
-    b.classList.add('press');
-    if (fling) g.timer = setTimeout(() => chatBackLive(g), 400);
-    e.stopPropagation();
-  }
-  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') chatBackHit(e); }, true);
-  document.addEventListener('touchstart', chatBackHit, { capture: true, passive: true });
-  for (const t of ['pointermove', 'pointerup', 'pointercancel']) {
-    document.addEventListener(t, (e) => {
-      const g = chatBackGes;
-      if (g?.pid == null || e.pointerId !== g.pid) return;
-      if (e.type !== 'pointermove') chatBackUp(g, e.type === 'pointercancel', e.clientX, e.clientY);
-      e.stopPropagation();
-    }, true);
-  }
-  for (const t of ['touchmove', 'touchend', 'touchcancel']) {
-    document.addEventListener(t, (e) => {
-      const g = chatBackGes, f = g?.id != null && [...e.changedTouches].find((x) => x.identifier === g.id);
-      if (!f) return;
-      if (e.type !== 'touchmove') { if (e.type === 'touchend' && e.cancelable) e.preventDefault(); chatBackUp(g, e.type === 'touchcancel', f.clientX, f.clientY); chatBackGes = null; }
-      e.stopPropagation();
-    }, { capture: true, passive: t !== 'touchend' });
   }
   function chatToBottom(s) {
     const sc = s.chatScroll;

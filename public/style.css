@@ -1118,7 +1118,7 @@ main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
    (对话的字、淡字、灰底、边框按终端调过，以前这个按钮和 CLI 的颜色不一样) */
 :root { --ui-text: var(--text); --ui-muted: var(--muted); --ui-panel2: var(--panel2); --ui-border: var(--border); }
 .chat .ch-bottom { --text: var(--ui-text); --muted: var(--ui-muted); --panel2: var(--ui-panel2); --border: var(--ui-border); }
-/* 手机：手指按着时外框变亮 (.press，见 67-chat.js 的 chatBackHit)，同 CLI 那个按着时 :hover 的亮框。松开后粘着的 :hover 不算：这个按钮一直留着，
+/* 手机：手指按着时外框变亮 (.press，见 67-chat.js 的 chatBuild 里「回到实时画面」那段)，同 CLI 那个按着时 :hover 的亮框。松开后粘着的 :hover 不算：这个按钮一直留着，
    下次进历史画面再出来时还粘着 :hover，一出来就带着亮框 (CLI 的每次都是新做的，没有这个) */
 @media (pointer: coarse) { .ch-bottom:not(.press):hover { border-color: var(--border); } .ch-bottom.press { border-color: var(--muted); } }
 .ch-main:has(> .ch-bottom:not(.hidden)) > .reconnect { right: 18px; bottom: 46px; }
