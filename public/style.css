@@ -852,7 +852,11 @@ body.no-select { user-select: none; -webkit-user-select: none; }
   width: 18px; height: 18px; border-radius: 50%; background: rgba(128, 128, 128, .22); color: var(--accent); opacity: .85;
   font: 700 15px/17px system-ui, sans-serif; text-align: center; }
 .ls-close { position: absolute; bottom: 12px; right: 18px; /* 右上角是主机状态悬浮窗的默认位置 */ z-index: 1; font-size: 12px; padding: 4px 10px; opacity: .92;
-  box-shadow: 0 2px 10px var(--shadow); box-sizing: border-box; /* 手机上高度按按键栏的按键设 (见 fitExitBtn) */ }
+  box-shadow: 0 2px 10px var(--shadow); box-sizing: border-box; /* 手机上高度按按键栏的按键设 (见 fitExitBtn) */
+  /* 字不能长按选 (v1.87.15，项目负责人 2026-12-06「在回到实时画面按钮长按出现选择文字的，然后整个界面卡死」)：iPhone 长按选中按钮上的字，
+     松手时按钮跟着回到实时画面收起 / 去掉，选区留在看不见的地方，之后手指在屏幕上按、滑都改的是它 (同 .ls-body 的那条)，看着整个界面卡住。
+     CLI 历史画面、tmux 复制模式 / 终端往上翻着的 (.tmux-exit)、对话模式的 (.ch-bottom) 都是这个 class */
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ls-close.tmux-exit { z-index: 25; } /* 直接放在终端上，要高于 xterm 内部图层 */
 /* 历史视图里的「已复制」提示：右下角，「回到实时画面」上面 */
 .lscroll > .font-toast { top: auto; left: auto; transform: none; right: 18px; bottom: 52px; font-size: 13px; padding: 6px 14px; border-radius: 16px; }

@@ -342,6 +342,11 @@ run(async () => {
     await p.mouse.move(2, 2);
     const k0 = await look();
     ok(k0.shown && !k0.press && k0.border === k0.cliBorder && k0.bg === k0.cliBg, `${who}：「回到实时画面」平时的边框、底色同 CLI 模式的: ${JSON.stringify(k0)}`);
+    // 字不能长按选 (项目负责人 2026-12-06「在回到实时画面按钮长按出现选择文字的，然后整个界面卡死」，v1.87.15)：选中后松手按钮收起，
+    // 选区留在看不见的地方，iPhone 之后的按、滑都改它。-webkit-touch-callout 只有 iPhone 的 Safari 认，认的话也要是 none
+    const us = await p.evaluate(() => { const cs = getComputedStyle(document.querySelector('.term.active .ch-bottom'));
+      return { sel: cs.webkitUserSelect || cs.userSelect, callout: cs.getPropertyValue('-webkit-touch-callout') }; });
+    ok(us.sel === 'none' && (!us.callout || us.callout === 'none'), `${who}：「回到实时画面」上的字不能长按选: ${JSON.stringify(us)}`);
     const bb2 = await p.locator('.term.active .ch-bottom').boundingBox();
     await p.mouse.move(bb2.x + bb2.width / 2, bb2.y + bb2.height / 2); await wait(100);
     const k1 = await look();
