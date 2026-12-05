@@ -115,6 +115,27 @@
     if (mInput.selectionStart === 0 && mInput.selectionEnd === 0 && mInput.value.startsWith(SENTINEL)) mInput.setSelectionRange(1, 1);
   });
 
+  // 光标跑到了输入框外面的输入栏里 (iPhone 长按空格键拖光标往右拖过了头，落进右边 📎 / ↵ 按钮的字里；按钮已经设成不能选，见 style.css，这里兜底)：
+  // 输入框还聚焦着，打的字却哪儿也不去，看着像焦点丢了 (项目负责人 2026-12-05)。放回输入框：跑到后面的放到最后，前面的放到最前面 (哨兵后面)；
+  // 选着一段、一头跑出去的只收回那一头。只管输入栏 (#mobileBar) 里、焦点在输入栏上时：对话、终端里选字不动
+  const mBar = $('#mobileBar');
+  document.addEventListener('selectionchange', () => {
+    const sel = getSelection();
+    if (composing || !sel?.rangeCount || !mBar.contains(document.activeElement)) return;
+    const a = sel.anchorNode, f = sel.focusNode, out = (n) => !mInput.contains(n);
+    if (!(out(a) || out(f)) || !mBar.contains(a) || !mBar.contains(f)) return;
+    const back = (n) => {
+      const r = document.createRange();
+      r.selectNodeContents(mInput);
+      if (mInput.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) r.collapse(false);
+      else { r.collapse(true); const t = mInput.firstChild; if (t?.nodeType === Node.TEXT_NODE && t.data.startsWith(SENTINEL)) r.setStart(t, 1); }
+      return [r.startContainer, r.startOffset];
+    };
+    const [an, ao] = out(a) ? back(a) : [a, sel.anchorOffset], [fn, fo] = out(f) ? back(f) : [f, sel.focusOffset];
+    if (document.activeElement !== mInput) mInput.focus({ preventScroll: true });
+    sel.setBaseAndExtent(an, ao, fn, fo);
+  });
+
   function setMobileText(text, caret = text.length) {
     mInput.value = SENTINEL + text;
     try { mInput.setSelectionRange(caret + 1, caret + 1); } catch {}

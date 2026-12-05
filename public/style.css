@@ -478,6 +478,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 #mInput.empty::before { content: attr(data-placeholder); position: absolute; left: 10px; right: 10px;
   color: var(--muted); pointer-events: none; }
 .mline button { flex-shrink: 0; width: 48px; height: 40px; font-size: 16px; touch-action: manipulation; }
+/* 输入框右边的 📎、↵ 不让放光标 (v1.87.5)：按钮里的字也算能放光标的地方，iPhone 长按空格键往右拖光标、拖过了头就落进按钮里，
+   输入框还聚焦着、打的字却哪儿也不去 (项目负责人 2026-12-05「到最后光标会不见，好像焦点都丢了，得重新点击输入框才行」)。
+   往左没事：输入框左边没有别的字，落回输入框最前面。万一还是落进来了，30-mobile-input.js 放回输入框最后 */
+.mline button { -webkit-user-select: none; user-select: none; }
 /* 📎：iPhone 弹选择菜单前按手指下面那个元素的范围画一块预览 (WebKit 的 createFallbackTargetedPreview，深色主题下是一块白色)，
    范围空的就不画；图片元素按内容区算 (boundsPositionInformation)。所以按钮里铺满一张内容区 0×0、全靠 padding 撑开的透明图接住点击，
    📎 画在不接点击的 ::before 上；边框改成 inset 阴影，点到按钮边上那 1px 也落在图上 (落在按钮上会画一整个按钮大小的白块) */
