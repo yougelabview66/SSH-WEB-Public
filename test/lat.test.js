@@ -12,6 +12,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
 function delayProxy(listenPort, targetPort, d) {
   net.createServer((a) => {
     const b = net.connect(targetPort, '127.0.0.1');
+    // 小包马上发 (不等对方确认)：不然 Nagle 碰上对方的延迟确认，回话要多等 40ms，测出来的不是设的延迟 (v1.87.8 量过：设 82ms 测出 126ms)
+    a.setNoDelay(true); b.setNoDelay(true);
     a.on('data', (x) => setTimeout(() => b.write(x), d));
     b.on('data', (x) => setTimeout(() => a.write(x), d));
     a.on('close', () => b.destroy()); b.on('close', () => a.destroy());
@@ -19,12 +21,14 @@ function delayProxy(listenPort, targetPort, d) {
   }).listen(listenPort, '127.0.0.1');
 }
 delayProxy(2237, 2236, 60);    // SSH 那段：往返约 120ms
+delayProxy(2239, 2236, 41);    // SSH 那段：往返约 85ms (v1.87.8 起 100ms 以内都是绿色，以前 80ms 起就黄了)
 const WEB_PORT = +new URL(BASE).port, SLOW_WEB_PORT = WEB_PORT + 1000 > 65000 ? WEB_PORT - 1000 : WEB_PORT + 1000;
-delayProxy(SLOW_WEB_PORT, WEB_PORT, 50);  // 网页那段：往返约 100ms
+delayProxy(SLOW_WEB_PORT, WEB_PORT, 60);  // 网页那段：往返约 120ms (100ms 以内算绿色，要明显超过)
 const B = BASE;
 (async () => {
   await post('/api/hosts', { name: 'FAST', host: '127.0.0.1', port: 2236, username: 'u', password: 'x' });
   await post('/api/hosts', { name: 'SLOW', host: '127.0.0.1', port: 2237, username: 'u', password: 'x' });
+  await post('/api/hosts', { name: 'MID', host: '127.0.0.1', port: 2239, username: 'u', password: 'x' });
   const browser = await launch();
   const errors = [];
   // 打开详情卡片读数字，再关掉；同时读图标的颜色等级
@@ -67,7 +71,7 @@ const B = BASE;
   const q = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); q.on('pageerror', (e) => errors.push(e.message));
   await q.goto(`http://127.0.0.1:${SLOW_WEB_PORT}/`); await q.waitForSelector('.tab'); await wait(8000);
   l = await lat(q);
-  ok(l.web >= 95 && l.web < 200 && l.wc === 'y', `网页那段加了 100ms：网页 ${l.web}ms (黄色)，SSH ${l.ssh}ms`);
+  ok(l.web >= 110 && l.web < 200 && l.wc === 'y', `网页那段加了 120ms：网页 ${l.web}ms (黄色)，SSH ${l.ssh}ms`);
   // 断开 → 显示 –
   streams[0].end(); await wait(1500);
   await p.keyboard.press('Alt+1'); await wait(500); l = await lat(p);
@@ -84,6 +88,14 @@ const B = BASE;
   ok(pings >= 3 && pings <= 4, `打开卡片：6 秒内测了 ${pings} 次 (马上测一次，之后约 2 秒一次)`);
   ok(/\d+ ms/.test(sshTxt), '打开卡片时 SSH 延迟也跟着更新: ' + sshTxt);
   await p.click('#lat'); await wait(200);
+  // 80 ~ 100ms：四格绿、数字绿色 (v1.87.8 项目负责人「100毫秒以内的都是绿色」；以前 80ms 起就是三格黄)
+  // 刚连上时第一次测量排在开头的输出后面、偏高：打开卡片 (2 秒测一次) 等最近 3 次都是连好以后测的再看
+  await p.locator('.host', { hasText: 'MID' }).click(); await wait(3000);
+  await p.click('#lat'); await wait(7500);
+  const mid = await p.evaluate(() => { const w = document.querySelector('#lat [data-k=ssh]'), b = document.querySelectorAll('#latPop .lp-row b')[1];
+    return { ssh: parseInt(b?.textContent, 10), sc: b?.className, q: w.dataset.q, n: w.dataset.n, tip: document.querySelector('#latPop .lp-tip')?.textContent || '' }; });
+  await p.click('#lat'); await wait(200);
+  ok(mid.ssh >= 80 && mid.ssh <= 100 && mid.sc === 'g' && mid.q === 'g' && mid.n === '4' && /绿 ≤ 100ms/.test(mid.tip), `SSH 那段加了 82ms：SSH ${mid.ssh}ms 四格绿、数字绿色，说明写的是「绿 ≤ 100ms」: ${JSON.stringify(mid)}`);
   // 手机：只显示数字
   const m = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage(); m.on('pageerror', (e) => errors.push(e.message));
   await m.goto(B + '/'); await m.waitForSelector('.tab'); await wait(1000);

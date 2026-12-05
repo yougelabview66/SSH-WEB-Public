@@ -1,6 +1,8 @@
   // ------------------------------------------------------------ 延迟显示：网页 ↔ SSH-WEB、SSH-WEB ↔ 目标主机
   // 打字、方向键、tmux 滚动都要等一个来回，看这两个数字就知道慢在哪一段
-  const latCls = (ms) => (ms < 80 ? 'g' : ms < 200 ? 'y' : 'r');
+  // 100ms 以内都是绿色 (v1.87.8，项目负责人「修改网络信号，100毫秒以内的都是绿色」；以前 < 80ms)
+  const LAT_GREEN = 100;
+  const latCls = (ms) => (ms <= LAT_GREEN ? 'g' : ms < 200 ? 'y' : 'r');
   const latEl = $('#lat'), latPop = $('#latPop');
   // 每段保留最近 3 次测量，显示中间值：刚打开页面时浏览器忙、偶尔一次网络抖动造成的尖峰不会显示出来
   function latSample(s, k, ms) {
@@ -17,11 +19,11 @@
     const s = active;
     latEl.classList.toggle('hidden', !s);
     if (!s) return closeLatPop();
-    // 4 格：< 80ms 四格绿、< 140ms 三格黄、< 200ms 两格黄、更慢一格红；没测到全灰
+    // 4 格：≤ 100ms 四格绿、< 140ms 三格黄、< 200ms 两格黄、更慢一格红；没测到全灰
     const set = (k, ms) => {
       const el = latEl.querySelector(`[data-k=${k}]`), okv = latOk(s, ms);
       el.dataset.q = okv ? latCls(ms) : 'na';
-      el.dataset.n = !okv ? 0 : ms < 80 ? 4 : ms < 140 ? 3 : ms < 200 ? 2 : 1;
+      el.dataset.n = !okv ? 0 : ms <= LAT_GREEN ? 4 : ms < 140 ? 3 : ms < 200 ? 2 : 1;
     };
     set('web', s.rtt);
     set('ssh', s.sshRtt);
@@ -37,7 +39,7 @@
       <div class="lp-sub">浏览器 ↔ SSH-WEB（经过 Cloudflare 隧道 / 你的网络）</div>
       <div class="lp-row"><span>SSH</span>${num(s.sshRtt)}</div>
       <div class="lp-sub">SSH-WEB ↔ 目标主机</div>
-      <div class="lp-tip">显示最近 3 次测量的中间值。打字、方向键都要等一个来回。<br>绿 &lt; 80ms，黄 &lt; 200ms，红更慢</div>`;
+      <div class="lp-tip">显示最近 3 次测量的中间值。打字、方向键都要等一个来回。<br>绿 ≤ ${LAT_GREEN}ms，黄 &lt; 200ms，红更慢</div>`;
     const r = latEl.getBoundingClientRect();
     latPop.style.top = r.bottom + 6 + 'px';
     latPop.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
