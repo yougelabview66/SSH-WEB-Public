@@ -478,14 +478,25 @@
       touched();
       if (/^(PageUp|ArrowUp|Home)$/.test(e.key)) s.chatIntent = 'older'; else if (/^(PageDown|ArrowDown|End| )$/.test(e.key)) s.chatIntent = 'newer';
     }, { passive: true });
-    scroll.addEventListener('touchstart', (e) => { s.chatTouchOn = true; s.chatIntent = null; s.chatTy = s.chatTy0 = e.touches[0]?.clientY; touched(); }, { passive: true });
+    // 手指松开：松开后 1.5 秒内的惯性算自己滑的 —— 只算「回到实时画面」以后才按下的那一下 (按下得更早的，惯性剩下的那点不算，见 chatOnScroll)
+    const released = () => { s.chatTouchOn = false; if ((s.chatTouchAt || 0) > (s.chatLiveAt || -1)) touched(); };
+    scroll.addEventListener('touchstart', (e) => {
+      s.chatTouchOn = true; s.chatTouchAt = performance.now(); s.chatIntent = null; s.chatTy = s.chatTy0 = e.touches[0]?.clientY; touched();
+      // 按着的那条在手指松开前被换掉了 (Agent 干活时「执行过程」那一行、最下面在干活的那块一直在重画)：松开的事件只到它自己 (已经不在页面上，
+      // 传不到这里)，以前一直当手指还按着 —— 新消息不再跟到底、点「回到实时画面」以后惯性又把它带回历史画面，看着像没反应
+      // (项目负责人 2026-12-05 iPhone 上「有时候点回到实时画面又出现没响应的 bug，按钮有框选中，但是就是没有触发回到实时画面」)。在它自己身上也听着
+      const tg = e.target;
+      if (tg === scroll) return;
+      const end = () => { tg.removeEventListener('touchend', end); tg.removeEventListener('touchcancel', end); if (!scroll.contains(tg)) released(); };
+      tg.addEventListener('touchend', end, { passive: true }); tg.addEventListener('touchcancel', end, { passive: true });
+    }, { passive: true });
     // (v1.86.82 ~ 98 手机长按气泡弹一个小「复制」，v1.86.99 去掉了：手机上气泡旁边的复制按钮一直显示，项目负责人「不用再做长按出现复制的功能」)
     scroll.addEventListener('touchmove', (e) => { // 手指最近一段往哪边挪 (中途换方向跟着换)
       const y = e.touches[0]?.clientY;
       if (y == null || s.chatTy == null) return;
       if (Math.abs(y - s.chatTy) > 6) { s.chatIntent = y > s.chatTy ? 'older' : 'newer'; s.chatTy = y; }
     }, { passive: true });
-    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, () => { s.chatTouchOn = false; touched(); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) scroll.addEventListener(t, released, { passive: true });
     // 历史画面滑到最底下先停着，已经在最底下再往上推一下才回到实时画面 (同 CLI 模式的历史画面，见 55-local-scroll.js；v1.87.0，
     // 项目负责人「cli 从历史画面一直往上滑，滑到底再滑一下才是实时画面……对话模式直接滑到底部就直接到实时画面了」)。
     // 同 CLI：看松手时还在不在最底下 (不看按下那一刻：惯性还在滚、差几像素时推多少都不认)
@@ -494,6 +505,18 @@
       if (s.chatHist && y != null && s.chatTy0 != null && y - s.chatTy0 < -40 && chatGap(scroll) < 4) chatGoLive(s);
     }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
+    // 「回到实时画面」：手指抬起就回去，同 CLI 模式历史画面的那个 (见 55-local-scroll.js)：只看手指挪没挪 (10px)。
+    // 以前走页面上所有按钮共用的那一份 (30-mobile-input.js 的 pressOnRelease)，那份还要按钮没挪位置、手指底下还是它，
+    // 有一条不满足就等浏览器的 click，iPhone 上 click 不来就是「按钮有框选中，没回去」。鼠标、键盘照旧走 click (chatClick)
+    const back = $('.ch-bottom', el);
+    let backAt = null;
+    back.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; backAt = t && { x: t.clientX, y: t.clientY }; }, { passive: true });
+    back.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0], a = backAt;
+      backAt = null;
+      if (!a || !t || Math.hypot(t.clientX - a.x, t.clientY - a.y) > 10) return; // 在按钮上按下后滑动 (顺手翻对话)：不算点
+      e.preventDefault(); shieldBars(); chatGoLive(s); focusTerm(s);
+    }, { passive: false });
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
     // 只认选字的动作 (拖着选、双击选词、三击选一段)：单纯点一下不复制 (选完以后点折叠、按钮不会又复制一遍)；再选同一段照样复制
@@ -1823,8 +1846,11 @@
       // 不是自己滑的 (弹 / 收输入法、对话区变大小、上面的条目排出来变高，浏览器自己挪了滚动位置；点了「回到实时画面」以后惯性剩下的那点)：
       // 留在实时画面，拉回最底下 —— 以前弹 / 收输入法有时误进历史画面 (项目负责人「正常在界面展开收好输入法，有可能会误触发进入历史画面」)
       // 手指按着一直算 (自己拖的，不跟它抢)；松开后 1.5 秒内的惯性要是回到实时画面以后才碰的。
+      // 按着的手指也要是回到实时画面以后才按下的：点按钮时另一根手指还搭在对话上 (拿手机的拇指)、或者松开的事件没收到 (见 chatBuild 的 touchstart)，
+      // 以前照样算，回去以后惯性接着往上滚就又进了历史画面 (v1.87.10)。
       // 而且要是往前看的 (手指往下拖 / 滚轮往上)：手指往上滑 (往新的看) 不进 (项目负责人「有时候往上滑也会触发进入历史会话模式，正常往下滑才对」)
-      const user = s.chatTouchOn || (performance.now() - (s.chatUserAt || -1e9) < 1500 && (s.chatUserAt || 0) > (s.chatLiveAt || -1));
+      const after = (t) => (t || 0) > (s.chatLiveAt || -1);
+      const user = (s.chatTouchOn && after(s.chatTouchAt)) || (performance.now() - (s.chatUserAt || -1e9) < 1500 && after(s.chatUserAt));
       if (gap > 60 && user && !down && (s.chatIntent === 'older' || s.chatIntent === 'any')) chatHistOn(s);
       else if (gap > 4 && !user) { sc.scrollTop = sc.scrollHeight; s.chatTop = sc.scrollTop; }
       return;

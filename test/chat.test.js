@@ -276,6 +276,55 @@ run(async () => {
   const texts = (p, sel) => p.$$eval(sel, (xs) => xs.map((x) => x.textContent.trim()));
   // 自己往上翻 (先报一下滚轮，算自己滑的；不报的是浏览器自己挪的滚动位置，不进历史画面，见 67-chat.js 的 chatOnScroll)
   const uscroll = (p, d) => p.evaluate((d) => { const sc = document.querySelector('.term.active .ch-scroll'); sc.dispatchEvent(new WheelEvent('wheel', { deltaY: d === 'top' || d < 0 ? -100 : 100 })); sc.scrollTop = d === 'top' ? 0 : sc.scrollTop + d; }, d);
+  // 手机上的触摸 (WebKit 不让 new Touch：普通 Event 挂上手指列表，页面里只用 target / clientX / clientY / identifier)
+  const TOUCH = `void (window.__touch = (tg, type, x, y, id) => { const t = { identifier: id, target: tg, clientX: x, clientY: y }, ev = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(ev, { touches: { value: type === 'touchend' ? [] : [t] }, targetTouches: { value: type === 'touchend' ? [] : [t] }, changedTouches: { value: [t] } }); tg.dispatchEvent(ev); return ev; })`; // void：结果不是函数，Playwright 不会去调它
+  // 手指按在对话最后一条上往下拖 dy (往前翻)，滚动区跟着往上 scrollBy；松开前按着的那条被重画换掉了 (Agent 干活时「执行过程」那一行、
+  // 最下面在干活的那块一直在换)：浏览器照样把松开发给原来那个 (已经不在页面上，传不到对话区)。返回松开时它还在不在页面上
+  // (页面的 CSP 不让 eval：小工具由 Playwright 直接放进页面)
+  const swapTouch = async (p, dy, scrollBy) => { await p.evaluate(TOUCH); return p.evaluate(async ([dy, scrollBy]) => {
+    const sc = document.querySelector('.term.active .ch-scroll'), r = sc.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const tg = [...document.querySelectorAll('.term.active .ch-items > .ch-item')].at(-1);
+    window.__touch(tg, 'touchstart', x, y, 11); window.__touch(tg, 'touchmove', x, y + dy / 2, 11); window.__touch(tg, 'touchmove', x, y + dy, 11);
+    if (scrollBy) sc.scrollTop -= scrollBy;
+    await new Promise((r) => setTimeout(r, 120));
+    tg.replaceWith(tg.cloneNode(true));
+    window.__touch(tg, 'touchend', x, y + dy, 11);
+    return tg.isConnected;
+  }, [dy, scrollBy]); };
+  // 惯性：接着往上滚一阵 (滚动区关着时不动，同真的惯性)
+  const fling = (p, n = 28) => p.evaluate((n) => { const sc = document.querySelector('.term.active .ch-scroll'); let i = 0; const t = setInterval(() => { if (getComputedStyle(sc).overflowY !== 'hidden') sc.scrollTop -= 30; if (++i >= n) clearInterval(t); }, 16); }, n);
+  const chatGap = (p) => p.evaluate(() => { const sc = document.querySelector('.term.active .ch-scroll'); return Math.round(sc.scrollHeight - sc.scrollTop - sc.clientHeight); });
+  // 按住被换掉 → 进历史画面 → 惯性还在滚时点「回到实时画面」→ 回去了、不被惯性带回历史画面；在实时画面里按住的那条被换掉，之后新消息照样跟到底；
+  // 按着「回到实时画面」时它挪了一点，照样回去 (项目负责人 2026-12-05 iPhone 上「有时候点回到实时画面又出现没响应的 bug，按钮有框选中，
+  // 但是就是没有触发回到实时画面」，v1.87.10)。tap：手指点按钮 (安卓用 Playwright 的 tap；iPhone 一样)
+  async function swapChecks(who, p) {
+    const live = async () => await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom'));
+    const still = await swapTouch(p, 120, 1500); await wait(300);
+    ok(!still && !(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：手指按在一条上往下拖，进了历史画面 (松开前按着的那条被重画换掉了)`);
+    await fling(p); await wait(120);
+    await p.tap('.term.active .ch-bottom'); await wait(800);
+    const g1 = await chatGap(p);
+    ok(await live() && g1 < 60, `${who}：接着惯性还在往上滚时点「回到实时画面」：回去了，没被惯性带回历史画面 (离底 ${g1}px)`);
+    await swapTouch(p, 0, 0); await wait(300);
+    add(A([{ type: 'text', text: '按着的那条换掉以后来的 SWAPTEXT ' + 'w'.repeat(300) }]));
+    await waitFor(p, () => /SWAPTEXT/.test(document.querySelector('.term.active .ch-items').textContent), null, 5000).catch(() => {});
+    await wait(500);
+    const g2 = await chatGap(p);
+    ok(await live() && g2 < 2, `${who}：实时画面里按着的那条松开前被换掉：之后新消息照样跟到底 (离底 ${g2}px)`);
+    await uscroll(p, -1500); await wait(400);
+    await p.evaluate(TOUCH);
+    await p.evaluate(async () => {
+      const b = document.querySelector('.term.active .ch-bottom'), r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      window.__touch(b, 'touchstart', x, y, 12);
+      b.style.marginRight = '6px'; // 按着的时候按钮挪了 6px (页面在变)
+      await new Promise((r) => setTimeout(r, 80));
+      window.__touch(b, 'touchend', x, y, 12);
+      b.style.marginRight = '';
+    });
+    await wait(400);
+    ok(await live(), `${who}：按着「回到实时画面」时它挪了一点：手指抬起照样回去 (同 CLI 模式的)`);
+  }
 
   // ================= 电脑
   {
@@ -1393,6 +1442,9 @@ run(async () => {
     ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')) && gap < 60, `${who}：惯性中点「回到实时画面」：回到最底下 (离底 ${gap}px)，按键栏和输入框出来`);
     await uscroll(p, -1500); await wait(300);
     ok(!(await shown(p, '#mobileBar')), `${who}：之后自己再往上翻照样进历史画面`);
+    await p.tap('.term.active .ch-bottom'); await wait(400);
+    await swapChecks(who, p);
+    await uscroll(p, -1500); await wait(300); // 回到历史画面，下面接着测
     // 历史画面滑到最底下先停着，已经在最底下再往上推一下才回到实时画面 (同 CLI 模式的历史画面；v1.87.0，以前一到底就回去)
     const push = (dy) => p.evaluate(async (dy) => { // 手指推一下 (不带滚动)
       const sc = document.querySelector('.term.active .ch-scroll'), r = sc.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -1542,6 +1594,12 @@ run(async () => {
     got = '';
     await p.tap('#mInput'); await p.keyboard.type('from iphone'); await p.tap('#mForm button[type=submit]'); await wait(800);
     ok(got.startsWith('from iphone') && got.endsWith('\r'), `${who}：点发送：打进了终端: ${JSON.stringify(got)}`);
+    await wait(500);
+    await uscroll(p, -2000); await wait(400);
+    ok(!(await shown(p, '#mobileBar')) && await shown(p, '.term.active .ch-bottom'), `${who}：往上翻：进历史画面，右下角「回到实时画面」`);
+    await p.tap('.term.active .ch-bottom'); await wait(500);
+    ok(await shown(p, '#mobileBar') && !(await shown(p, '.term.active .ch-bottom')), `${who}：手指点「回到实时画面」：回去了`);
+    await swapChecks(who, p);
     await ctx.close();
   }
 
