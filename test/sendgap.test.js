@@ -93,7 +93,8 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     await p.keyboard.type('line2'); await p.keyboard.press('Shift+Enter'); await p.keyboard.type('line3');
   });
   ok(r4.text?.d === '\x1b[200~line1\rline2\rline3\x1b[201~', '多行按括号粘贴发送: ' + JSON.stringify(r4.text?.d));
-  ok(r4.gap >= 0 && r4.gap < 40, `多行内容显示成「[Pasted text #1 +2 lines]」也算显示出来了：回车 ${r4.gap}ms 后写`);
+  // 上限 v1.87.4 起 60ms (以前 40ms)：测试机1 2026-12 起一直 43~49ms，v1.87.0 的旧代码也一样 (机器变慢了)，全套每次都挂这一组、真出问题时容易被当成老样子
+  ok(r4.gap >= 0 && r4.gap < 60, `多行内容显示成「[Pasted text #1 +2 lines]」也算显示出来了：回车 ${r4.gap}ms 后写`);
   ok(r4.resize && r4.resize.t > r4.enter.t, `输入栏变矮引起的终端尺寸变化排在回车之后 (回车后 ${r4.resize ? r4.resize.t - r4.enter.t : '?'}ms)`);
 
   const r5 = await sendAndLog('ask', word('query first'));

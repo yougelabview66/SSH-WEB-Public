@@ -1018,6 +1018,20 @@ run(async () => {
     compacting = false; redraw();
     await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 4000).catch(() => {});
     ok(cbz.spin && cbz.t === '正在压缩上下文 · 3 秒' && !(await p.locator('.term.active .ch-busy .ch-spin').count()), `${who}：/compact 在压缩 (不报钩子)：对话最下面转圈、写「正在压缩上下文」，做完了不转: ${JSON.stringify(cbz)}`);
+    // 斜杠命令很快做完 (/context、/agents：Claude Code 自己转 0.2 秒左右，CLI 里一闪「esc to interrupt」，服务端照实报运行中)：
+    // 对话里前 0.8 秒不转圈，不闪「运行中」；跑得久的到时候照常转 (v1.87.4，chatreal 4 次里约 1 次 /context 后闪一下)
+    const slashSpin = async (on) => {
+      await p.locator('#dInput').click(); await p.keyboard.type('/co'); await wait(500);
+      await p.keyboard.press('Enter'); const t0 = Date.now();
+      busy = true; redraw(); setTimeout(() => { busy = false; redraw(); }, on);
+      const seen = [];
+      while (Date.now() - t0 < on + 1500) { if (await p.evaluate(() => !!document.querySelector('.term.active .ch-busy .ch-spin'))) seen.push(Date.now() - t0); await wait(25); }
+      await waitFor(p, () => !document.querySelector('.term.active .ch-busy .ch-spin'), null, 3000).catch(() => {});
+      return seen;
+    };
+    const sqA = await slashSpin(350), sqB = await slashSpin(2500);
+    ok(!sqA.length && sqB.length && sqB[0] >= 750 && sqB[0] < 1500 && sqB.at(-1) >= 2400,
+      `${who}：斜杠命令很快做完 (转 0.35 秒)：对话里不闪「运行中」；跑 2.5 秒的 0.8 秒后照常转圈: ${JSON.stringify({ quick: sqA.slice(0, 3), long: [sqB[0], sqB.at(-1)] })}`);
     // 屏幕上只剩状态栏那几行 (没有输入框、也没有界面最下面的「Esc to …」)：不冒黄框 (项目负责人 2026-11-29「没有触发什么命令」就冒出「终端里打开了一个界面」)
     onlyStatus = ['  ◆ auto[1m] (1M) · xhigh · v2.1.277 → github 最新代码', '  📁  D:\\proj\\AutoMaterialHouse', '  Context ▬▭▭▭▭▭▭▭▭▭▭▭      4%    45K / 1M', '  ►► auto mode on (shift+tab to cycle) · ← 2 agents', ''];
     redraw(); await wait(1500);

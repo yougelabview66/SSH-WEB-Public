@@ -965,7 +965,13 @@
     // 在干活：服务端说在跑，或者屏幕上转着 /compact 的「Compacting conversation…」(斜杠命令不报钩子，服务端不知道在跑，CLI 里转着
     // 对话里什么都没有 —— 项目负责人 2026-11-29「在执行 / 命令的时候，界面没显示，cli 有显示」)。别的转圈不看屏幕：按 Esc 停了它自己报 idle
     // 时屏幕上可能还画着转圈 (v1.86.27)
-    const busy = c?.conv?.live && (st?.cls === 'run' || !!s.chatCompacting || !!bashP);
+    let busy = c?.conv?.live && (st?.cls === 'run' || !!s.chatCompacting || !!bashP);
+    // 刚执行的斜杠命令 (见 chatSlashRan)：前 0.8 秒先不转圈，还在跑的到时候再画 (/compact 有自己的「正在压缩上下文」，照常马上显示)
+    const sq = s.chatSlashAt ? CHAT_SLASH_QUIET - (Date.now() - s.chatSlashAt) : 0;
+    if (busy && sq > 0 && st?.cls === 'run' && !s.chatCompacting && !bashP) {
+      busy = false;
+      clearTimeout(s.chatSlashT); s.chatSlashT = setTimeout(() => chatRefreshLive(s), sq + 20);
+    }
     // 正在写的回复 (还没记进会话文件)：写在干活中那一轮折叠那一行 (chatProcNow)；这一轮还什么都没有时 (刚开始就在写回复)，
     // 最下面一行一样的「执行过程 · 正在写：…」，记进来以后换成真的折叠那一行，高度不变
     const liveProc = [...s.chatEl.querySelectorAll('.ch-items > .ch-proc.live')].at(-1);
@@ -1181,8 +1187,15 @@
   // 命令模式里自己按的键 (打字、↑ ↓、回车、退格，见 28-keys.js 的 sendKeys)：在后台挪着读的马上停 (之后不再发 ↓)。
   // 按的是 ↑ ↓ / 回车 / Tab：它指着的可能被挪走了，先挪回它原来指着的那个 (列表里亮着的就是它) 再按 —— 回车执行的是看到的那个。
   // 打字、退格：它按新打的重新过滤、指着第一个，不用挪
+  // 斜杠命令刚执行 (命令模式里回车、点了命令列表里的、输入栏整句发的「/…」)：Claude Code 算一下就好的 (/context、/agents) 自己也只转 0.2 秒左右
+  // (CLI 里一闪「esc to interrupt」，服务端照实报运行中)，对话里前 0.8 秒先不转圈 (服务端看到它停了再报空闲还要 0.3 秒左右)，免得最下面闪一下「运行中」
+  // (v1.87.4：chatreal 4 次里约 1 次 /context 后闪一下，项目负责人 2026-12-05「都优化一下」)；超过 0.8 秒还在跑的照常显示。
+  // 发之前已经在干活 (排着队的) 不管：照常一直转
+  const CHAT_SLASH_QUIET = 800;
+  function chatSlashRan(s) { if (s?.chatView && s.srvState?.cls !== 'run') s.chatSlashAt = Date.now(); }
   function chatCmdKey(s, data) {
     if (cmdMode?.s !== s) return data;
+    if (/\r$/.test(data)) chatSlashRan(s); // 命令模式里回车 = 执行 (电脑 cmdEnter、手机回车都走这里)
     cmdMode.typedAt = Date.now();
     const st = s.slash;
     if (!st || st.aborted) return data;
@@ -1208,6 +1221,7 @@
   function chatSlashPick(s, i) {
     const cm = chatSlashMenu(s), o = cm?.opts[i];
     if (!o || cm.walking || inputLocked(s)) return;
+    chatSlashRan(s);
     const st = s.slash, d = (o.gi ?? i) - (o.gi != null && st ? st.waitPos ?? st.pos : cm.cur); // 还在挪回去的路上：按挪到以后的位置算
     if (d) send(s, { type: 'data', data: keySeq(d > 0 ? 'down' : 'up', {}).repeat(Math.abs(d)) });
     setTimeout(() => send(s, { type: 'data', data: '\r' }), d ? 80 : 0);
@@ -1761,7 +1775,7 @@
     }
     chatRefreshLive(s);
     chatToBottom(s);
-    if (text.startsWith('/')) chatScanSoon(s); // 斜杠命令可能弹出选择框 (/model、/resume…)
+    if (text.startsWith('/')) { chatSlashRan(s); chatScanSoon(s); } // 斜杠命令可能弹出选择框 (/model、/resume…)
   }
   // ↑ / ↓ (按键栏、电脑下方输入框)：对话显示着、没有要你选的、不在命令模式，输入框空着 (或者是刚翻出来的那句) 时，
   // 翻你以前说过的话放进下方输入框，改一改再发 (同 CLI 里 Agent 自己的 ↑ 翻历史；终端藏着，看不到它输入框里翻出来的。
