@@ -505,18 +505,7 @@
       if (s.chatHist && y != null && s.chatTy0 != null && y - s.chatTy0 < -40 && chatGap(scroll) < 4) chatGoLive(s);
     }, { passive: true });
     el.addEventListener('mousedown', (e) => { if (e.target.closest('.ch-bottom, .ch-status')) e.preventDefault(); }); // 不抢下方输入框的焦点
-    // 「回到实时画面」：手指抬起就回去，同 CLI 模式历史画面的那个 (见 55-local-scroll.js)：只看手指挪没挪 (10px)。
-    // 以前走页面上所有按钮共用的那一份 (30-mobile-input.js 的 pressOnRelease)，那份还要按钮没挪位置、手指底下还是它，
-    // 有一条不满足就等浏览器的 click，iPhone 上 click 不来就是「按钮有框选中，没回去」。鼠标、键盘照旧走 click (chatClick)
-    const back = $('.ch-bottom', el);
-    let backAt = null;
-    back.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; backAt = t && { x: t.clientX, y: t.clientY }; }, { passive: true });
-    back.addEventListener('touchend', (e) => {
-      const t = e.changedTouches[0], a = backAt;
-      backAt = null;
-      if (!a || !t || Math.hypot(t.clientX - a.x, t.clientY - a.y) > 10) return; // 在按钮上按下后滑动 (顺手翻对话)：不算点
-      e.preventDefault(); shieldBars(); chatGoLive(s); focusTerm(s);
-    }, { passive: false });
+    // 「回到实时画面」手指 / 触控笔一碰到就回去：见下面的 chatBackHit (在整个页面最先看落点)。鼠标、键盘照旧走 click (chatClick)
     // 电脑：在对话里用鼠标选中文字 (拖动、双击选词、三击选一段)，松开就自动复制 (同 CLI 模式终端里、历史画面的选中即复制；
     // v1.86.48，项目负责人「鼠标选择文字自动复制功能在对话模式失效了」：以前对话里没接上)。在对话外面松开也算 (拖出去了)；
     // 只认选字的动作 (拖着选、双击选词、三击选一段)：单纯点一下不复制 (选完以后点折叠、按钮不会又复制一遍)；再选同一段照样复制
@@ -1898,6 +1887,38 @@
     sc.style.overflowY = 'hidden';
     chatToBottom(s);
     requestAnimationFrame(() => requestAnimationFrame(() => { sc.style.overflowY = ''; if (!s.chatHist) chatToBottom(s); }));
+  }
+  // 「回到实时画面」百分百响应 (项目负责人 2026-12-05「我要那种百分百响应，只要点击了就能回到实时画面的」，v1.87.11)：手指 / 触控笔一碰到就回去，
+  // 不等抬起、不看挪没挪。以前 (v1.87.10) 等手指抬起、挪过 10px 不算；更早走所有按钮共用的 pressOnRelease (还要按钮没挪、手指底下还是它，
+  // 不满足就等浏览器的 click)。iPhone 上对话还在惯性滚时按下去，这一下先拿去停住滚动，常常等不到抬起 (给 touchcancel 或者什么都不给)，
+  // 就是「按钮外框是选中又闪没，没回去」。在整个页面的捕获阶段最先看：落点在按钮上 (四周多算 6px) 就回去，不靠事件落到按钮自己身上
+  // (惯性中这一下可能给了底下的滚动区)。同一下的其余事件 (pointerdown 后面的 touchstart、抬起) 拦下：不让滚动区当成手指按着在翻
+  // (回去以后又被带回历史画面)、不补 click (输入栏刚出来，正好在按钮这个位置)
+  let chatBackGes = null; // 这一下：按在哪、什么时候、手指编号 (touchstart 才有)
+  function chatBackHit(e) {
+    const touch = !!e.changedTouches, pts = touch ? [...e.changedTouches] : [e], now = performance.now();
+    if (chatBackGes && now - chatBackGes.t < 400) { // 同一下的另一个事件 (pointerdown 后面的 touchstart)
+      const q = pts.find((p) => Math.hypot(p.clientX - chatBackGes.x, p.clientY - chatBackGes.y) < 24);
+      if (q) { if (touch && chatBackGes.id == null) chatBackGes.id = q.identifier; e.stopPropagation(); return; }
+    }
+    const s = active, b = s?.chatHist && s.chatEl && $('.ch-bottom', s.chatEl);
+    if (!b || b.classList.contains('hidden')) return;
+    const r = b.getBoundingClientRect();
+    const p = r.width && pts.find((q) => q.clientX >= r.left - 6 && q.clientX <= r.right + 6 && q.clientY >= r.top - 6 && q.clientY <= r.bottom + 6);
+    if (!p) return;
+    chatBackGes = { x: p.clientX, y: p.clientY, t: now, id: touch ? p.identifier : null };
+    e.stopPropagation();
+    shieldBars(); chatGoLive(s); focusTerm(s);
+  }
+  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') chatBackHit(e); }, true);
+  document.addEventListener('touchstart', chatBackHit, { capture: true, passive: true });
+  // 这根手指之后的挪动、抬起都拦下；抬起时不补 click
+  for (const t of ['touchmove', 'touchend', 'touchcancel']) {
+    document.addEventListener(t, (e) => {
+      if (chatBackGes?.id == null || ![...e.changedTouches].some((x) => x.identifier === chatBackGes.id)) return;
+      if (e.type !== 'touchmove') { if (e.type === 'touchend' && e.cancelable) e.preventDefault(); chatBackGes = null; }
+      e.stopPropagation();
+    }, { capture: true, passive: t !== 'touchend' });
   }
   function chatToBottom(s) {
     const sc = s.chatScroll;
