@@ -22,7 +22,8 @@ const attachHits = (p) => p.evaluate(() => {
     icon: getComputedStyle(b, '::before').content, ring: /inset/.test(getComputedStyle(b).boxShadow) };
 });
 const attachHitsOk = (g) => g.pts.every((t) => t === 'IMG') && g.fill && g.content === '0px × 0px' && g.icon.includes('📎') && g.w === 36 && g.h === 40 && g.ring;
-// 点的时候 (手机上点按钮会触发 hover) 📎 的外框不变亮 (项目负责人「还是不要白框」)，按键栏的按钮照旧变亮
+// 点的时候 (手机上点按钮会触发 hover) 📎 的外框不变亮 (项目负责人「还是不要白框」)。按键栏的按钮 v1.87.7 起手机上也不变亮了
+// (:hover 粘在键上看着像选中，见 mkeyghost.test.js)；hover 确实落上去了用 :hover 对照
 const attachHover = async (p) => {
   const idle = await p.evaluate(() => getComputedStyle(document.querySelector('#mobileBar .mkeys button')).borderTopColor);
   await p.hover('#mobileBar .mkeys button');
@@ -30,8 +31,9 @@ const attachHover = async (p) => {
   const before = await p.evaluate(() => getComputedStyle(document.getElementById('mAttach')).boxShadow);
   await p.hover('#mAttach');
   const after = await p.evaluate(() => getComputedStyle(document.getElementById('mAttach')).boxShadow);
+  const hov = await p.evaluate(() => document.getElementById('mAttach').matches(':hover'));
   await p.mouse.move(1, 1);
-  return { idle, key, before, after, ok: key !== idle && /inset/.test(after) && before === after };
+  return { idle, key, before, after, hov, ok: hov && key === idle && /inset/.test(after) && before === after };
 };
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sshweb-att-')));
@@ -173,7 +175,7 @@ run(async () => {
   const mg = await attachHits(m);
   ok(attachHitsOk(mg), '手机 📎 按钮 36×40，📎 画在 ::before 上，整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(mg));
   const mh = await attachHover(m);
-  ok(mh.ok, '手机：点 📎 时外框不变亮 (按键栏的按钮照旧变亮): ' + JSON.stringify(mh));
+  ok(mh.ok, '手机：点 📎 时外框不变亮 (按键栏的按钮也不变亮): ' + JSON.stringify(mh));
   got = '';
   const chooser = m.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
   await m.tap('#mAttach');
@@ -201,7 +203,7 @@ run(async () => {
   const wg = await attachHits(w);
   ok(attachHitsOk(wg), 'iPhone：📎 整个按钮 (包括贴边) 点下去都落在内容区 0×0 的透明图上: ' + JSON.stringify(wg));
   const wh = await attachHover(w);
-  ok(wh.ok, 'iPhone：点 📎 时外框不变亮 (按键栏的按钮照旧变亮): ' + JSON.stringify(wh));
+  ok(wh.ok, 'iPhone：点 📎 时外框不变亮 (按键栏的按钮也不变亮): ' + JSON.stringify(wh));
   await w.screenshot({ path: shot('attach-iphone.png') });
   got = '';
   const wch = w.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);

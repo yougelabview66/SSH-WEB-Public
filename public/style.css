@@ -467,6 +467,11 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 .mkeys button { flex-shrink: 0; min-width: 40px; padding: 6px 8px; font: 13px ui-monospace, monospace;
   touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .mkeys button.on { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+/* 手机上按键栏的键不跟着 :hover 换亮框 (v1.87.7)：触屏没有鼠标，:hover 是浏览器按手指点过的地方算的，iPhone 上会一直粘在那个位置的键上，
+   界面一变 (输入栏出来、键盘弹起把输入栏顶上来) 就可能粘到刚好挪到那里的键上。亮框 (button:hover 的 --muted) 看着像选中 / 有焦点
+   (项目负责人 2026-12-05「没有点 ctrl 的按钮，但有时候点进界面，就会显示这个键是选中状态，默认焦点在输入框才对」)。
+   开着的 Shift / Ctrl / Alt、⇄ CLI 照旧绿底 (.on)。电脑上鼠标移上去照旧变亮 */
+@media (pointer: coarse) { .mkeys button:not(.on):hover { border-color: var(--border); } }
 .mline { display: flex; align-items: flex-end; gap: 6px; padding: 0 6px 6px; }
 /* 手机输入框是可编辑的 div (见 30-mobile-input.js)，样子同 textarea。为什么是 16px 见文件末尾的统一规则 */
 #mInput { position: relative; flex: 1; min-width: 0; width: 100%; margin: 0; padding: 8px 10px;

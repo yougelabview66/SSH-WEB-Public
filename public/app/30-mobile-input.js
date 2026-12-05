@@ -419,7 +419,14 @@
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
   // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)
   mkeys.addEventListener('pointerdown', (e) => { if (e.target.closest?.('button')?.dataset.k === 'copy') fetchCodeBlocks(active); }, { passive: true });
+  // 手指最后一次抬起的时间：按键栏上手指点的上面 pressOnRelease 已经算过了 (抬起时 preventDefault，浏览器不再补 click)，
+  // 手指抬起后紧跟着来的 click 不是这里点的：别处点了一下、界面跟着变了，浏览器补的 click 落到刚出来 / 挪过来的键上；
+  // 或者惯性滚动中 touchend 取消不了，同一下又补一个 click。都不算 —— 以前会把 Ctrl / Shift / Alt 自己打开 (v1.87.7，
+  // 项目负责人「没有点 ctrl 的按钮，但有时候点进界面，就会显示这个键是选中状态」)、Esc 这类键发两次
+  let touchUpAt = -1e9;
+  document.addEventListener('touchend', () => { touchUpAt = performance.now(); }, { capture: true, passive: true });
   mkeys.addEventListener('click', (e) => { // 鼠标、键盘 (Enter / 空格) 点的
+    if (e.detail && performance.now() - touchUpAt < 800) return; // 键盘、button.click() 的 detail 是 0，照旧
     const b = e.target.closest('button');
     if (b) keybarPress(b);
   });
