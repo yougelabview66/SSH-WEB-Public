@@ -299,18 +299,15 @@ run(async () => {
     ok(rad === '14px,14px,14px,14px', `${who}：气泡四个角都是圆角: ${rad}`);
     // 项目负责人「发送消息的气泡颜色换一下，现在的颜色看文字不明显」(v1.86.15 白字)、「还是改回最开始的淡颜色的版本吧，文字颜色就现在这个」、
     // 「发送的消息框颜色再深一点，现在看文字有点看不清」：绿底 (主题色 30% 混面板色，一圈绿边)、白字
-    const bubOf = () => p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color, border: b.borderTopStyle }; });
+    const bubOf = () => p.evaluate(() => { const b = getComputedStyle(document.querySelector('.term.active .ch-items .ch-user .ch-bubble')); return { bg: b.backgroundColor, fg: b.color, border: b.borderTopStyle, bc: b.borderTopColor }; });
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const bubD = await bubOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const bub = await bubOf();
-    // 「气泡的颜色跟文字的颜色能不能再优化」：v1.86.94 深色你说的话按设备分：手机 / 平板 (pointer: coarse) 深青绿 #005c4b、电脑 (pointer: fine) 中性灰 #252525
-    // (项目负责人「电脑使用的时候，气泡颜色使用之前使用过的灰色，手机平板气泡颜色就保持现在的颜色」)，浅色主题浅绿底 + 深色字 (没动)
-    // v1.86.97 Orca 的淡边框只电脑加 (前景色 6%，项目负责人「只是电脑加就行」；v1.86.96 手机也加了收回去了)
-    // 测试浏览器的模拟：电脑上下文默认 pointer: fine，手机模拟 emulateMedia 或触摸后是 coarse，这里这台按跑到的设备核对
-    ok([['rgb(0, 92, 75)', 'rgb(233, 237, 239)'], ['rgb(37, 37, 37)', 'rgb(236, 236, 236)']].some(([bg, fg]) => bubD.bg === bg && bubD.fg === fg)
-      && (bubD.border === 'solid') === (await p.evaluate(() => matchMedia('(pointer: fine)').matches)),
-      `${who}：你说的话 (深色主题)：手机深青绿 #005c4b / 电脑中性灰 #252525，边框只电脑有: ${JSON.stringify(bubD)}`);
+    // 深色你说的话 (v1.87.2 起照 cc-desk-tunnel，项目负责人「参考这个项目的 app，优化对话深色模式下的气泡以及背景颜色」)：灰 #2a2c31、字 #e4e6ea，
+    // 电脑、手机一样，看不见边框 (电脑上的淡边框深色时透明)；以前 (v1.86.94 ~ 1.87.1) 手机深青绿 #005c4b / 电脑中性灰 #252525 带淡边框。浅色主题浅绿底 + 深色字 (没动)
+    ok(bubD.bg === 'rgb(42, 44, 49)' && bubD.fg === 'rgb(228, 230, 234)' && (bubD.border === 'none' || bubD.bc === 'rgba(0, 0, 0, 0)'),
+      `${who}：你说的话 (深色主题)：灰 #2a2c31、字 #e4e6ea，看不见边框: ${JSON.stringify(bubD)}`);
     // (v1.86.36、37 换成过 Claude 桌面版的 #f0eee6，项目负责人「发送的气泡颜色改成之前你的浅绿色，回复的气泡颜色保持现状」改回浅绿)
     ok(bub.bg === 'rgb(217, 253, 211)' && bub.fg === 'rgb(17, 27, 33)' && bub.border !== 'none', `${who}：你说的话 (浅色主题)：浅绿底 #d9fdd3、深色字，电脑带淡边框: ${JSON.stringify(bub)}`);
     // 分割线在用时条目 (.ch-done) 下面，空白跟着线走 (v1.86.76，项目负责人「用时跟 token 消耗量挪到分割线上方，分割线在最后」；
@@ -356,19 +353,21 @@ run(async () => {
     ok(opAway.u === '0' && opAway.a === '0' && opAway.uw > 0 && +opU.u > 0.5 && opU.a === '0' && +opA.a > 0.5 && opA.u === '0',
       `${who}：复制按钮鼠标不在时看不见 (位置留着)，移到你说的话 / 回复的气泡上才出来: ${JSON.stringify({ opAway, opU, opA })}`);
     ok((await texts(p, '.term.active .ch-tool .ch-name')).slice(-2).join() === '执行命令,改文件', `${who}：工具一行一个 (中文名)`);
-    // 字色：浅色和终端一样 (v1.86.13)；深色 Orca 的中性灰 #d6d6d6 (v1.86.85 回纯黑后恢复 v1.86.68 的值)。底色浅色参考 Claude 桌面版 #faf9f5，深色纯黑 #000000，状态栏一样
+    // 字色：浅色和终端一样 (v1.86.13)；深色 #e4e6ea (v1.87.2 起照 cc-desk-tunnel，以前 Orca 的 #d6d6d6)。底色浅色参考 Claude 桌面版 #faf9f5，深色 v1.87.2 起 #1e1f23 (以前纯黑)；
+    // 状态栏不跟着变 (项目负责人「状态栏这些不要动」)：底是终端底色 (浅色米白、深色纯黑)、上边线深色 #252525 / 浅色 #d9d8d5
     const colOf = () => p.evaluate(() => {
       const c = getComputedStyle(document.querySelector('.term.active .chat')), probe = document.createElement('span');
       probe.style.cssText = 'color: var(--term-fg)'; document.body.appendChild(probe);
-      const r = { bg: c.backgroundColor, fg: getComputedStyle(document.querySelector('.term.active .ch-text')).color, tfg: getComputedStyle(probe).color, st: getComputedStyle(document.querySelector('.term.active .ch-status')).backgroundColor };
+      const r = { bg: c.backgroundColor, fg: getComputedStyle(document.querySelector('.term.active .ch-text')).color, tfg: getComputedStyle(probe).color, st: getComputedStyle(document.querySelector('.term.active .ch-status')).backgroundColor, stb: getComputedStyle(document.querySelector('.term.active .ch-status')).borderTopColor };
       probe.remove(); return r;
     });
     const col = await colOf();
     await p.emulateMedia({ colorScheme: 'dark' }); await wait(200);
     const colD = await colOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
-    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.fg === col.tfg && colD.bg === 'rgb(0, 0, 0)' && colD.st === colD.bg && colD.fg === 'rgb(214, 214, 214)',
-      `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色纯黑 #000000，状态栏一样)，字色浅色同终端、深色 Orca 的中性灰 #d6d6d6: ${JSON.stringify({ col, colD })}`);
+    ok(col.bg === 'rgb(250, 249, 245)' && col.st === col.bg && col.stb === 'rgb(217, 216, 213)' && col.fg === col.tfg
+      && colD.bg === 'rgb(30, 31, 35)' && colD.st === 'rgb(0, 0, 0)' && colD.stb === 'rgb(37, 37, 37)' && colD.fg === 'rgb(228, 230, 234)',
+      `${who}：对话的底色 (浅色 Claude 桌面版的 #faf9f5、深色 #1e1f23)，状态栏照旧 (终端底色，深色纯黑 + #252525 的线)，字色浅色同终端、深色 #e4e6ea: ${JSON.stringify({ col, colD })}`);
     const top = await p.evaluate(() => { const c = document.querySelector('.term.active .chat'); return c.firstElementChild.classList.contains('ch-find') && !c.querySelector('.ch-head'); });
     ok(top, `${who}：没有顶上那条 (终端、模式按钮)`);
     ok(await p.locator('.term.active .ch-text table').count() > 0 && /用时 1.5 秒/.test((await texts(p, '.term.active .ch-done')).at(-1) || ''), `${who}：回复按 Markdown 排 (表格)，一轮做完写用时`);
@@ -384,7 +383,8 @@ run(async () => {
         pre: b.querySelector('pre') ? getComputedStyle(b.querySelector('pre')).backgroundColor : null,
         p2: getComputedStyle(chat).getPropertyValue('--panel2').trim(), bd: getComputedStyle(chat).getPropertyValue('--border').trim(),
         body: getComputedStyle(document.body).backgroundColor, panel: getComputedStyle(document.documentElement).getPropertyValue('--panel').trim(),
-        term: getComputedStyle(document.querySelector('.term.active .xterm-viewport') || document.body).backgroundColor, meta: document.querySelector('meta[name=theme-color]').content,
+        term: getComputedStyle(document.querySelector('.term.active .xterm-viewport') || document.body).backgroundColor,
+        bars: [...document.querySelectorAll('#deskBar, #mobileBar')].map((e) => getComputedStyle(e).backgroundColor).join(), meta: document.querySelector('meta[name=theme-color]').content,
         ic: b.querySelector(':not(pre) > code') ? getComputedStyle(b.querySelector(':not(pre) > code')).color : null, pc: b.querySelector('pre code') ? getComputedStyle(b.querySelector('pre code')).color : null,
         bold: b.querySelector('strong') ? getComputedStyle(b.querySelector('strong')).color : null };
     });
@@ -393,17 +393,17 @@ run(async () => {
     const abD = await abOf();
     await p.emulateMedia({ colorScheme: 'light' }); await wait(200);
     const noBg = (c) => c === 'none' || c === 'rgba(0, 0, 0, 0)';
-    // 颜色 (v1.86.95 深色按设备分：回复气泡手机蓝灰 #1e293b / 电脑 Orca 中性灰 #252525，浅色没动)：浅色还是 Claude 桌面版的 #f0eee6 / #e8e6dc，不带阴影；
-    // 浅色时对话里的灰底块、边框是暖色 (#f0eee6、#d9d8d5)，深色是 (#17202e 或 #1d1d1d、#252525)
+    // 颜色 (v1.87.2 起深色照 cc-desk-tunnel：回复气泡和你说的话同一个灰 #2a2c31，里面的代码块 #222327，电脑手机一样；以前手机蓝灰 #1e293b / 电脑中性灰 #252525)：
+    // 浅色还是 Claude 桌面版的 #f0eee6 / #e8e6dc，不带阴影；浅色时对话里的灰底块、边框是暖色 (#f0eee6、#d9d8d5)，深色是 #2a2c31、#34373e
     ok(ab && ab.bg !== ab.chatBg && abD.bg !== abD.chatBg && ab.rad === '14px' && ab.left === 0 && ab.fg === ab.textFg && noBg(ab.inProc)
-      && ab.bg === 'rgb(240, 238, 230)' && ['rgb(30, 41, 59)', 'rgb(37, 37, 37)'].includes(abD.bg) && ab.sh === 'none' && abD.sh === 'none'
-      && ['rgb(23, 32, 46)', 'rgb(29, 29, 29)'].includes(abD.pre) && ab.pre === 'rgb(232, 230, 220)'
-      && ['#17202e', '#1d1d1d'].includes(abD.p2) && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.bd === '#252525',
-      `${who}：回复在左边的气泡里 (深色手机蓝灰 #1e293b / 电脑中性灰 #252525，代码块对应 #17202e / #1d1d1d；浅色 Claude 桌面版的 #f0eee6，字色同正文)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
+      && ab.bg === 'rgb(240, 238, 230)' && abD.bg === 'rgb(42, 44, 49)' && ab.sh === 'none' && abD.sh === 'none'
+      && abD.pre === 'rgb(34, 35, 39)' && ab.pre === 'rgb(232, 230, 220)'
+      && abD.p2 === '#2a2c31' && ab.p2 === '#f0eee6' && ab.bd === '#d9d8d5' && abD.bd === '#34373e',
+      `${who}：回复在左边的气泡里 (深色灰 #2a2c31，代码块 #222327；浅色 Claude 桌面版的 #f0eee6，字色同正文)，执行过程里的说明不是气泡: ${JSON.stringify({ ab, abD })}`);
     // 浅色主题整个用 Claude 桌面版的颜色 (项目负责人 2026-11-30「浅色模式所有白色都换成 claude 的米白」)：面板、终端底是米白 #faf9f5，页面底 #f0eee6；深色不变
     ok(ab.panel === '#faf9f5' && ab.term === 'rgb(250, 249, 245)' && ab.body === 'rgb(240, 238, 230)' && ab.meta === '#faf9f5'
-      && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827',
-      `${who}：浅色主题的白都换成 Claude 的米白 (面板、终端底 #faf9f5、页面底 #f0eee6)，深色不变: ${JSON.stringify({ l: [ab.panel, ab.term, ab.body, ab.meta], d: [abD.panel, abD.term, abD.body, abD.meta] })}`);
+      && abD.panel === '#111827' && abD.term === 'rgb(0, 0, 0)' && abD.body === 'rgb(15, 23, 42)' && abD.meta === '#111827' && abD.bars === 'rgb(17, 24, 39),rgb(17, 24, 39)',
+      `${who}：浅色主题的白都换成 Claude 的米白 (面板、终端底 #faf9f5、页面底 #f0eee6)，深色不变 (下方输入栏 / 按键栏的底 #111827 也不变): ${JSON.stringify({ l: [ab.panel, ab.term, ab.body, ab.meta], d: [abD.panel, abD.term, abD.body, abD.meta, abD.bars] })}`);
     // 回复里的行内代码：浅色红色 (同 Claude 桌面版 #8a2424，没动)，深色照 Orca 的代码字 #cfcfcf (v1.86.68 起，v1.86.85 回纯黑后恢复；以前是 Claude 色板的蓝 #74abe2)，代码块里的不是这个色，粗体和正文同色
     ok(ab.ic === 'rgb(138, 36, 36)' && abD.ic === 'rgb(207, 207, 207)' && ab.pc && ab.pc !== ab.ic && abD.pc !== abD.ic && ab.bold === ab.fg && abD.bold === abD.fg,
       `${who}：回复里的行内代码浅色红色 #8a2424、深色 Orca 的 #cfcfcf，代码块不是，粗体同正文: ${JSON.stringify({ l: [ab.ic, ab.pc, ab.bold, ab.fg], d: [abD.ic, abD.pc, abD.bold, abD.fg] })}`);
