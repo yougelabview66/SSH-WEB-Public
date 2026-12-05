@@ -67,6 +67,43 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     ok(m1 && await on(), `${who}：鼠标点 (手指早抬起了)、键盘 Enter 照旧开 Ctrl: ${m1}`);
     await setOff();
 
+    // 5. 手指按着键时边框变亮，松手就灭 (不粘)；按着滑开 (在滑按键栏) 也灭；很快点一下过后也不留 (v1.87.9，项目负责人「快捷键点击也没边框了？」「加」)。
+    // 安卓用 CDP 发真的触摸；WebKit 没有按住不放的接口，在页面里发合成的触摸事件
+    const cdp = who === '安卓' ? await p.context().newCDPSession(p) : null;
+    const touch = (type, x, y) => (cdp
+      ? cdp.send('Input.dispatchTouchEvent', { type: { start: 'touchStart', move: 'touchMove', end: 'touchEnd' }[type], touchPoints: type === 'end' ? [] : [{ x, y, id: 7 }] })
+      : p.evaluate(({ type, x, y }) => {
+        const tg = type === 'start' ? (window.__tt = document.elementFromPoint(x, y)) : window.__tt;
+        // WebKit 不让 new Touch：普通 Event 挂上手指列表 (处理里只用 target / clientX / clientY / identifier)
+        const t = { identifier: 7, target: tg, clientX: x, clientY: y }, ev = new Event('touch' + type, { bubbles: true, cancelable: true });
+        Object.defineProperties(ev, { touches: { value: type === 'end' ? [] : [t] }, targetTouches: { value: type === 'end' ? [] : [t] }, changedTouches: { value: [t] } });
+        tg.dispatchEvent(ev);
+      }, { type, x, y }));
+    const ESC = '#mobileBar .mkeys [data-k=esc]';
+    const escAt = () => p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, ESC);
+    const look = () => p.evaluate((s) => { const b = document.querySelector(s); return { press: b.classList.contains('press'), c: getComputedStyle(b).borderTopColor }; }, ESC);
+    const col = (v) => p.evaluate((v) => { const d = document.createElement('div'); d.style.color = `var(${v})`; document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; }, v);
+    const bright = await col('--muted'), normal = await col('--border');
+    await p.mouse.move(2, 2);
+    let e = await escAt();
+    await touch('start', e.x, e.y); await wait(60);
+    const h1 = await look();
+    await wait(300);
+    const h2 = await look();
+    await touch('end', e.x, e.y); await wait(250);
+    const h3 = await look();
+    ok(h1.press && h1.c === bright && h2.press && !h3.press && h3.c === normal, `${who}：手指按着 Esc 边框变亮、一直按着一直亮，松手就灭: ${JSON.stringify([h1, h2, h3])} 亮 ${bright} 平常 ${normal}`);
+    await touch('start', e.x, e.y); await wait(60);
+    const s1 = await look();
+    await touch('move', e.x + 25, e.y); await wait(60);
+    const s2 = await look();
+    await touch('end', e.x + 25, e.y); await wait(200);
+    ok(s1.press && !s2.press && s2.c === normal, `${who}：按着键滑开 (在滑按键栏)：马上灭: ${JSON.stringify([s1, s2])}`);
+    e = await escAt();
+    await p.touchscreen.tap(e.x, e.y); await wait(300);
+    const q = await look();
+    ok(!q.press && q.c === normal && !(await p.evaluate(() => document.querySelectorAll('#mobileBar .mkeys .press').length)), `${who}：很快点一下：过后不留亮框: ${JSON.stringify(q)}`);
+
     ok(errors.length === 0, `${who}：无页面错误 ` + errors.join('; '));
     await browser.close();
   }

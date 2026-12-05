@@ -417,6 +417,34 @@
   }, true);
   const mkeys = $('#mobileBar .mkeys');
   pressOnRelease(mkeys, 'button', (b) => keybarPress(b), mkeys);
+  // 手指按着键时边框变亮 (.press)，松手、开始滑 (挪过 10px，同 pressOnRelease 不算点) 就灭 (v1.87.9，项目负责人要点键有反馈：
+  // 以前靠 :hover 的亮框，松手后一直粘着、界面一变还粘到别的键上，v1.87.7 手机上去掉了，见 style.css)。很快的一下也亮够 120ms 再灭，看得见
+  const pressing = new Map(); // 手指编号 → { b: 按着的键, x, y, t: 按下的时间 }
+  const pressOff = (b, t0) => { clearTimeout(b.pressT); b.pressT = setTimeout(() => b.classList.remove('press'), Math.max(0, 120 - (performance.now() - t0))); };
+  mkeys.addEventListener('touchstart', (e) => {
+    if (e.touches.length === e.changedTouches.length) { // 新的一下 (没有别的手指按着)：万一有没灭的 (没等到 touchend) 先灭掉
+      pressing.clear();
+      for (const x of mkeys.querySelectorAll('.press')) { clearTimeout(x.pressT); x.classList.remove('press'); }
+    }
+    for (const t of e.changedTouches) {
+      const b = t.target.closest?.('button');
+      if (!b || !mkeys.contains(b)) continue;
+      clearTimeout(b.pressT);
+      b.classList.add('press');
+      pressing.set(t.identifier, { b, x: t.clientX, y: t.clientY, t: performance.now() });
+    }
+  }, { passive: true });
+  mkeys.addEventListener('touchmove', (e) => {
+    for (const t of e.changedTouches) {
+      const k = pressing.get(t.identifier);
+      if (k && Math.hypot(t.clientX - k.x, t.clientY - k.y) > 10) { pressing.delete(t.identifier); clearTimeout(k.b.pressT); k.b.classList.remove('press'); }
+    }
+  }, { passive: true });
+  for (const ev of ['touchend', 'touchcancel']) {
+    mkeys.addEventListener(ev, (e) => {
+      for (const t of e.changedTouches) { const k = pressing.get(t.identifier); if (k) { pressing.delete(t.identifier); pressOff(k.b, k.t); } }
+    }, { passive: true });
+  }
   // 「复制」手指一按下就去拿代码块原文 (松手才打开面板，见 60-copy-panel.js 的 fetchCodeBlocks)
   mkeys.addEventListener('pointerdown', (e) => { if (e.target.closest?.('button')?.dataset.k === 'copy') fetchCodeBlocks(active); }, { passive: true });
   // 手指最后一次抬起的时间：按键栏上手指点的上面 pressOnRelease 已经算过了 (抬起时 preventDefault，浏览器不再补 click)，
