@@ -115,19 +115,29 @@
     if (mInput.selectionStart === 0 && mInput.selectionEnd === 0 && mInput.value.startsWith(SENTINEL)) mInput.setSelectionRange(1, 1);
   });
 
-  // 光标跑到了输入框外面的输入栏里 (iPhone 长按空格键拖光标往右拖过了头，落进右边 📎 / ↵ 按钮的字里；按钮已经设成不能选，见 style.css，这里兜底)：
-  // 输入框还聚焦着，打的字却哪儿也不去，看着像焦点丢了 (项目负责人 2026-12-05)。放回输入框：跑到后面的放到最后，前面的放到最前面 (哨兵后面)；
-  // 选着一段、一头跑出去的只收回那一头。只管输入栏 (#mobileBar) 里、焦点在输入栏上时：对话、终端里选字不动
+  // 光标跑到了输入框外面 (iPhone 长按空格键拖光标：拖到最后一个字再往右，落进右边 📎 / ↵ 按钮里；手指稍微往上偏，落进上面的按键栏。
+  // 按钮已经设成不能放光标，见 style.css，这里兜底)：输入框还聚焦着，打的字却哪儿也不去，光标不见了、看着像焦点丢了
+  // (项目负责人 2026-12-05「拖到最后一个文字的时候光标就消失不见了」「我想让他保持在文字最后」)。放回输入框：
+  // 往右跑出去的 (输入框后面的 📎 / ↵) 停在文字最后，往别处 (上面的按键栏、对话里) 跑出去的停在跑出去之前的位置；
+  // 选着一段、一头跑进输入栏的只收回那一头 (右边的到最后、上面的到最前面)。焦点在输入栏上时才管：键盘收着、在对话里选一段字都不动
   const mBar = $('#mobileBar');
   document.addEventListener('selectionchange', () => {
     const sel = getSelection();
     if (composing || !sel?.rangeCount || !mBar.contains(document.activeElement)) return;
     const a = sel.anchorNode, f = sel.focusNode, out = (n) => !mInput.contains(n);
-    if (!(out(a) || out(f)) || !mBar.contains(a) || !mBar.contains(f)) return;
+    if (!out(a) && !out(f)) return;
+    const after = (n) => !!(mInput.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (sel.isCollapsed) {
+      const at = mBar.contains(a) && after(a) ? mInput.value.length : mInput.savedSelection[1]; // savedSelection：最后一次在输入框里的位置
+      if (document.activeElement !== mInput) mInput.focus({ preventScroll: true });
+      mInput.setSelectionRange(at, at);
+      return;
+    }
+    if (!mBar.contains(a) || !mBar.contains(f)) return;
     const back = (n) => {
       const r = document.createRange();
       r.selectNodeContents(mInput);
-      if (mInput.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) r.collapse(false);
+      if (after(n)) r.collapse(false);
       else { r.collapse(true); const t = mInput.firstChild; if (t?.nodeType === Node.TEXT_NODE && t.data.startsWith(SENTINEL)) r.setStart(t, 1); }
       return [r.startContainer, r.startOffset];
     };

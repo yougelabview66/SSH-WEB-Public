@@ -41,11 +41,24 @@ new Server({ hostKeys: [hostKey()] }, (c) => {
     });
     if (who === 'iPhone') ok(!Object.values(pts).includes('按钮') && pts.左边 === '输入框', `${who}：输入框右边的空隙、📎、↵ 上放不了光标，左边落回输入框: ${JSON.stringify(pts)}`);
 
-    // 光标落进 ↵：放回输入框最后，接着打的字接在后面
+    // 光标落进 ↵ (拖到最后一个字再往右)：停在文字最后，接着打的字接在后面 (项目负责人「我想让他保持在文字最后」)。
+    // 先放在中间 (拖得快、上一次停在输入框里的位置还没到最后) 也是到最后
+    const caretAt = (i) => p.evaluate((i) => getSelection().collapse(document.getElementById('mInput').firstChild, i), i);
+    await caretAt(9); await wait(100);
     await intoSend(); await wait(150);
     const s1 = await state();
     await p.keyboard.type('XY'); await wait(200);
-    ok(s1.active === 'mInput' && s1.inBox && s1.s === s1.len && s1.e === s1.len && await val() === 'hello worldXY', `${who}：光标往右拖过了头落进 ↵ 按钮：放回输入框最后，接着打的字接上 (以前打的字哪儿也不去): ${JSON.stringify(s1)} ${JSON.stringify(await val())}`);
+    ok(s1.active === 'mInput' && s1.inBox && s1.s === s1.len && s1.e === s1.len && await val() === 'hello worldXY', `${who}：拖光标往右落进 ↵ 按钮：停在文字最后，接着打的字接上 (以前光标不见、打的字哪儿也不去): ${JSON.stringify(s1)} ${JSON.stringify(await val())}`);
+
+    // 手指往上偏，落进上面的按键栏 / 对话里：停在跑出去之前的位置 (不跳到最前面、最后)
+    for (const [where, put] of [['按键栏', () => { const b = document.querySelector('#mobileBar .mkeys button'); getSelection().collapse(b, 0); }],
+      ['对话里', () => { const d = document.createElement('div'); d.id = 'tmpUp'; d.textContent = 'chat text'; document.getElementById('app').prepend(d); getSelection().collapse(d.firstChild, 3); }]]) {
+      await caretAt(6); await wait(100);
+      await p.evaluate(put); await wait(150);
+      const su = await state();
+      await p.evaluate(() => document.getElementById('tmpUp')?.remove());
+      ok(su.active === 'mInput' && su.inBox && su.s === 6 && su.e === 6, `${who}：拖光标时手指往上偏、光标落进${where}：停在跑出去之前的位置: ${JSON.stringify(su)}`);
+    }
 
     // 选着一段、一头拖进 ↵：只收回那一头 (到最后)，另一头不动
     await intoSend(3); await wait(150);
