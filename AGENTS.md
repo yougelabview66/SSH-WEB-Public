@@ -384,6 +384,7 @@ SSH-WEB 是浏览器里的 SSH 终端（Node.js 服务端 + 网页），重点�
     另一根手指搭在屏幕上时历史画面那个按钮自己的 touchend 用的是 touchstart 时的 `e.touches[0]` (搭着的那根)，判成「挪了」不关，靠 30-mobile-input.js 的 pressOnRelease 补点关掉 (v1.87.19 就这样)；
     Claude Code 全屏往上翻着的按钮 (.tmux-exit) 点了要等主机重画、300ms 一次的检查才藏 (本机 211ms，网络慢会更久，v1.87.19 也一样)。真机上为什么变慢没查出来，再做先真机量。
   - 测试机1：btntouch chat lscroll lspanel mkeyghost version 通过。
+  - 项目负责人 2026-12-07 确认「没问题了，现在点击回实时画面很快了」：变慢确实是 v1.87.20 那个改动在平板真机上带来的 (测试机模拟量不出来)，再加按着的外框要先在真机上量。
 - v1.87.20 (已被 v1.87.21 回退) (项目负责人 2026-12-06「手机横屏没有问题，平板现在打开子界面，不会被状态卡片挡住了，CLI 模式下，在平板点击回到实时画面按钮，没有外面的一层白框」「实时画面按钮，你修改跟手机一样的效果就好了，点击的时候要有外框显示，手机是这样子的」)：
   - 原因：CLI 的「回到实时画面」(历史画面的 .ls-close、终端往上翻着 / tmux 复制模式 / Claude Code 全屏往上翻着的 .tmux-exit) 按着时的亮框靠 `button:hover` (边框 --muted)：手机 (iPhone) 按着时给 :hover，安卓平板 (WebView) 按着时不给，松手按钮就没了 / 藏了，一直看不到。对话模式的 .ch-bottom 自己加 .press (v1.87.12)，平板上有。
   - 改法：只给平板 (手机照旧)。`55-local-scroll.js` 历史画面的按钮 touchstart 时 `LS_TABLET` 才加 `.press`，touchend / touchcancel 去掉；`56-copy-mode.js` 的 .tmux-exit 做出来时 `deviceName === '平板'` 才挂 touchstart 加、touchend / touchcancel 去 .press；`style.css` `@media (pointer: coarse) { .ls-close.press { border-color: var(--muted) } }` (颜色同 :hover)。
