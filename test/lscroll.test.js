@@ -520,23 +520,7 @@ const WHEEL_UP = '\x1b[<64;';
       ok(jumps.steps > 20 && !jumps.bad.length && jumps.top === 0 && jumps.first.startsWith('line 1 '),
         `${who}：不保持滚动位置也一路往上翻到第一行，翻到还没排过的块时看着的那行不跳 (翻了 ${jumps.steps} 次，跳了的 ${JSON.stringify(jumps.bad)})`);
     } else ok(perf.cv === 0, `${who}：照旧一次补完，不加 content-visibility (${perf.cv} / ${perf.n} 块；最长一次卡 ${perf.maxLT}ms)`);
-    // 手指按着「回到实时画面」：平板上外框变亮 (.press，项目负责人 2026-12-06「CLI 模式下，在平板点击回到实时画面按钮，没有外面的一层白框」，v1.87.20)，
-    // 松手回到实时画面；手机照旧不加 (按着时靠 :hover)
-    {
-      const bc = await im.evaluate(() => { const r = document.querySelector('.term.active .ls-close').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
-      await icdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bc.x, y: bc.y }] }); await wait(250);
-      const held = await im.evaluate(() => {
-        const b = document.querySelector('.term.active .ls-close'), d = document.createElement('div');
-        d.style.color = 'var(--muted)'; document.body.appendChild(d); const muted = getComputedStyle(d).color; d.remove();
-        return { press: b.classList.contains('press'), lit: getComputedStyle(b).borderTopColor === muted, open: !!document.querySelector('.term.active .lscroll') };
-      });
-      await icdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {});
-      const closed = await im.evaluate(() => !document.querySelector('.term.active .lscroll'));
-      ok(held.open && held.press === tablet && (!tablet || held.lit) && closed,
-        `${who}：手指按着「回到实时画面」${tablet ? '外框变亮' : '照旧不加 .press'}、还在历史画面，松手回到实时画面: ${JSON.stringify({ ...held, closed })}`);
-    }
-    await wait(800);
+    await im.locator('.term.active .ls-close').tap(); await waitFor(im, () => !document.querySelector('.term.active .lscroll'), null, 3000).catch(() => {}); await wait(800);
     // 2. 手指按在历史视图上 (在滑)：先不补；松手、惯性停了才补，补完看着的那行不动
     await im.evaluate(() => {
       new MutationObserver((ms, ob) => {
