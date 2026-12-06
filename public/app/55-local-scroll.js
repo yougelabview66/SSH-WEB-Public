@@ -340,9 +340,14 @@
     const closeBtn = v.querySelector('.ls-close');
     closeBtn.addEventListener('click', () => { shieldBars(); closeLocalScroll(s); }); // 输入栏出来后浏览器补的 click 不落到 ↵ 上 (见 30-mobile-input.js)
     // 手指在按钮上按下后滑动 (顺手翻历史) 不算点：松手时离按下的地方超过 10px 就不关
+    // 平板：手指按着时外框变亮 (.press，v1.87.20，项目负责人 2026-12-06「CLI 模式下，在平板点击回到实时画面按钮，没有外面的一层白框」)：
+    // 手机 (iPhone) 上按着时靠 button:hover 亮，安卓平板的 WebView 按着时不给 :hover，松手按钮就没了；对话模式的 (.ch-bottom) 一直加 .press。
+    // 手机照旧 (项目负责人要手机保留原来的样子)
     let btnAt = null;
-    closeBtn.addEventListener('touchstart', (e) => { const t = e.touches[0]; btnAt = t && { x: t.clientX, y: t.clientY }; }, { passive: true });
+    closeBtn.addEventListener('touchstart', (e) => { const t = e.touches[0]; btnAt = t && { x: t.clientX, y: t.clientY }; if (LS_TABLET) closeBtn.classList.add('press'); }, { passive: true });
+    closeBtn.addEventListener('touchcancel', () => closeBtn.classList.remove('press'), { passive: true });
     closeBtn.addEventListener('touchend', (e) => {
+      closeBtn.classList.remove('press');
       const t = e.changedTouches[0];
       if (btnAt && t && Math.hypot(t.clientX - btnAt.x, t.clientY - btnAt.y) > 10) return;
       e.preventDefault(); shieldBars(); closeLocalScroll(s);

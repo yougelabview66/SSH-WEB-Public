@@ -875,6 +875,9 @@ body.no-select { user-select: none; -webkit-user-select: none; }
      CLI 历史画面、tmux 复制模式 / 终端往上翻着的 (.tmux-exit)、对话模式的 (.ch-bottom) 都是这个 class */
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ls-close.tmux-exit { z-index: 25; } /* 直接放在终端上，要高于 xterm 内部图层 */
+/* 平板上手指按着时外框变亮 (.press，只有平板加，见 55-local-scroll.js、56-copy-mode.js；v1.87.20，项目负责人「CLI 模式下，在平板点击回到实时画面按钮，
+   没有外面的一层白框」)，颜色同 button:hover (手机上按着时就是它亮的)。对话模式的 .ch-bottom 也是 .ls-close，见它那条 */
+@media (pointer: coarse) { .ls-close.press { border-color: var(--muted); } }
 /* 历史视图里的「已复制」提示：右下角，「回到实时画面」上面 */
 .lscroll > .font-toast { top: auto; left: auto; transform: none; right: 18px; bottom: 52px; font-size: 13px; padding: 6px 14px; border-radius: 16px; }
 /* 手机上「回到实时画面」放大：位置还是原来的右下角，但按钮和字都放大 (原来 12px 字、高约 32px，手指够不准)。

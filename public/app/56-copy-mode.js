@@ -49,6 +49,12 @@
         updateCopyModeBtn(s);
         focusTerm(s);
       });
+      // 平板：手指按着时外框变亮 (.press，同 55-local-scroll.js 的 CLI 历史画面那个，v1.87.20)。手机照旧
+      if (deviceName === '平板') {
+        const b = s.copyBtn;
+        b.addEventListener('touchstart', () => b.classList.add('press'), { passive: true });
+        for (const ev of ['touchend', 'touchcancel']) b.addEventListener(ev, () => b.classList.remove('press'), { passive: true });
+      }
       s.box.appendChild(s.copyBtn);
     }
     if (!s.copyBtn) return;
