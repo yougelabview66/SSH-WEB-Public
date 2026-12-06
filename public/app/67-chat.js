@@ -1924,21 +1924,19 @@
     const f = $('.ch-find', s.chatEl);
     f.classList.remove('hidden');
     chatFindPlace(s);
+    syncHfAway(); // 平板上状态卡片藏起来 (见 40-host-status.js)
     const input = $('input', f);
     input.focus(); input.select();
   }
   // 搜索框放正中间 (同 CLI 模式)；窗口窄、和右上角的主机状态卡片叠在一起时挪到左边 (卡片挡住右边的 ↑ ↓ ×)
-  // 量之前先把卡片放出来 (上次叠着藏起来了，.away)，量完由 syncHfAway 重新算藏不藏 (见 40-host-status.js)，同一下里做完，不会闪
   function chatFindPlace(s) {
     const f = $('.ch-find', s.chatEl), hf = $('#hostFloat');
     f.classList.remove('left', 'cover');
-    hf?.classList.remove('away');
+    if (!hf || hf.classList.contains('hidden') || !hf.getClientRects().length) return;
     const over = () => { const a = f.getBoundingClientRect(), b = hf.getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
-    if (hf && !hf.classList.contains('hidden') && hf.getClientRects().length && over()) {
-      f.classList.add('left');
-      if (over()) f.classList.add('cover'); // 放左边也叠着 (窗口太窄)：搜索框开着时卡片先藏起来 (同手机上)
-    }
-    syncHfAway();
+    if (!over()) return;
+    f.classList.add('left');
+    if (over()) f.classList.add('cover'); // 放左边也叠着 (窗口太窄)：搜索框开着时卡片先藏起来 (同手机上)
   }
   function chatFindClose(s) {
     $('.ch-find', s.chatEl).classList.add('hidden');

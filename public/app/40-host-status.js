@@ -171,15 +171,15 @@
     queueMicrotask(() => syncPip(false));
   }
   new ResizeObserver(() => { if (!hostFloat.classList.contains('hidden')) { alignHfHead(); placeHostFloat(); } }).observe(hostFloat.parentElement);
-  // 手机 / 平板：终端区里开着文件面板、性能监控、搜索框 (CLI 的、对话里的) 时卡片先藏起来 (.away)，关掉后回来；对话里的搜索框
-  // 放左边也和卡片叠着 (窗口太窄，.cover，见 67-chat.js 的 chatFindPlace) 时电脑上也藏。卡片浮在整个终端区上面，这几个都在终端区里面，层级再高也压不过它。
-  // 以前写在 style.css (main:has(...))，安卓平板 App 里旧的 WebView (Chromium 105 以前) 不认 :has，卡片照样盖在面板上
-  // (项目负责人 2026-12-06「怎么安卓app有那种打开子页面被那个状态卡片挡住的问题？」，v1.87.18)。
-  // 开关面板、切标签时调：sftp-panel 事件 (文件面板、性能监控、切标签，见 25-latency.js 的 updateSftpBtn)、58-term-search.js、67-chat.js
+  // 平板：终端区里开着文件面板、性能监控、搜索框 (CLI 的、对话里的，对话的也是 .tsearch) 时卡片藏起来 (.away，见 style.css)，关掉、切到别的标签回来。
+  // 手机、电脑靠 style.css 的 main:has(...)；安卓平板 App 里旧的 WebView (Chromium 105 以前) 不认 :has，卡片照样压在面板上
+  // (项目负责人 2026-12-06「怎么安卓app有那种打开子页面被那个状态卡片挡住的问题？」，v1.87.18)。只给平板 (项目负责人「手机桌面端上保留原本的写法，
+  // 只有平板上面才用新的写法」)，平板同 10-session.js 的 deviceName (触屏、屏幕短边 600px 以上)。
+  // 开关面板、切标签时调：sftp-panel 事件 (文件面板、性能监控开关、切标签，见 25-latency.js 的 updateSftpBtn)、58-term-search.js、67-chat.js
   function syncHfAway() {
+    if (deviceName !== '平板') return;
     const el = active?.el;
-    const away = !!el && (!!el.querySelector('.ch-find.cover:not(.hidden)') || (isTouch && !!el.querySelector('.sftp, .mon, .tsearch:not(.hidden)')));
-    hostFloat.classList.toggle('away', away);
+    hostFloat.classList.toggle('away', !!el?.querySelector('.sftp, .mon, .tsearch:not(.hidden)'));
   }
   document.addEventListener('sftp-panel', () => { syncHfAway(); if (!hostFloat.classList.contains('hidden')) placeHostFloat(); }); // SFTP 面板、性能监控开关、切标签 (见 25-latency.js)
 
