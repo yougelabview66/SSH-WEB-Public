@@ -28,6 +28,7 @@
       <button type="button" data-a="close" title="关闭 (Esc)" aria-label="关闭">×</button>`;
     s.box.appendChild(el);
     ts = { s, el, input: $('input', el), info: $('.ts-info', el), matches: [], cur: -1, mode: 'term', dirty: true };
+    syncHfAway(); // 手机 / 平板上状态卡片先藏起来 (见 40-host-status.js)
     const { input } = ts;
     // 改了搜索词：清掉上次的结果提示，等回车 / 「搜索」
     let composing = false;
@@ -91,6 +92,7 @@
     else getSelection()?.removeAllRanges();
     const s = ts.s;
     ts = null;
+    syncHfAway();
     if (s === active) {
       if (s.scrollView) s.scrollView.querySelector('.ls-body')?.focus({ preventScroll: true });
       else focusTerm(s);

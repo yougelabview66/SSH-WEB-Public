@@ -560,10 +560,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 /* 有「在做什么」时 (手机 / 平板上一直)：卡片竖着一张一行，展开固定宽度，不随着那行字变宽；收起照旧按内容宽 */
 #hostFloat.col:not(.min) { width: 375px; }
 @media (pointer: coarse) { #hostFloat.col:not(.min) { width: 250px; } } /* 手机 / 平板 */
-/* 手机 / 平板：开着性能监控 (占满终端) 或搜索栏时状态卡片先让开，不挡它们的按钮；关掉后回来 */
-@media (pointer: coarse) { main:has(.term.active .mon, .term.active .tsearch:not(.hidden)) #hostFloat { display: none; } }
-/* 手机 / 平板开着 SFTP 文件面板：状态卡片先藏起来，不挡面板；关掉面板后回来 (电脑上让到面板左边，见 40-host-status.js) */
-@media (pointer: coarse) { main:has(.term.active .sftp) #hostFloat { display: none; } }
+/* 手机 / 平板：终端区里开着文件面板、性能监控、搜索栏时状态卡片先藏起来，不挡面板和它们的按钮；关掉后回来 (电脑上让到文件面板左边)。
+   对话里的搜索框和卡片叠着 (窗口太窄，.ch-find.cover) 时电脑上也藏。哪些时候藏由 40-host-status.js 的 syncHfAway 算 (.away)：
+   以前这里用 main:has(...)，安卓平板 App 里旧的 WebView (Chromium 105 以前) 不认 :has，卡片照样盖在面板上 (v1.87.18) */
+#hostFloat.away { display: none; }
 .dp-tabs.col .dp-tab { flex: 1 1 100%; min-width: 0; }
 .dp-tabs.col .dp-tab .nm { max-width: none; flex: 1; }
 .dp-tabs.col .dp-tab .dt { max-width: none; }
@@ -1121,9 +1121,8 @@ svg.ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-wid
 :root[data-theme="light"] .chat { --panel2: #f0eee6; --border: #d9d8d5; }
 .chat.hidden { display: none; }
 .chat .sp { flex: 1; }
-/* 搜索框：同 CLI 模式的 .tsearch (浮在上面正中间，见 67-chat.js 的 chatBuild)；和主机状态卡片叠在一起时放左边 (chatFindPlace) */
+/* 搜索框：同 CLI 模式的 .tsearch (浮在上面正中间，见 67-chat.js 的 chatBuild)；和主机状态卡片叠在一起时放左边 (chatFindPlace)，放左边也叠着时卡片藏起来 (#hostFloat.away) */
 .ch-find.tsearch.left { left: 8px; transform: none; }
-main:has(.term.active .ch-find.cover:not(.hidden)) #hostFloat { display: none; }
 .ch-main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* scrollbar-gutter: stable：一直留着滚动条的位置。回到实时画面时为了停住惯性把滚动关两帧 (67-chat.js 的 chatGoLive，overflow: hidden)，
    电脑上滚动条占宽度 (Windows 约 17px)，以前关的那两帧滚动条没了、内容变宽，气泡往右闪一下又回来 (项目负责人「桌面端在历史画面退出进入实时画面的时候，
