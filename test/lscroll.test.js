@@ -399,6 +399,11 @@ const WHEEL_UP = '\x1b[<64;';
   // 「回到实时画面」上的字也不能长按选 (项目负责人 2026-12-06「在回到实时画面按钮长按出现选择文字的，然后整个界面卡死」，v1.87.15)：
   // 选中后松手历史画面关掉，选区留在没了的按钮上，iPhone 之后的按、滑都改它
   ok(us.btn === 'none', `手机：「回到实时画面」上的字不能长按选 (${us.btn})`);
+  // 横屏时字不让浏览器自动放大 (项目负责人 2026-12-06「手机横屏使用的时候，进入历史画面，那个字体变大」，v1.87.17)：
+  // iPhone 横屏把又宽、字又多的一块文字自动放大，历史视图、复制面板的字号照终端的，一放大就比终端大、折行也不对
+  const tsa = await m.evaluate(() => [document.querySelector('.term.active .ls-body'), document.getElementById('copyText')]
+    .map((e) => { const cs = getComputedStyle(e); return cs.webkitTextSizeAdjust || cs.textSizeAdjust || cs.getPropertyValue('-webkit-text-size-adjust'); }));
+  ok(tsa.every((v) => v === '100%'), `手机：历史视图、复制面板的字横屏时不自动放大 (text-size-adjust 100%): ${JSON.stringify(tsa)}`);
   // 选中一段 (跨过切开的长行)，点「复制选中」：复制出来是原文 (没有切行插进去的换行)
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
   const picked = await m.evaluate(() => {

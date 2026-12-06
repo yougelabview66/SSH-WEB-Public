@@ -67,6 +67,11 @@
 * { box-sizing: border-box; }
 /* 禁用手机浏览器的下拉刷新 / 边缘回弹 */
 html, body { overscroll-behavior: none; }
+/* 横屏时字不让手机浏览器自动放大 (v1.87.17，项目负责人 2026-12-06「手机横屏使用的时候，进入历史画面，那个字体变大的问题也修复一下」
+   「不单单是历史方面，实时画面有些字也是变大了」)：iPhone 横屏会把又宽、字又多的一块文字自动放大 (Safari 的 text-size-adjust 默认 auto)，
+   按块算，所以只有一部分字变大。历史视图、复制面板的字号、行高、一行几格都照终端的 (见 55-local-scroll.js、60-copy-panel.js 的 renderCopy)，
+   终端用 DOM 画字时 (没有 WebGL) 也是一行行文字，一放大就比设的字号大、折行也不对。字号都按「字体大小」设置走，横竖屏一样 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 14px/1.5 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
 .hidden { display: none !important; }
